@@ -1,6 +1,7 @@
 // Blood droplets, splat decals, bleeding stumps and gib chunks.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H } from './physics.js?v=34';
+import { Particle, HALF, WALL_H } from './physics.js?v=35';
+import { chunkGeo, chunkMat, splatGeo } from './insides.js?v=35';
 
 const N_DROPS = 600, N_DECALS = 900, N_GIBS = 48, N_FIRE = 360;
 const fireCol = new THREE.Color();
@@ -16,6 +17,7 @@ const SURF_Q = [
 ];
 
 const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion();
+const Z = new THREE.Vector3(0, 0, 1), spinQ = new THREE.Quaternion();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const MEAT = [0x8a0f0f, 0x6e0a0a, 0xa01818, 0x7a1414], gibCol = new THREE.Color();
 
@@ -29,21 +31,21 @@ export class Gore {
     this.spark = new Uint8Array(N_DROPS);
     this.next = 0;
 
-    this.drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial(), N_DROPS);
+    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), new THREE.MeshBasicMaterial(), N_DROPS);
     this.drops.frustumCulled = false;
     for (let i = 0; i < N_DROPS; i++) { this.drops.setMatrixAt(i, ZERO); this.drops.setColorAt(i, BLOOD); }
     scene.add(this.drops);
 
     this.decals = new THREE.InstancedMesh(
-      new THREE.CircleGeometry(1, 10),
-      new THREE.MeshBasicMaterial({ color: 0x6e0202, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      splatGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       N_DECALS);
     this.decals.frustumCulled = false;
-    for (let i = 0; i < N_DECALS; i++) this.decals.setMatrixAt(i, ZERO);
+    for (let i = 0; i < N_DECALS; i++) { this.decals.setMatrixAt(i, ZERO); this.decals.setColorAt(i, BLOOD); }
     this.decalNext = 0;
     scene.add(this.decals);
 
-    this.gibMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N_GIBS);
+    this.gibMesh = new THREE.InstancedMesh(chunkGeo, chunkMat, N_GIBS);
     this.gibMesh.frustumCulled = false;
     for (let i = 0; i < N_GIBS; i++) { this.gibMesh.setMatrixAt(i, ZERO); this.gibMesh.setColorAt(i, BLOOD); }
     scene.add(this.gibMesh);
@@ -138,6 +140,10 @@ export class Gore {
     const wall = surf < 4;
     sc.set(size * (0.7 + Math.random() * 0.6), size * (wall ? 1.2 + Math.random() * 2.2 : 0.7 + Math.random() * 0.6), 1);
     q.copy(SURF_Q[surf]);
+    // turned every which way on the floor; on a wall it only leans, because it runs down
+    q.multiply(spinQ.setFromAxisAngle(Z, wall ? (Math.random() < 0.5 ? Math.PI : 0) + (Math.random() - 0.5) * 0.3 : Math.random() * 6.28));
+    this.decals.setColorAt(i, gibCol.setHex(0x6e0202).multiplyScalar(0.6 + Math.random() * 0.55));
+    this.decals.instanceColor.needsUpdate = true;
     m4.compose(v.set(x, y, z), q, sc);
     this.decals.setMatrixAt(i, m4);
     this.decals.instanceMatrix.needsUpdate = true;

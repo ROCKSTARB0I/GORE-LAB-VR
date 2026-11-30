@@ -2,7 +2,8 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=34';
+import { Particle, HALF, segSeg } from './physics.js?v=35';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound } from './insides.js?v=35';
 
 // rest pose, facing +Z
 const REST = {
@@ -39,9 +40,6 @@ const geoCache = {};
 const capsule = (r, len) => geoCache[r + '_' + len.toFixed(2)] ??= new THREE.CapsuleGeometry(r, len, 3, 8);
 const headGeo = new THREE.SphereGeometry(0.115, 14, 10);
 const torsoGeo = new THREE.BoxGeometry(0.4, 0.6, 0.21);
-const stumpGeo = new THREE.SphereGeometry(1, 8, 6);
-const stumpMat = new THREE.MeshLambertMaterial({ color: 0x8a0606 });
-const gutMat = new THREE.MeshLambertMaterial({ color: 0xc4596a });
 
 // ---------------------------------------------------------------- realistic body parts
 // (used when REAL is on) A torso shaped like one: broad shoulders, narrower
@@ -207,7 +205,7 @@ const clothTex = (() => {
 const shoeMat = new THREE.MeshLambertMaterial({ color: 0x1d1a18 }), beltMat = new THREE.MeshLambertMaterial({ color: 0x2a1d14 });
 
 const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), mb = new THREE.Matrix4();
-const w1 = new THREE.Vector3(), w2 = new THREE.Vector3(), wn = new THREE.Vector3(), wq = new THREE.Quaternion();
+const w1 = new THREE.Vector3(), w2 = new THREE.Vector3(), wn = new THREE.Vector3(), wq = new THREE.Quaternion(), wq2 = new THREE.Quaternion();
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 // ---------------------------------------------------------------- faces
@@ -382,34 +380,7 @@ function skullTex() {
 }
 
 // ---------------------------------------------------------------- wounds
-function decalTex(draw) {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  draw(c.getContext('2d'));
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const decalMat = (map, factor) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: factor });
-const woundGeo = new THREE.PlaneGeometry(1, 1);
-// bullet hole: ragged dark red rim, black centre
-const holeMat = decalMat(decalTex(g => {
-  g.fillStyle = '#6e0505'; g.beginPath();
-  for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI * 2, r = 20 + Math.random() * 10; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
-  g.fill();
-  g.fillStyle = '#2b0000'; g.beginPath(); g.arc(32, 32, 15, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#050000'; g.beginPath(); g.arc(32, 32, 10, 0, Math.PI * 2); g.fill();
-}), -6);
-// stab / slash: a dark slit with raw red edges
-const slitMat = decalMat(decalTex(g => {
-  g.fillStyle = '#7a0606'; g.beginPath(); g.ellipse(32, 32, 9, 30, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#120000'; g.beginPath(); g.ellipse(32, 32, 4, 26, 0, 0, Math.PI * 2); g.fill();
-}), -6);
-// blood soaking out around a wound, with a run down from it
-const stainMat = decalMat(decalTex(g => {
-  const gr = g.createRadialGradient(32, 24, 2, 32, 24, 22);
-  gr.addColorStop(0, 'rgba(95,0,0,.95)'); gr.addColorStop(0.6, 'rgba(105,2,2,.8)'); gr.addColorStop(1, 'rgba(110,0,0,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = 'rgba(100,0,0,.85)'; g.fillRect(28, 26, 5, 34); g.fillRect(36, 28, 3, 22);
-}), -3);
+// (the pictures for these, and for everything inside a body, come from insides.js)
 const MAX_WOUNDS = 36;
 const boneMat = new THREE.MeshLambertMaterial({ color: 0xe4d8bc });
 const CHAR = new THREE.Color(0x1c120d), RAW = new THREE.Color(0x5a1a12);
@@ -423,118 +394,23 @@ const tatterTex = (base) => texOf(64, 64, (g, w, h) => {
 });
 
 // Layered wounds: 1 = through the skin, 2 = into muscle, 3 = down to bone.
-const fleshMats = [
-  decalMat(decalTex(g => {
-    g.fillStyle = '#e3a48f'; g.beginPath();   // torn skin edge
-    for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI * 2, r = 22 + Math.random() * 9; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
-    g.fill();
-    g.fillStyle = '#9c1212'; g.beginPath(); g.arc(32, 32, 17, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#3a0303'; g.beginPath(); g.arc(32, 32, 9, 0, Math.PI * 2); g.fill();
-  }), -6),
-  decalMat(decalTex(g => {
-    g.fillStyle = '#d9967f'; g.beginPath();
-    for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI * 2, r = 25 + Math.random() * 6; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
-    g.fill();
-    g.fillStyle = '#e8cf78'; g.beginPath(); g.arc(32, 32, 23, 0, Math.PI * 2); g.fill();   // fat
-    g.fillStyle = '#8f1414'; g.beginPath(); g.arc(32, 32, 20, 0, Math.PI * 2); g.fill();   // muscle
-    g.strokeStyle = '#5c0808'; g.lineWidth = 1.5;                                           // muscle fibres
-    for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(14 + i * 4.5, 16); g.lineTo(12 + i * 4.5, 48); g.stroke(); }
-    g.fillStyle = '#220000'; g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();
-  }), -7),
-  decalMat(decalTex(g => {
-    g.fillStyle = '#d9967f'; g.beginPath();
-    for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI * 2, r = 27 + Math.random() * 4; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
-    g.fill();
-    g.fillStyle = '#e8cf78'; g.beginPath(); g.arc(32, 32, 25, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#8f1414'; g.beginPath(); g.arc(32, 32, 22, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#5c0808'; g.lineWidth = 1.5;
-    for (let i = 0; i < 10; i++) { g.beginPath(); g.moveTo(11 + i * 4.5, 14); g.lineTo(9 + i * 4.5, 50); g.stroke(); }
-    g.fillStyle = '#efe6cf'; g.beginPath(); g.arc(32, 32, 12, 0, Math.PI * 2); g.fill();   // bone
-    g.strokeStyle = '#8a7f66'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(24, 28); g.lineTo(33, 33); g.lineTo(30, 42); g.moveTo(33, 33); g.lineTo(41, 30); g.stroke();
-    g.fillStyle = '#5a0a0a'; g.beginPath(); g.arc(34, 31, 3.5, 0, Math.PI * 2); g.fill();   // marrow
-  }), -8),
-];
+const woundMat = layer => woundMats[layer - 1][Math.floor(Math.random() * 3)];
 const FLESH_SIZE = [0.038, 0.052, 0.066];
 
 // ---------------------------------------------------------------- insides
 const BONE_COL = 0xe8dcc0, BRAIN_COL = 0xd98a9a;
 const texOf = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
-const blob = (g, x, y, rx, ry, fill, stroke) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke(); } };
-const coils = (g, x0, y0, x1, y1, n) => { for (let i = 0; i < n; i++) { const x = x0 + Math.random() * (x1 - x0), y = y0 + Math.random() * (y1 - y0), r = 8 + Math.random() * 4; blob(g, x, y, r, r * 0.9, '#d98a94', '#a85a66'); blob(g, x, y, r * 0.35, r * 0.3, '#7a3340'); } };
-
-// Looking down at a body cut through at the waist. Top of the picture is the belly, bottom is the back.
-const waistTex = texOf(256, 136, (g) => {
-  blob(g, 128, 68, 126, 66, '#d9a98a');            // skin
-  blob(g, 128, 68, 120, 60, '#e9cf7a');            // fat
-  blob(g, 128, 68, 111, 52, '#8a1c1c');            // abdominal wall muscle
-  blob(g, 128, 66, 99, 42, '#3a0808');             // cavity
-  blob(g, 72, 60, 38, 26, '#6b2a1a', '#4a1a10');   // liver
-  blob(g, 182, 56, 26, 20, '#c97a84', '#9a5560');  // stomach
-  coils(g, 80, 30, 180, 78, 16);                   // intestines
-  blob(g, 76, 92, 15, 10, '#6b2420', '#3f1210'); blob(g, 180, 92, 15, 10, '#6b2420', '#3f1210');   // kidneys
-  blob(g, 96, 108, 20, 11, '#7a1414'); blob(g, 160, 108, 20, 11, '#7a1414');                       // back muscles
-  blob(g, 128, 98, 16, 14, '#efe6d0', '#b8ab8a'); blob(g, 128, 98, 9, 8, '#e0c9a0');               // vertebra
-  blob(g, 128, 116, 5, 4, '#3a0808'); blob(g, 128, 116, 2.5, 2, '#f0e08a');                         // spinal cord
-  g.fillStyle = '#efe6d0'; g.fillRect(124, 119, 8, 10);                                             // spinous process
-  blob(g, 138, 80, 5.5, 5.5, '#c01818', '#6e0a0a'); blob(g, 118, 80, 5.5, 5, '#3a4a9a', '#1f2a5a'); // aorta, vena cava
-});
-// A body cut top to bottom, seen from the side. Left of the picture is the back, right is the front.
-const drawSide = heart => (g, w, h) => {
-  g.fillStyle = '#3a0808'; g.fillRect(0, 0, w, h);
-  for (const [x, c] of [[0, '#d9a98a'], [4, '#e9cf7a'], [9, '#8a1c1c']]) { g.fillStyle = c; g.fillRect(x, 0, 6, h); g.fillRect(w - x - 6, 0, 6, h); }
-  blob(g, 70, 84, 30, 62, '#d9a0a8', '#b07a84');   // lung
-  for (let i = 0; i < 40; i++) blob(g, 46 + Math.random() * 48, 30 + Math.random() * 108, 2, 2, 'rgba(160,90,100,.6)');
-  if (heart) { blob(g, 84, 108, 18, 23, '#9c1a1a', '#5c0a0a'); blob(g, 88, 104, 7, 9, '#6e0a0a'); }   // heart (unless it's been ripped out)
-  else blob(g, 84, 108, 18, 22, '#1a0303', '#5c0a0a');
-  g.strokeStyle = '#7a1414'; g.lineWidth = 5; g.beginPath(); g.moveTo(22, 168); g.quadraticCurveTo(70, 140, 108, 164); g.stroke();   // diaphragm
-  blob(g, 74, 190, 34, 22, '#6b2a1a', '#4a1a10');  // liver
-  blob(g, 80, 226, 22, 16, '#c97a84', '#9a5560');  // stomach
-  coils(g, 48, 250, 104, 316, 13);                 // intestines
-  blob(g, 86, 336, 12, 10, '#e0d08a', '#a89a55');  // bladder
-  blob(g, 40, 345, 16, 14, '#efe6d0', '#b8ab8a'); blob(g, 100, 352, 9, 7, '#efe6d0', '#b8ab8a');   // pelvis
-  g.fillStyle = '#f0e08a'; g.fillRect(17, 6, 3, 318);                                              // spinal cord
-  for (let y = 8; y < 322; y += 20) { g.fillStyle = '#efe6d0'; g.fillRect(21, y, 17, 13); g.fillStyle = '#8fa3b0'; g.fillRect(21, y + 13, 17, 4); g.fillStyle = '#efe6d0'; g.fillRect(8, y + 3, 8, 6); }
-  for (let y = 26; y < 160; y += 18) blob(g, 106, y, 4.5, 4.5, '#efe6d0', '#b8ab8a');             // ribs, cut end-on
-  g.fillStyle = '#efe6d0'; g.fillRect(109, 40, 5, 96);                                             // sternum
-};
-const sideTex = texOf(128, 368, drawSide(true)), sideTexNH = texOf(128, 368, drawSide(false));
-const sideTexFlip = sideTex.clone(); sideTexFlip.wrapS = THREE.RepeatWrapping; sideTexFlip.repeat.x = -1; sideTexFlip.offset.x = 1; sideTexFlip.needsUpdate = true;
-// A head cut down the middle, seen from the side. Left is the back of the head, right is the face.
-const brainTex = texOf(128, 128, (g) => {
-  blob(g, 64, 64, 62, 62, '#d9a98a'); blob(g, 64, 60, 57, 55, '#efe6d0'); blob(g, 62, 54, 49, 43, '#d99aa6', '#b06a78');   // scalp, skull, brain
-  g.strokeStyle = '#b06a78'; g.lineWidth = 2;
-  for (let i = 0; i < 9; i++) { const x = 22 + i * 10; g.beginPath(); g.moveTo(x, 22 + Math.random() * 10); g.bezierCurveTo(x + 8, 34, x - 8, 50, x + 3, 66 + Math.random() * 10); g.stroke(); }
-  blob(g, 34, 84, 17, 12, '#c07a88', '#8f4f5e');   // cerebellum
-  g.strokeStyle = '#8f4f5e'; g.lineWidth = 1; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(20 + i * 5, 76); g.lineTo(22 + i * 5, 93); g.stroke(); }
-  g.fillStyle = '#e8c9a8'; g.fillRect(50, 84, 9, 34);   // brain stem
-  blob(g, 98, 78, 13, 9, '#3a0808');                  // nasal cavity
-  blob(g, 88, 102, 20, 9, '#b5484a', '#7a2a2c');      // tongue
-  g.fillStyle = '#efe6d0'; g.fillRect(78, 112, 34, 7); g.fillRect(104, 92, 8, 5); g.fillRect(104, 99, 8, 4);   // jaw, teeth
-});
-const capMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, side: THREE.DoubleSide });
-const flipTex = t => { const f = t.clone(); f.wrapS = THREE.RepeatWrapping; f.repeat.x = -1; f.offset.x = 1; f.needsUpdate = true; return f; };
-const waistMat = capMat(waistTex), sideMatR = capMat(sideTex), sideMatL = capMat(sideTexFlip), brainMatR = capMat(brainTex);
-const sideMatRNH = capMat(sideTexNH), sideMatLNH = capMat(flipTex(sideTexNH));
-// where the heart was torn out through the ribs
-const chestHoleMat = decalMat(decalTex(g => {
-  g.fillStyle = '#d9967f'; g.beginPath(); for (let i = 0; i <= 18; i++) { const a = i / 18 * Math.PI * 2, r = 27 + Math.random() * 4; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } g.fill();
-  g.fillStyle = '#8f1414'; g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#140000'; g.beginPath(); g.arc(32, 33, 18, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#efe6cf'; for (const y of [20, 30, 40]) { g.fillRect(12, y, 15, 4); g.fillRect(37, y + 1, 15, 4); }   // snapped ribs
-}), -8);
-const brainTexFlip = brainTex.clone(); brainTexFlip.wrapS = THREE.RepeatWrapping; brainTexFlip.repeat.x = -1; brainTexFlip.offset.x = 1; brainTexFlip.needsUpdate = true;
-const brainMatL = capMat(brainTexFlip);
-const waistCapGeo = new THREE.PlaneGeometry(0.4, 0.21), sideCapGeo = new THREE.PlaneGeometry(0.21, 0.6), brainCapGeo = new THREE.CircleGeometry(0.113, 20);
+// a cut face seen from the other side: same shape, picture mirrored
+const mirrored = geo => { const g = geo.clone(), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); return g; };
+const waistCapGeo = new THREE.PlaneGeometry(0.4, 0.21), sideCapGeo = new THREE.PlaneGeometry(0.236, 0.6), brainCapGeo = new THREE.CircleGeometry(0.113, 32);
+const sideCapGeoL = mirrored(sideCapGeo), brainCapGeoL = mirrored(brainCapGeo);
 const upperGeo = new THREE.BoxGeometry(0.4, 0.34, 0.21), lowerGeo = new THREE.BoxGeometry(0.38, 0.24, 0.2), halfGeo = new THREE.BoxGeometry(0.2, 0.6, 0.21);
 
 // loose organs
-const organGeo = new THREE.SphereGeometry(1, 10, 8);
 const ORGANS = {
   liver: [0x6b1f1a, 0.062, [1.5, 0.7, 1.0]], stomach: [0xd98a8a, 0.052, [1.25, 0.9, 0.8]], kidney: [0x7a2a2a, 0.03, [0.8, 1.35, 0.7]],
   heart: [0x9c1a1a, 0.046, [1.0, 1.2, 1.0]], lung: [0xd9a0a8, 0.062, [0.75, 1.45, 0.8]],
 };
-const organMats = {};
-for (const k in ORGANS) organMats[k] = new THREE.MeshLambertMaterial({ color: ORGANS[k][0] });
 
 // The head breaks apart in twelve pieces of scalp and face over a skull core.
 const HEAD_R = 0.115, BANDS = [0, 0.36, 0.66, 1].map(v => v * Math.PI);
@@ -553,14 +429,6 @@ const pieceGeo = [0, 1, 2].map(b => [0, 1, 2, 3].map(q => sliceGeo(HEAD_R, 5, 4,
 const EMPTY_GEO = new THREE.BufferGeometry();
 const coreGeo = new THREE.SphereGeometry(0.099, 14, 10);
 const coreHalfGeo = [sliceGeo(0.099, 8, 10, Math.PI / 2, Math.PI, 0, Math.PI), sliceGeo(0.099, 8, 10, Math.PI * 1.5, Math.PI, 0, Math.PI)];   // right, left
-const coreMat = new THREE.MeshLambertMaterial({ map: texOf(128, 64, (g, w, h) => {
-  g.fillStyle = '#7a1212'; g.fillRect(0, 0, w, h);                       // raw muscle
-  g.strokeStyle = '#4f0707'; g.lineWidth = 1; for (let x = 0; x < w; x += 5) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 3, h); g.stroke(); }
-  for (let i = 0; i < 9; i++) blob(g, Math.random() * w, 18 + Math.random() * 34, 12 + Math.random() * 10, 8 + Math.random() * 7, '#eadfc6', '#b8ab8a');   // skull showing through
-  g.strokeStyle = '#8a7f66'; g.lineWidth = 1; for (let i = 0; i < 12; i++) { const x = Math.random() * w, y = 14 + Math.random() * 40; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8 - Math.random() * 16, y + 9); g.stroke(); }
-  g.fillStyle = '#d99aa6'; g.fillRect(0, 0, w, 13);                       // brain at the crown
-  g.strokeStyle = '#b06a78'; g.lineWidth = 1.5; for (let x = 0; x < w; x += 7) { g.beginPath(); g.arc(x, 7, 4, 0, Math.PI, x % 14 === 0); g.stroke(); }
-}) });
 const pieceDir = (b, q, out) => { const th = (BANDS[b] + BANDS[b + 1]) / 2, ph = (q + 0.5) * Math.PI / 2; return out.set(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th)); };
 
 export class Dummy {
@@ -663,6 +531,10 @@ export class Dummy {
       this.bombLight = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 4), new THREE.MeshBasicMaterial({ color: 0x330000 })); this.bombLight.position.set(0, 0.06, 0.13); this.torsoMesh.add(this.bombLight);
     }
     this.stumps = [];
+    this.soaks = new Map();
+    for (const m of [this.torsoMesh, this.headMesh, ...this.bones.filter(b => b.mesh).map(b => b.mesh)]) this.soaks.set(m, new Soak(m, m === this.torsoMesh || m === this.headMesh ? -1 : 1));
+    this.soaks.get(this.headMesh).attach(this.neckMesh.material);
+    if (this.hairMesh) this.soaks.get(this.headMesh).attach(this.hairMesh.material);
     // solid shapes: trunk, head and every limb, against outsiders and against the body's own loose parts
     const P = this.p;
     this.torsoCaps = [{ a: P.pelvis, b: P.neck, r: 0.115 * sc, self: true }, { a: P.lSh, b: P.lHip, r: 0.075 * sc, self: true }, { a: P.rSh, b: P.rHip, r: 0.075 * sc, self: true }];
@@ -871,6 +743,29 @@ export class Dummy {
   // Put a wound on a body part where something went in. bone = null for the
   // torso; point / dir are in world space; kind = 'bullet' | 'stab' | 'slash'.
   // cluster = how many shotgun pellets landed together: they tear out one ragged chunk
+  // A wound wrapped onto a body part's surface (and onto the hair, if it's there). Null if it missed.
+  _wrap(mesh, material, pos, quat, w, h, order = 2) {
+    const head = mesh === this.headMesh;
+    const geo = wrapWound(head ? headGeo : mesh.geometry, pos, quat, w, h);
+    if (!geo) return null;
+    const d = new THREE.Mesh(geo, material);
+    d.position.copy(pos); d.quaternion.copy(quat); d.renderOrder = order;
+    if (head && this.hairMesh?.visible) {
+      const hg = wrapWound(realHair, pos, quat, w, h);
+      if (hg) { d.userData.hair = new THREE.Mesh(hg, material); d.userData.hair.renderOrder = order; d.add(d.userData.hair); }
+    }
+    mesh.add(d);
+    return d;
+  }
+  // torso wounds go with whichever half they're on (the ones the cut went through are lost in it)
+  _moveWounds(half, on, dx, dy) {
+    for (const { decal } of this.wounds) if (decal.parent === this.torsoMesh && on(decal.position)) { half.add(decal); decal.position.x += dx; decal.position.y += dy; }
+  }
+  _dropWound(w) {
+    for (const d of [w.decal, w.stain]) if (d) { d.removeFromParent(); d.geometry.dispose(); d.userData.hair?.geometry.dispose(); }
+  }
+  // blood soaking into a body part round a point in that part's own space
+  soak(mesh, x, y, z, r) { if (this.fx.blood > 0 && !this.skeleton) this.soaks.get(mesh)?.add(x, y, z, r, this.time); }
   addWound(bone, point, dir, kind, big = false, cluster = 1) {
     if (!Dummy.gore.wounds) { if (this.alive) this.bleeding += 0.05; return; }
     const head = bone?.name === 'head';
@@ -906,54 +801,46 @@ export class Dummy {
       }
       const exit = side === 1;
       const layer = Math.min(3, depth + (exit ? 1 : 0));
-      const d = new THREE.Mesh(woundGeo, kind === 'bullet' ? fleshMats[layer - 1] : slitMat);
-      d.position.copy(pos); d.quaternion.setFromUnitVectors(Z_AXIS, wn);
+      const q = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, wn), turn = a => q.multiply(wq2.setFromAxisAngle(Z_AXIS, a));
+      const out = q.clone();   // before it's turned: up is still up
+      let mat, dw, dh;
       if (kind === 'bullet' && head) {
         // through the skull: a small round hole in, a bigger one out the back
-        d.material = fleshMats[2]; d.scale.setScalar(exit ? 0.042 : 0.024);
+        mat = woundMat(3); dw = dh = exit ? 0.05 : 0.03;
       } else if (kind === 'bullet') {
-        d.scale.setScalar(FLESH_SIZE[layer - 1] * (head ? 0.8 : 1) * (cluster > 1 ? 1.4 + Math.min(cluster, 7) * 0.2 : 1) * (cluster > 1 && bone ? 0.7 : 1));
-        d.rotateZ(Math.random() * 6.28);
-        if (cluster > 1) d.scale.x *= 0.8 + Math.random() * 0.5;   // a torn chunk, not a neat circle
+        mat = woundMat(layer);
+        dw = dh = FLESH_SIZE[layer - 1] * (cluster > 1 ? 1.4 + Math.min(cluster, 7) * 0.2 : 1) * (cluster > 1 && bone ? 0.7 : 1);
+        turn(Math.random() * 6.28);
+        if (cluster > 1) dw *= 0.8 + Math.random() * 0.5;   // a torn chunk, not a neat circle
+      } else if (kind === 'stab') {
+        mat = stabMat; dw = 0.024; dh = 0.06; turn((Math.random() - 0.5) * 1.2);
+      } else {
+        mat = slashMat; dw = 0.024; dh = 0.16; turn(Math.PI / 2 + (Math.random() - 0.5) * 1.4);
       }
-      else {
-        d.scale.set(kind === 'stab' ? 0.022 : 0.02, kind === 'stab' ? 0.06 : 0.16, 1);
-        d.rotateZ(kind === 'stab' ? (Math.random() - 0.5) * 1.2 : Math.PI / 2 + (Math.random() - 0.5) * 1.4);
-      }
-      d.renderOrder = 2;
-      mesh.add(d);
+      const d = this._wrap(mesh, mat, pos, q, dw, dh);
+      this.soak(mesh, pos.x, pos.y, pos.z, (kind === 'slash' ? 0.1 : kind === 'stab' ? 0.075 : 0.05 + layer * 0.012 + (exit ? 0.015 : 0)) * (cluster > 1 ? 1.5 : 1) * (head ? 0.75 : 1));
+      if (!d) continue;
       const w = { decal: d, stain: null, born: this.time };
       if (head && kind === 'bullet' && !exit) {
         // a run of blood down from the hole
-        const run = new THREE.Mesh(woundGeo, stainMat);
-        run.position.copy(pos).addScaledVector(wn, -0.0005); run.position.y -= 0.022; run.quaternion.copy(d.quaternion);
-        run.scale.set(0.035, 0.07, 1); run.renderOrder = 1; mesh.add(run); w.stain = run;
-      }
-      if (!bone) {
-        // blood soaks out through the shirt and runs down from the hole
-        const st = new THREE.Mesh(woundGeo, stainMat);
-        st.position.copy(pos).addScaledVector(wn, -0.001); st.position.y -= 0.02; st.quaternion.copy(d.quaternion);
-        st.scale.setScalar(0.07); st.renderOrder = 1;
-        mesh.add(st); w.stain = st;
+        w.stain = this._wrap(mesh, stainMat, pos.clone().setY(pos.y - 0.022).setLength(0.1175), out, 0.045, 0.09, 1);
       }
       this.wounds.push(w); first ??= w;
       if (cluster > 1 && !exit) {
         // stray pellets pepper the skin round the main chunk
         const span = bone ? 0.05 : 0.15;
         for (let i = Math.min(cluster - 1, 4); i > 0; i--) {
-          const sat = new THREE.Mesh(woundGeo, fleshMats[Math.random() < 0.5 ? 0 : 1]);
-          sat.quaternion.copy(d.quaternion);
-          sat.position.copy(pos).add(t1.set((Math.random() - 0.5) * span, (Math.random() - 0.5) * span, 0.0005).applyQuaternion(d.quaternion));
-          sat.scale.setScalar(0.022 + Math.random() * 0.014); sat.renderOrder = 2;
-          mesh.add(sat); this.wounds.push({ decal: sat, stain: null, born: this.time });
+          const sp = pos.clone().add(t1.set((Math.random() - 0.5) * span, (Math.random() - 0.5) * span, 0).applyQuaternion(q)), size = 0.022 + Math.random() * 0.014;
+          const sat = this._wrap(mesh, woundMat(Math.random() < 0.5 ? 1 : 2), sp, q, size, size);
+          if (sat) this.wounds.push({ decal: sat, stain: null, born: this.time });
         }
       }
-      if (this.wounds.length > MAX_WOUNDS) { const old = this.wounds.shift(); old.decal.removeFromParent(); old.stain?.removeFromParent(); }
+      while (this.wounds.length > MAX_WOUNDS) this._dropWound(this.wounds.shift());
     }
     if (!this.alive) return;
     this.bleeding += kind === 'slash' ? 0.2 : 0.12 * Math.min(cluster, 4);
     // grab at it with whichever good hand is nearer
-    if (head || this.clutch?.t > 3.5) return;
+    if (head || !first || this.clutch?.t > 3.5) return;
     let best = null, bd = Infinity;
     for (const s of ['l', 'r']) {
       const up = this.bone[s + 'UpperArm'], fore = this.bone[s + 'Forearm'];
@@ -976,9 +863,10 @@ export class Dummy {
     this.gutted = true;
     const side = Math.max(-0.08, Math.min(0.08, w1.dot(t1)));
     const front = w1.dot(t3) >= 0 ? 1 : -1;
-    const ends = [];
+    const ends = [], strands = [];
     for (const s of [-1, 1]) {
       let prev = null;
+      const strand = []; strands.push(strand);
       for (let i = 0; i < 6; i++) {
         const p = new Particle(0, 0, 0, 0.03, 1.5);
         p.pos.copy(P.pelvis.pos).addScaledVector(t2, 0.13 - i * 0.02).addScaledVector(t3, front * (0.11 + i * 0.035)).addScaledVector(t1, side + s * (0.025 + i * 0.012));
@@ -986,18 +874,16 @@ export class Dummy {
         w.add(p); this.all.push(p);
         if (prev) {
           this.sticks.push(w.stick(prev, p, { len: 0.075, body: this }));
-          const mesh = new THREE.Mesh(capsule(0.027, 0.075), gutMat);
-          this.group.add(mesh); this.guts.push({ a: prev, b: p, mesh });
           w.rods.push({ a: prev, b: p, r: 0.027, body: this });
         } else for (const k of ['pelvis', 'lHip', 'rHip', 'chest']) this.sticks.push(w.stick(P[k], p, { body: this }));
-        prev = p;
+        prev = p; strand.push(p);
       }
       ends.push(prev);
     }
     // join the two strands into one hanging loop
     this.sticks.push(w.stick(ends[0], ends[1], { len: 0.09, body: this }));
-    const loop = new THREE.Mesh(capsule(0.027, 0.09), gutMat);
-    this.group.add(loop); this.guts.push({ a: ends[0], b: ends[1], mesh: loop });
+    this._gut([...strands[0], ...strands[1].reverse()]);
+    this.soak(this.torsoMesh, side, -0.14, front * 0.1, 0.19);
     this.fx.spray(point, t3.multiplyScalar(front), 40, 3.5, 0.9);
     this.fx.emitter(ends[0], 7, 30); this.fx.emitter(P.pelvis, 5, 25);
     this.hp -= 35; this.bleeding += 1.5; this.hurtT = 2.5;
@@ -1031,11 +917,12 @@ export class Dummy {
     for (const m of this.headPieces) { const d = pieceDir(m.userData.b, m.userData.q, wn).dot(w1); if (d > bd) { bd = d; best = m; } }
     if (!best) return this.explodeHead();
     pieceDir(best.userData.b, best.userData.q, wn);
+    this.soak(this.headMesh, wn.x * 0.115, wn.y * 0.115, wn.z * 0.115, 0.12);
     best.removeFromParent(); this.headPieces.splice(this.headPieces.indexOf(best), 1);
     // wounds drawn on that piece go with it
     this.wounds = this.wounds.filter(w => {
       if (w.decal.parent !== this.headMesh || t1.copy(w.decal.position).normalize().dot(wn) < 0.55) return true;
-      w.decal.removeFromParent(); return false;
+      this._dropWound(w); return false;
     });
     this.fx.gibs(point, 4, [0x8a0f0f, this.skin, BONE_COL, BRAIN_COL], 0.6);
     this.fx.spray(point, wn.applyQuaternion(this.headMesh.quaternion), 16, 3.5, 0.8);
@@ -1065,18 +952,25 @@ export class Dummy {
     t3.crossVectors(t1, t2).normalize();
   }
   heightOf(point) { return w1.subVectors(point, this.p.pelvis.pos).dot(t2.subVectors(this.p.neck.pos, this.p.pelvis.pos).normalize()); }
+  // draw a chain of particles as one smooth length of gut
+  _gut(chain) {
+    const tube = new GutTube(chain);
+    this.group.add(tube.mesh); this.guts.push(tube);
+  }
   // a length of intestine starting at `from`; pinned to `anchor` if given
   _rope(from, n, anchor) {
     let prev = anchor;
+    const chain = anchor ? [anchor] : [];
     for (let i = 0; i < n; i++) {
       const p = this._extra('gut', w2.copy(from).add(w1.set((Math.random() - 0.5) * 0.1, -i * 0.03, (Math.random() - 0.5) * 0.1)), 0.03, 1.5);
       p.noSelf = i < 2;
       if (prev) {
         this.sticks.push(this.world.stick(prev, p, { len: 0.075, body: this }));
-        if (prev !== anchor || i > 0) { const mesh = new THREE.Mesh(capsule(0.027, 0.075), gutMat); this.group.add(mesh); this.guts.push({ a: prev, b: p, mesh }); this.world.rods.push({ a: prev, b: p, r: 0.027, body: this }); }
+        if (prev !== anchor || i > 0) { this.world.rods.push({ a: prev, b: p, r: 0.027, body: this }); }
       }
-      prev = p;
+      prev = p; chain.push(p);
     }
+    this._gut(chain);
     return prev;
   }
   // organs that drop out of the opening
@@ -1085,14 +979,15 @@ export class Dummy {
       const [, r, sc] = ORGANS[name];
       const p = this._extra('organ', w2.copy(from).add(w1.set((Math.random() - 0.5) * 0.16, (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.12)), r, 1.2);
       p.setVelocity(w1.set((Math.random() - 0.5) * 2, Math.random() * 1.5, (Math.random() - 0.5) * 2), this.world.dt);
-      const mesh = new THREE.Mesh(organGeo, organMats[name]);
+      const mesh = new THREE.Mesh(organGeos[name], organMats[name]);
       mesh.scale.set(r * sc[0], r * sc[1], r * sc[2]);
       this.group.add(mesh); this.organs.push({ p, mesh });
       this.fx.emitter(p, 1.5, 15);
     }
   }
   _halfMesh(geo, capGeo, capMat, capPos, capRot) {
-    const m = new THREE.Mesh(geo, this.torsoMesh.material);
+    const m = new THREE.Mesh(geo, this.torsoMesh.material.clone());
+    this.soaks.set(m, new Soak(m)); this.cloth.push(m);
     const cap = new THREE.Mesh(capGeo, capMat);
     cap.position.fromArray(capPos); cap.rotation.fromArray(capRot);
     m.add(cap); this.group.add(m);
@@ -1124,6 +1019,11 @@ export class Dummy {
     const lower = this._halfMesh(REAL ? realLowerGeo : lowerGeo, waistCapGeo, waistMat, [0, 0.121, 0], [-Math.PI / 2, 0, Math.PI]);
     lower.children[0].scale.set(0.95, 0.95, 1);
     if (REAL) { upper.children[0].scale.set(torsoHalfW(-0.04) / 0.2, 0.98, 1); lower.children[0].scale.set(torsoHalfW(-0.06) / 0.2, 0.98, 1); }
+    for (const [m, shift, y] of [[upper, -0.13, -0.17], [lower, 0.18, 0.12]]) {
+      this.soaks.get(this.torsoMesh).copyTo(this.soaks.get(m), 0, shift, this.time);
+      this._moveWounds(m, p => (m === upper ? p.y > -0.04 : p.y < -0.06), 0, shift);
+      for (const [x, z] of [[0.14, 0], [-0.14, 0], [0, 0.1], [0, -0.1]]) this.soak(m, x, y, z, 0.13);
+    }
     this.halves.push(() => {
       t1.subVectors(P.rSh.pos, P.lSh.pos).normalize(); t2.subVectors(P.neck.pos, wu.pos).normalize();
       t3.crossVectors(t1, t2).normalize(); t1.crossVectors(t2, t3);
@@ -1168,8 +1068,14 @@ export class Dummy {
     this.solid.caps.push({ a: P.rSh, b: P.rHip, r: 0.08, self: true });
     this.world.bodies.push({ owner: this, center: cL, caps: [{ a: P.lSh, b: P.lHip, r: 0.08, self: true }, ...leftSide] });
     this.torsoMesh.visible = false;
-    const halfR = this._halfMesh(REAL ? realHalfR : halfGeo, sideCapGeo, this.heartOut ? sideMatRNH : sideMatR, [-0.101, 0, 0], [0, -Math.PI / 2, 0]);
-    const halfL = this._halfMesh(REAL ? realHalfL : halfGeo, sideCapGeo, this.heartOut ? sideMatLNH : sideMatL, [0.101, 0, 0], [0, Math.PI / 2, 0]);
+    const halfR = this._halfMesh(REAL ? realHalfR : halfGeo, sideCapGeo, this.heartOut ? sideMatNH : sideMat, [-0.101, 0, 0], [0, -Math.PI / 2, 0]);
+    const halfL = this._halfMesh(REAL ? realHalfL : halfGeo, sideCapGeoL, this.heartOut ? sideMatNH : sideMat, [0.101, 0, 0], [0, Math.PI / 2, 0]);
+    for (const [m, shift] of [[halfR, -0.1], [halfL, 0.1]]) {
+      this.soaks.get(this.torsoMesh).copyTo(this.soaks.get(m), shift, 0, this.time);
+      this._moveWounds(m, p => (m === halfR ? p.x > 0.02 : p.x < -0.02), shift, 0);
+      for (const y of [-0.24, -0.08, 0.08, 0.24]) this.soak(m, shift, y, 0, 0.17);
+    }
+    if (!REAL) halfR.children[0].scale.x = halfL.children[0].scale.x = 0.21 / 0.236;   // the simple body is a plain box
     this.halves.push(() => {
       t2.subVectors(P.neck.pos, P.pelvis.pos).normalize(); t1.subVectors(P.rSh.pos, P.neck.pos);
       t3.crossVectors(t1, t2).normalize(); t1.crossVectors(t2, t3);
@@ -1207,10 +1113,11 @@ export class Dummy {
     const at = P.chest.pos.clone().addScaledVector(t3, 0.12 * this.s);
     const [, r, sc] = ORGANS.heart;
     const heart = this._extra('organ', at, r, 1.2);
-    const mesh = new THREE.Mesh(organGeo, organMats.heart); mesh.scale.set(r * sc[0], r * sc[1], r * sc[2]);
+    const mesh = new THREE.Mesh(organGeos.heart, organMats.heart); mesh.scale.set(r * sc[0], r * sc[1], r * sc[2]);
     this.group.add(mesh); this.organs.push({ p: heart, mesh });
-    const hole = new THREE.Mesh(woundGeo, chestHoleMat);
-    hole.position.set(-0.03, 0.08, 0.108); hole.scale.setScalar(0.15); hole.renderOrder = 2; this.torsoMesh.add(hole);
+    const hole = this._wrap(this.torsoMesh, chestHoleMat, new THREE.Vector3(-0.03, 0.08, 0.106), new THREE.Quaternion(), 0.17, 0.17);
+    if (hole) this.wounds.push({ decal: hole, stain: null, born: this.time });
+    this.soak(this.torsoMesh, -0.03, 0.06, 0.1, 0.17);
     this.fx.spray(at, t3, 50, 4, 0.9); this.fx.emitter(P.chest, 8, 45); this.fx.emitter(heart, 3, 20);
     Dummy.say(this, 'heart');
     this.bleeding += 3; this.hp = 0; this.die();
@@ -1229,8 +1136,8 @@ export class Dummy {
     for (const m of [...this.headPieces]) if (m.userData.q === 0 || m.userData.q === 3) meshL.add(m);
     this.headCore.geometry = coreHalfGeo[0];
     meshL.add(new THREE.Mesh(coreHalfGeo[1], coreMat));
-    const capR = new THREE.Mesh(brainCapGeo, brainMatR); capR.rotation.y = -Math.PI / 2; capR.position.x = -0.001; this.headMesh.add(capR);
-    const capL = new THREE.Mesh(brainCapGeo, brainMatL); capL.rotation.y = Math.PI / 2; capL.position.x = 0.001; meshL.add(capL);
+    const capR = new THREE.Mesh(brainCapGeo, brainMat); capR.rotation.y = -Math.PI / 2; capR.position.x = -0.001; this.headMesh.add(capR);
+    const capL = new THREE.Mesh(brainCapGeoL, brainMat); capL.rotation.y = Math.PI / 2; capL.position.x = 0.001; meshL.add(capL);
     this.group.add(meshL);
     this.headL = { mesh: meshL, head: hL, neck: neckP, sh: shP };
     return hL;
@@ -1251,10 +1158,9 @@ export class Dummy {
     }
     const top = 0.52 * this.s, len = Math.max(0, top - depth);
     if (len > 0.04 && this.torsoMesh.visible) {
-      const gash = new THREE.Mesh(woundGeo, slitMat);
-      gash.position.set(0, 0.27 - len / this.s / 2, 0.109); gash.scale.set(0.07, len / this.s, 1); gash.renderOrder = 2; this.torsoMesh.add(gash);
-      const soak = new THREE.Mesh(woundGeo, stainMat);
-      soak.position.copy(gash.position); soak.position.z -= 0.001; soak.position.y -= 0.03; soak.scale.set(0.16, len / this.s * 1.3, 1); soak.renderOrder = 1; this.torsoMesh.add(soak);
+      const gash = this._wrap(this.torsoMesh, gashMat, new THREE.Vector3(0, 0.27 - len / this.s / 2, 0.106), new THREE.Quaternion(), 0.11, len / this.s);
+      if (gash) this.wounds.push({ decal: gash, stain: null, born: this.time });
+      for (const k of [0.1, 0.5, 0.9]) this.soak(this.torsoMesh, 0, 0.27 - len / this.s * k, 0.1, 0.12);
       this.fx.emitter(P.chest, 6, 40);
     }
     this.fx.spray(P.head.pos, up, 50, 4, 1.2); this.fx.emitter(P.neck, 6, 40);
@@ -1290,8 +1196,9 @@ export class Dummy {
   // burned long enough: nothing left but bone
   skeletonize() {
     if (this.skeleton) return;
+    for (const k of this.soaks.values()) k.clear();
     this.skeleton = true; this.bleeding = 0; this.fireT = Math.min(this.fireT, 1.5);
-    for (const w of this.wounds) { w.decal.removeFromParent(); w.stain?.removeFromParent(); }
+    for (const w of this.wounds) this._dropWound(w);
     this.wounds.length = 0;
     for (const b of this.bones) if (b.mesh) { b.mesh.geometry = capsule(0.018 * this.s, b.len ?? 0.3); b.mesh.material = boneMat; if (b.extra) b.extra.visible = false; }
     this.neckMesh.geometry = capsule(0.02 * this.s, 0.1 * this.s); this.neckMesh.material = boneMat;
@@ -1326,7 +1233,17 @@ export class Dummy {
     for (const q of D) q.detached = true;
     w.sticks = w.sticks.filter(st => !st.dead); this.sticks = this.sticks.filter(st => !st.dead);
 
-    this.addStump(a, bone.r * 1.05); this.addStump(stub, bone.r * 1.05);
+    // the raw ends: one on the body, pointing away from whatever it's still joined to, one on the piece
+    const P = this.p, above = this.bones.find(o => o.b === a), hip = bone.name.endsWith('Thigh');
+    const look = bone.name === 'head' ? 2 : /Forearm|Shin/.test(bone.name) ? 1 : 0;
+    const r = bone.name === 'head' ? 0.075 * this.s : bone.r * 1.12;
+    this.addStump(a, r, look, () => above ? above.a.pos : bone.name === 'head' ? (this.split === 'waist' ? P.chest : P.pelvis).pos
+      : hip ? (this.split === 'waist' ? P.pelvis : P[a.name[0] + 'Sh']).pos : P[a.name[0] === 'l' ? 'rSh' : 'lSh'].pos);
+    this.addStump(stub, r, look, () => bone.b.pos);
+    // both sides of the cut are soaked. (The torso's joints are always in the same place in its own space.)
+    if (above) this.soak(above.mesh, 0, above.len / 2, 0, 0.13);
+    else { const [x, y, z] = REST[a.name] ?? REST.neck; this.soak(this.torsoMesh, x, y - 1.24, z, 0.16); }
+    if (bone.mesh) this.soak(bone.mesh, 0, -bone.len / 2, 0, 0.13); else this.soak(this.headMesh, 0, -0.11, 0, 0.09);
     this.fx.emitter(a, 5, 45); this.fx.emitter(stub, 2.5, 30);
     t1.subVectors(b.pos, a.pos).normalize();
     this.fx.spray(a.pos, t1, 24, 3.5, 0.8);
@@ -1357,10 +1274,11 @@ export class Dummy {
     this.stumps = this.stumps.filter(st => { if (st.p === hb.a) { this.group.remove(st.mesh); return false; } return true; });
   }
 
-  addStump(p, r) {
-    const mesh = new THREE.Mesh(stumpGeo, stumpMat);
+  // look: 0 one bone, 1 two bones, 2 neck. from() is the point the stump faces away from.
+  addStump(p, r, look, from) {
+    const mesh = new THREE.Mesh(stumpGeos[look], stumpMats[look]);
     mesh.scale.setScalar(r);
-    this.group.add(mesh); this.stumps.push({ p, mesh });
+    this.group.add(mesh); this.stumps.push({ p, mesh, from });
   }
 
   // nearest hit of segment o->end. Returns {s, bone} (bone null = torso) or null
@@ -1421,11 +1339,20 @@ export class Dummy {
       hl.mesh.position.copy(hl.head.pos);
     }
     for (const o of this.organs) { o.mesh.position.copy(o.p.pos); o.mesh.rotation.set(o.p.pos.z * 4, 0, o.p.pos.x * 4); }
-    for (const st of this.stumps) st.mesh.position.copy(st.p.pos);
-    for (const gt of this.guts) {
-      gt.mesh.position.addVectors(gt.a.pos, gt.b.pos).multiplyScalar(0.5);
-      gt.mesh.quaternion.setFromUnitVectors(UP, t1.subVectors(gt.b.pos, gt.a.pos).normalize());
+    if (this.stumps.length) {
+      w2.subVectors(P.rSh.pos, P.lSh.pos);
+      for (const st of this.stumps) {
+        st.mesh.position.copy(st.p.pos);
+        t1.subVectors(st.p.pos, st.from());
+        if (t1.lengthSq() < 1e-6) continue;
+        t1.normalize(); t2.copy(w2).addScaledVector(t1, -w2.dot(t1));
+        if (t2.lengthSq() < 1e-4) t2.set(t1.y, -t1.x, 0).addScaledVector(t1, 0);
+        if (t2.lengthSq() < 1e-4) t2.set(1, 0, 0);
+        t2.normalize(); t3.crossVectors(t2, t1).normalize();
+        st.mesh.quaternion.setFromRotationMatrix(mb.makeBasis(t2, t1, t3));
+      }
     }
+    for (const gt of this.guts) if (gt.mesh.visible) gt.update();
     const expr = this.skeleton ? 'skeleton' : this.burnT > 3 ? 'scorched' : !this.alive ? 'dead' : this.state === 'out' ? 'out'
       : this.choked && this.chokeT > 0.3 ? 'choke' : this.hurtT > 0 ? 'hurt'
       : (this.bleeding > 0 || this.hp < this.maxHp * 0.6) ? 'bleed' : this.angry ? 'angry' : 'neutral';
@@ -1438,11 +1365,8 @@ export class Dummy {
     const look = expr + Math.floor(this.bruise);
     if (look !== this.expr) { this.expr = look; this.headMesh.material.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise)); }
     if (this.bombLight) this.bombLight.material.color.setHex(this.bombT > 0 && Math.sin(this.time * 30) > 0 ? 0xff2200 : 0x330000);
-    for (const w of this.wounds) {
-      if (!w.stain) continue;
-      const age = this.time - w.born;
-      if (age < 9) { const g = 0.07 + Math.min(0.11, age * 0.014); w.stain.scale.set(g, g * 1.5, 1); }
-    }
+    for (const k of this.soaks.values()) k.update(this.time);
+    if (this.hairMesh) for (const w of this.wounds) for (const d of [w.decal, w.stain]) if (d?.userData.hair) d.userData.hair.visible = this.hairMesh.visible;
   }
 
   dispose() {
@@ -1450,6 +1374,9 @@ export class Dummy {
     for (const p of this.all) p.gone = true;
     this.p.head.gone = true;
     this.world.removeBody(this);
+    for (const gt of this.guts) gt.dispose();
+    for (const w of this.wounds) this._dropWound(w);
+    for (const m of this.soaks.keys()) m.material.dispose();
     for (const b of this.bones) b.mesh?.material.dispose();
     this.headMesh.material.dispose(); this.torsoMesh.material.dispose();
     this.hairMesh?.material.dispose();
