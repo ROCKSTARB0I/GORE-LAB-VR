@@ -1,11 +1,11 @@
 // Blood droplets, splat decals, bleeding stumps and gib chunks.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H } from './physics.js?v=36';
-import { chunkGeo, chunkMat, splatGeo } from './insides.js?v=36';
+import { Particle, HALF, WALL_H } from './physics.js?v=37';
+import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=37';
 
-const N_DROPS = 600, N_DECALS = 900, N_GIBS = 48, N_FIRE = 360;
+const N_DROPS = 800, N_DECALS = 900, N_GIBS = 48, N_FIRE = 360;
 const fireCol = new THREE.Color();
-const BLOOD = new THREE.Color(0x8a0303), SPARK = new THREE.Color(0xffd27a);
+const BLOOD = new THREE.Color(0x780303), SPARK = new THREE.Color(0xffd27a).multiplyScalar(4);
 
 // decal orientation per surface: 0 z=-HALF, 1 z=+HALF, 2 x=-HALF, 3 x=+HALF, 4 floor/tabletop
 const SURF_Q = [
@@ -31,15 +31,16 @@ export class Gore {
     this.spark = new Uint8Array(N_DROPS);
     this.next = 0;
 
-    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), new THREE.MeshBasicMaterial(), N_DROPS);
+    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5),
+      new THREE.MeshPhongMaterial({ specular: 0x9a8080, shininess: 70, emissive: 0x240000 }), N_DROPS);
     this.drops.frustumCulled = false;
     for (let i = 0; i < N_DROPS; i++) { this.drops.setMatrixAt(i, ZERO); this.drops.setColorAt(i, BLOOD); }
     scene.add(this.drops);
 
     this.decals = new THREE.InstancedMesh(
-      splatGeo,
-      new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-      N_DECALS);
+      splatGeo, floorSpatMat, N_DECALS);
+    this.cells = new THREE.InstancedBufferAttribute(new Float32Array(N_DECALS * 2), 2);
+    this.decals.geometry.setAttribute('aCell', this.cells);
     this.decals.frustumCulled = false;
     for (let i = 0; i < N_DECALS; i++) { this.decals.setMatrixAt(i, ZERO); this.decals.setColorAt(i, BLOOD); }
     this.decalNext = 0;
@@ -78,6 +79,17 @@ export class Gore {
     this.drops.instanceColor.needsUpdate = true;
   }
 
+  // One beat's worth of a cut artery: a tight jet of fine drops and heavier blobs
+  // that stays together in the air, so it lands as a trail of splashes.
+  jet(p, dir, n, speed, spread = 0.1) {
+    n *= this.blood;
+    n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const s = speed * (0.75 + Math.random() * 0.35), big = Math.random(), a = spread * (1.4 - big);
+      this.drop(p.x, p.y, p.z, dir.x * s + (Math.random() - 0.5) * a * s * 2, dir.y * s + (Math.random() - 0.5) * a * s * 2, dir.z * s + (Math.random() - 0.5) * a * s * 2,
+        0.0022 + 0.0085 * big * big * big * big + 0.002 * Math.random());
+    }
+  }
   // n droplets from point p, roughly along dir
   spray(p, dir, n, speed, spread = 0.45) {
     n = Math.round(n * this.blood);
@@ -135,14 +147,22 @@ export class Gore {
     }
   }
 
-  decal(x, y, z, surf, size) {
+  // vx, vy, vz: how the drop was moving when it landed
+  decal(x, y, z, surf, size, vx = 0, vy = 0, vz = 0) {
     const i = this.decalNext; this.decalNext = (i + 1) % N_DECALS;
     const wall = surf < 4;
-    sc.set(size * (0.7 + Math.random() * 0.6), size * (wall ? 1.2 + Math.random() * 2.2 : 0.7 + Math.random() * 0.6), 1);
     q.copy(SURF_Q[surf]);
-    // turned every which way on the floor; on a wall it only leans, because it runs down
-    q.multiply(spinQ.setFromAxisAngle(Z, wall ? (Math.random() < 0.5 ? Math.PI : 0) + (Math.random() - 0.5) * 0.3 : Math.random() * 6.28));
-    this.decals.setColorAt(i, gibCol.setHex(0x6e0202).multiplyScalar(0.6 + Math.random() * 0.55));
+    // Straight on, a drop makes a round splash. At a slant it makes a long one, with its
+    // tail pointing the way it was going. Enough of it on a wall runs down.
+    v.set(vx, vy, vz).applyQuaternion(spinQ.copy(q).invert());
+    const along = Math.hypot(v.x, v.y), slant = along / Math.max(0.2, Math.abs(v.z));
+    const runs = wall && size > 0.045 && Math.random() < 0.45, long = !runs && slant > 1.1;
+    const cell = runs ? 3 : long ? 2 : Math.random() < 0.5 ? 0 : 1;
+    q.multiply(spinQ.setFromAxisAngle(Z, runs ? (Math.random() - 0.5) * 0.1 : long ? Math.atan2(-v.x, v.y) : Math.random() * 6.28));
+    const w = size * (0.7 + Math.random() * 0.6);
+    sc.set(w, runs ? w * (1.6 + Math.random() * 1.6) : long ? w * Math.min(2.4, 0.7 + slant * 0.5) : w * (0.85 + Math.random() * 0.3), 1);
+    this.cells.setXY(i, (cell & 1) * 0.5, (cell >> 1) * 0.5); this.cells.needsUpdate = true;
+    this.decals.setColorAt(i, gibCol.setScalar(0.65 + Math.random() * 0.4));
     this.decals.instanceColor.needsUpdate = true;
     m4.compose(v.set(x, y, z), q, sc);
     this.decals.setMatrixAt(i, m4);
@@ -183,6 +203,8 @@ export class Gore {
       V[a + 1] += g;
       P[a] += V[a] * h; P[a + 1] += V[a + 1] * h; P[a + 2] += V[a + 2] * h;
       let surf = -1;
+      // the game says if it landed on the player
+      if (!this.spark[i] && this.onPlayer?.(P[a], P[a + 1], P[a + 2], V[a], V[a + 1], V[a + 2], this.size[i], h)) { this.life[i] = 0; continue; }
       if (P[a + 1] <= 0.006) { P[a + 1] = 0.006; surf = 4; }
       else if (P[a + 2] < -lim) { P[a + 2] = -lim; surf = 0; }
       else if (P[a + 2] > lim) { P[a + 2] = lim; surf = 1; }
@@ -197,7 +219,7 @@ export class Gore {
         }
       }
       if (surf >= 0 || this.life[i] <= 0) {
-        if (surf >= 0 && surf < 5 && !this.spark[i] && (surf === 4 || P[a + 1] < this.wallH)) this.decal(P[a], P[a + 1], P[a + 2], surf, this.size[i] * (2.5 + Math.random() * 4));
+        if (surf >= 0 && surf < 5 && !this.spark[i] && (surf === 4 || P[a + 1] < this.wallH)) this.decal(P[a], P[a + 1], P[a + 2], surf, this.size[i] * (2.5 + Math.random() * 4) + 0.006, V[a], V[a + 1], V[a + 2]);
         this.life[i] = 0;
       }
     }
@@ -216,7 +238,12 @@ export class Gore {
     for (let i = 0; i < N_DROPS; i++) {
       if (this.life[i] <= 0) { this.drops.setMatrixAt(i, ZERO); continue; }
       const s = this.size[i];
-      m4.makeScale(s, s, s).setPosition(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+      // drops stretch out along the way they're flying
+      const V = this.vel, vl = Math.hypot(V[i * 3], V[i * 3 + 1], V[i * 3 + 2]), st = Math.min(2.6, 1 + vl * 0.3);
+      if (vl > 0.3) {
+        q.setFromUnitVectors(Z, v.set(V[i * 3] / vl, V[i * 3 + 1] / vl, V[i * 3 + 2] / vl));
+        m4.compose(v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]), q, sc.set(s / Math.sqrt(st), s / Math.sqrt(st), s * st));
+      } else m4.makeScale(s, s, s).setPosition(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
       this.drops.setMatrixAt(i, m4);
     }
     this.drops.instanceMatrix.needsUpdate = true;

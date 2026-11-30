@@ -1,11 +1,11 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=36';
-import { Dummy, faceTex } from './ragdoll.js?v=36';
-import { Gore } from './gore.js?v=36';
-import { bakeInsides } from './insides.js?v=36';
-import { sfx, music } from './audio.js?v=36';
-import { Explosions } from './explode.js?v=36';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=36';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=37';
+import { Dummy, faceTex } from './ragdoll.js?v=37';
+import { Gore } from './gore.js?v=37';
+import { bakeInsides, BodyBlood, Soak } from './insides.js?v=37';
+import { sfx, music } from './audio.js?v=37';
+import { Explosions } from './explode.js?v=37';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=37';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -513,6 +513,12 @@ function syncItems() {
     if (!it) continue;
     const hand = d.p.rHand;
     if (d.gone || d.bone.rForearm.severed && !it.dropped) { it.dropped = true; }
+    if (d.bleedOut) {   // let go of it
+      it.fall = (it.fall ?? 0) + 0.002;
+      it.mesh.position.y = Math.max(0.03, it.mesh.position.y - it.fall);
+      if (it.mesh.position.y <= 0.03) it.mesh.rotation.set(0, it.mesh.rotation.y, Math.PI / 2);
+      continue;
+    }
     it.mesh.position.copy(hand.pos);
     // a gunman points it at you; otherwise it follows the forearm
     if (it.kind === 'gun' && d.alive && d.state === 'stand') tv.subVectors(head, hand.pos).normalize();
@@ -1102,6 +1108,7 @@ function clearAll() {
   mines.length = rockets.length = 0;
   gore.clear(); booms.clear();
   for (const h of [...vrHands, desk]) bloody(h, -1);
+  washPlayer();
 }
 
 // ------------------------------------------------------------ hands
@@ -1177,6 +1184,17 @@ function makeHand(ctrl) {
   return { ctrl, pos: new V3(), prevPos: new V3(), vel: new V3(), quat: new THREE.Quaternion(), held: null, trigger: false,
     skin: skinMat.clone(), bloody: 0, wasTrigger: false, src: null, active: false, punchCd: 0, tip: new V3(), prevTip: new V3(), hasTip: false, btn: [false, false], snapped: false, holdDist: 0.9 };
 }
+// Blood on you: splashes (bodyBlood) and stains that soak in and spread (a Soak for each part).
+const bodyBlood = new BodyBlood(), bodyStains = new Map();   // part -> Soak
+function stainHand(h) {
+  h.stain ??= new Soak(h.glove, -1, 1);
+  h.stain.mesh = h.glove; h.stain.mats.length = 0;
+  const mats = new Set(), cuff = cuffMat.clone();
+  h.glove.traverse(o => { if (!o.isMesh || o.userData.spat) return; if (o.material === cuffMat) o.material = cuff; if (o.material !== nailMat) mats.add(o.material); });
+  // the skin outlives the hand and is already wired up
+  for (const m of mats) if (m !== h.skin || !h.skinStained) h.stain.attach(m, m === h.skin ? 1 : 0);
+  if (mats.has(h.skin)) h.skinStained = true;
+}
 const vrHands = [0, 1].map(i => {
   const c = renderer.xr.getController(i); rig.add(c);
   const h = makeHand(c);
@@ -1188,7 +1206,9 @@ const vrHands = [0, 1].map(i => {
     h.src = e.data;
     // controller index doesn't say which hand it is -- rebuild to match
     h.side = e.data.handedness === 'left' ? 'left' : 'right';
+    bodyBlood.clear(h.glove);
     scene.remove(h.glove); h.glove = buildHand(h.side, h.skin); scene.add(h.glove);
+    stainHand(h);
   });
   c.addEventListener('disconnected', () => { h.src = null; h.trigger = false; drop(h); });
   c.addEventListener('selectstart', () => { h.trigger = true; });
@@ -1207,7 +1227,7 @@ const hands = () => inVR ? vrHands : [desk];
 const BLOODY = new THREE.Color(0x7a0505);
 function bloody(h, amt) {
   h.bloody = amt < 0 ? 0 : Math.min(1, h.bloody + amt);
-  h.skin.color.copy(skinMat.color).lerp(BLOODY, h.bloody * 0.85);
+  h.skin.color.copy(skinMat.color).lerp(BLOODY, h.bloody * 0.45);   // the splashes and stains do the rest
 }
 // ---------------------------------------------------------------- shop
 // Things unlock once your kill count reaches their number; kills aren't spent.
@@ -1250,9 +1270,10 @@ function applyHands() {
   for (const h of [...vrHands, desk]) {
     const vis = h.glove.visible;
     for (const ch of [...h.glove.children]) if (avatar.arms.some(a => a[1] === ch) || avatar.wrists.includes(ch)) avatar.g.add(ch);
-    scene.remove(h.glove);
+    bodyBlood.clear(h.glove); scene.remove(h.glove);
     h.glove = buildHand(h.side, h.skin, SHOP.style, GLOVE_COLORS[SHOP.gloveColor][1], fullBodyOn());
     h.glove.visible = vis; scene.add(h.glove);
+    stainHand(h);
   }
 }
 
@@ -1276,6 +1297,16 @@ function makeBody(shirtHex = 0x3a3f47, skin = skinMat) {
   return { g, torso, hips, feet, wrists, shirt, phase: 0, speed: 0, last: new V3(), arms: [[limb(0.045, shirt), limb(0.033, skin)], [limb(0.045, shirt), limb(0.033, skin)]], legs: [[limb(0.062, pants), limb(0.05, pants)], [limb(0.062, pants), limb(0.05, pants)]] };
 }
 const avatar = makeBody();
+// its stains: every part gets its own material, so each can be stained on its own
+function stainPart(mesh, also, down, kind) {
+  const k = new Soak({ material: null }, down, kind), mat = (mesh.material ?? also[0].material).clone();
+  k.mesh = mesh; k.metres = true; k.attach(mat, kind);
+  for (const m of mesh.material ? [mesh, ...also] : also) { m.material = mat; bodyStains.set(m, k); }
+}
+stainPart(avatar.hips, [], -1, 0);
+avatar.arms.forEach(([upper, fore], i) => { stainPart(upper, [], 1, 0); stainPart(fore, [avatar.wrists[i]], 1, 1); });
+for (const leg of avatar.legs) for (const m of leg) stainPart(m, [], 1, 0);
+stainPart(avatar.torso, [...avatar.torso.children], -1, 0);
 const av = { a: new V3(), b: new V3(), c: new V3(), e: new V3(), f: new V3(), r: new V3(), u: new V3(0, 1, 0) };
 function placeLimb(m, a, b) {
   m.position.addVectors(a, b).multiplyScalar(0.5);
@@ -1343,6 +1374,91 @@ function poseBody(avatar, head, yaw, handFor, floorY, grounded) {
       placeLimb(fore, elbow, H); wrist.visible = false;
     }
   }
+}
+
+// ------------------------------------------------------------ blood landing on you
+// Every flying drop is checked against you (a hand, the blade in it and, with the
+// full body on, your arms, trunk and legs). Where it lands it leaves a splash,
+// and it soaks in: enough of it and you're drenched. CLEAR ALL washes it off.
+const skinCaps = [], SKIN_MAX = 20, bloodRay = new THREE.Raycaster(), brO = new V3(), brD = new V3(), brN = new V3(), brL = new V3(), brNM = new THREE.Matrix3();
+const brMin = new V3(), brMax = new V3();
+let skinN = 0, landed = 0;
+function skinCap(a, b, r, root, hand = null) {
+  const c = skinCaps[skinN] ??= { a: new V3(), b: new V3(), r: 0, root: null, hand: null };
+  c.a.copy(a); c.b.copy(b); c.r = r; c.root = root; c.hand = hand;
+  brMin.min(brL.copy(a).min(b).subScalar(r)); brMax.max(brL.copy(a).max(b).addScalar(r));
+  if (skinN < SKIN_MAX - 1) skinN++;
+}
+const limbEnds = (m, out1, out2) => { m.updateWorldMatrix(true, false); out1.set(0, -0.5, 0).applyMatrix4(m.matrixWorld); out2.set(0, 0.5, 0).applyMatrix4(m.matrixWorld); };
+// once a frame: where all of you is
+function updateSkin(dt) {
+  skinN = 0; landed = 0; brMin.setScalar(1e9); brMax.setScalar(-1e9);
+  if (!started || freecam) return;
+  for (const h of hands()) {
+    if (!h.glove.visible) continue;
+    h.glove.updateMatrixWorld(true);
+    brO.set(0, -0.03, 0.12).applyMatrix4(h.glove.matrixWorld); brD.set(0, -0.03, 0).applyMatrix4(h.glove.matrixWorld);
+    skinCap(brO, brD, 0.065, h.glove, h);
+    const t = h.held?.type === 'tool' ? h.held.tool : null;
+    if (t?.def.melee) skinCap(t.a.pos, t.b.pos, 0.035, t.mesh);
+    // hands that have had enough of it drip
+    if (h.drip > 0) {
+      h.drip -= dt;
+      if (Math.random() < dt * 5 * Math.min(1, h.drip / 6) * Math.min(1, gore.blood)) { brO.copy(brD); gore.drop(brO.x + (Math.random() - 0.5) * 0.05, brO.y - 0.11, brO.z + (Math.random() - 0.5) * 0.05, h.vel.x * 0.4, Math.min(0, h.vel.y * 0.4), h.vel.z * 0.4, 0.005 + Math.random() * 0.006); }
+    }
+  }
+  if (avatar.g.visible) {
+    for (let i = 0; i < 2; i++) for (const [m, r] of [[avatar.arms[i][0], 0.055], [avatar.arms[i][1], 0.045], [avatar.legs[i][0], 0.07], [avatar.legs[i][1], 0.06]]) { limbEnds(m, brO, brD); skinCap(brO, brD, r, m); }
+    brO.copy(avatar.torso.position).addScaledVector(UP, -0.14); brD.copy(avatar.torso.position).addScaledVector(UP, 0.17);
+    skinCap(brO, brD, 0.19, avatar.torso);
+    skinCap(avatar.hips.position, avatar.hips.position, 0.16, avatar.hips);
+    for (const f of avatar.feet) { brO.set(0, 0, -0.11).applyQuaternion(f.quaternion).add(f.position); brD.set(0, 0, 0.11).applyQuaternion(f.quaternion).add(f.position); skinCap(brO, brD, 0.06, f); }
+  }
+  const now = performance.now() / 1000;
+  for (const k of new Set(bodyStains.values())) k.update(now);
+  for (const h of [...vrHands, desk]) h.stain?.update(now);
+}
+gore.onPlayer = (x, y, z, vx, vy, vz, size, h) => {
+  if (!skinN || landed >= 5 || x < brMin.x || x > brMax.x || y < brMin.y || y > brMax.y || z < brMin.z || z > brMax.z) return false;
+  brO.set(x, y, z); brD.set(vx, vy, vz).multiplyScalar(-h).add(brO);   // where it was a moment ago
+  for (let i = 0; i < skinN; i++) {
+    const c = skinCaps[i];
+    if (segSeg(brD, brO, c.a, c.b) > c.r * c.r) continue;
+    const v = Math.hypot(vx, vy, vz);
+    if (v < 0.05) continue;
+    brN.set(vx / v, vy / v, vz / v);
+    bloodRay.set(brL.copy(brO).addScaledVector(brN, -0.12), brN); bloodRay.far = 0.12 + Math.max(0.02, v * h);
+    const hit = bloodRay.intersectObject(c.root, true).find(q => q.face && q.object.visible && !q.object.userData.spat && !q.object.material.transparent);
+    if (!hit) continue;
+    landed++;
+    splashPlayer(hit, brN, size, c.hand);
+    return true;
+  }
+  return false;
+};
+function splashPlayer(hit, dir, size, hand) {
+  const m = hit.object, n = hit.face.normal.clone().applyNormalMatrix(brNM.getNormalMatrix(m.matrixWorld)).normalize();
+  bodyBlood.add(m, hit.point, n, dir, Math.min(0.075, 0.014 + size * (1.6 + Math.random() * 2.6)));
+  const soak = hand ? hand.stain : bodyStains.get(m);
+  if (soak) {
+    const arm = !!hand || avatar.arms.some(a => a.includes(soak.mesh));
+    soak.mesh.updateWorldMatrix(true, false);
+    const p = soak.mesh.worldToLocal(brL.copy(hit.point));
+    if (soak.metres) p.multiply(soak.mesh.getWorldScale(brO));
+    soak.wet(p.x, p.y, p.z, 0.012 + size * 1.5, performance.now() / 1000, arm ? 0.09 : 0.13);
+  }
+  if (hand) { hand.drip = Math.min(8, (hand.drip ?? 0) + 0.5); bloody(hand, 0.012); }
+}
+// Close work gets on you: blood flies back off the wound at whoever made it.
+function backSpatter(at, h, n = 8) {
+  const target = brL.copy(h?.pos ?? headPos());
+  gore.jet(at, target.sub(at).normalize().clone(), n, 2.6, 0.35);
+  if (avatar.g.visible) gore.jet(at, brL.copy(avatar.torso.position).sub(at).normalize().clone(), n * 0.8, 3.4, 0.3);
+}
+function washPlayer() {
+  bodyBlood.clear();
+  for (const k of bodyStains.values()) k.clear();
+  for (const h of [...vrHands, desk]) { h.stain?.clear(); h.drip = 0; }
 }
 
 // ------------------------------------------------------------ other players (multiplayer)
@@ -1724,6 +1840,7 @@ function updateHand(h, dt) {
       h.quat.multiply(tq.setFromAxisAngle(UP, h.jab > 0 ? sw : 0));
     }
     h.pos.copy(tv).applyQuaternion(camera.getWorldQuaternion(tq)).add(h.aimFrom);
+    if (h.slit) throatMove(h, dt);
     h.glove.visible = started && !inVR;
     h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0;
   }
@@ -1900,7 +2017,7 @@ function fire(h, t) {
   }
   for (const c of clusters.values()) c.d.addWound(c.bone, c.pt.multiplyScalar(1 / c.n), c.dir, 'bullet', true, c.n);
   for (const [rp, n] of ffire) hurtPlayer(rp, n, tv.copy(dirV).multiplyScalar(def.push * 0.3));
-  if (fleshAt) sfx.impact('flesh', fleshAt);
+  if (fleshAt) { sfx.impact('flesh', fleshAt); if (fleshAt.distanceTo(h.pos) < 1.4) backSpatter(fleshAt, h, 12); }
   if (wallAt) sfx.impact('wall', wallAt, 0.8);
   if (metalAt) sfx.impact('metal', metalAt, 0.8);
   if (net.on) send({ t: 'fx', k: 'shot', s: def.sound ?? t.kind, a: [r3(fromV.x), r3(fromV.y), r3(fromV.z)], e: ends });
@@ -1910,8 +2027,89 @@ function fire(h, t) {
 
 // Blades and bats. A fast sideways sweep slashes (or bashes); a thrust along
 // the blade stabs, and the blade stays stuck in whatever it went into.
+const throats = new Set();   // whose throat the knife is at this frame
 const bladeA = new V3(), bladeDir = new V3(), tipVel = new V3(), gutV = new V3();
 const qInv = new THREE.Quaternion();
+// ---- cutting a throat (the knife only). In VR you do it for real: lay the edge
+// against the front of the neck and draw it across, fast or slow.
+const TH_LO = new V3(0, -0.018, 0), TH_HI = new V3(0, 0.042, 0), dA = new V3(), dB = new V3(), dP = new V3(), dQ = new V3(), dAx = new V3(), dC = new V3();
+// Returns 0 (nowhere near), 1 (at the throat: not a slash to the head or chest) or 2 (it's cut).
+function drawBlade(h, d, dt) {
+  if (!d.canCutThroat()) { d.draw = null; return 0; }
+  const N = d.neckMesh;
+  if (N.position.distanceToSquared(h.tip) > 0.49 * d.s * d.s) { d.draw = null; return 0; }
+  // Both ends of the blade as the neck sees them, so it doesn't matter which of the two is moving.
+  qInv.copy(N.quaternion).invert();
+  dA.copy(bladeA).sub(N.position).applyQuaternion(qInv).divideScalar(d.s);
+  dB.copy(h.tip).sub(N.position).applyQuaternion(qInv).divideScalar(d.s);
+  const st = d.draw;
+  const now = performance.now();
+  if (!st || st.h !== h || now - st.at > 150) { d.draw = { h, at: now, a: dA.clone(), b: dB.clone(), x: 0, from: null }; return 0; }
+  const n = Math.max(1, Math.min(30, Math.ceil(Math.max(dA.distanceTo(st.a), dB.distanceTo(st.b)) / 0.015)));
+  let near = 0;
+  for (let i = 1; i <= n; i++) {
+    dP.lerpVectors(st.a, dA, i / n); dQ.lerpVectors(st.b, dB, i / n);
+    const d2 = segSeg(dP, dQ, TH_LO, TH_HI), k = segSeg.s;
+    dC.lerpVectors(dP, dQ, k); dAx.subVectors(dQ, dP).normalize();
+    const flat = Math.abs(dAx.y) < 0.75;
+    if (flat && d2 < 0.2 * 0.2 && dC.y > -0.045 && dC.y < 0.065 && dC.z > -0.03) near = 1;
+    if (!flat || d2 > 0.088 * 0.088) { st.x = 0; st.from = null; continue; }
+    st.from ??= dC.z > -0.02 ? 'front' : 'back';
+    // reaching round from behind can brush the back of the neck on the way: it counts from the front on
+    if (st.from === 'back' && dC.z > 0.03) { st.from = 'front'; st.x = 0; }
+    if (st.from === 'back' || (h.slit && h.slit.t < SLIT_T * 0.28)) continue;
+    // how far the bit of edge that's touching has been drawn across
+    const step = ((dA.x - st.a.x) * (1 - k) + (dB.x - st.b.x) * k) / n;
+    if (Math.abs(step) * n / Math.max(dt, 1e-4) > 0.25) st.x += step;
+    if (Math.abs(st.x) > 0.055) { d.draw = null; return cutThroat(h, d) ? 2 : near; }
+  }
+  st.a.copy(dA); st.b.copy(dB); st.at = now;
+  return near;
+}
+function cutThroat(h, d) {
+  const alive = d.alive;
+  if (!d.slitThroat()) return false;
+  d.sliceCd = 0.6;
+  const at = d.throatAt(new V3()), out = tv.set(0, 0.25, 1).applyQuaternion(d.neckMesh.quaternion).normalize().clone();
+  // it opens all at once
+  for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) gore.jet(d.throatAt(tv2, x), out, alive ? 14 : 5, alive ? 3.4 : 1.2, 0.3);
+  backSpatter(at, h, alive ? 22 : 8);
+  sfx.cut(at); sfx.squish(at);
+  bloody(h, 0.2); h.drip = Math.min(8, (h.drip ?? 0) + 4); pulse(h, 1, 160);
+  return true;
+}
+// Desktop: click with the crosshair on someone's neck, from any side, and your hand
+// reaches round and draws the knife across.
+function aimThroat() {
+  const o = headPos(), end = new V3().copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(tq)).multiplyScalar(1.55).add(o);
+  let best = null, bs = 2;
+  for (const d of dummies) {
+    if (!d.canCutThroat()) continue;
+    const c = d.neckMesh.position;
+    if (segSeg(o, end, c, c) < (0.085 * d.s) ** 2 && segSeg.s < bs) { bs = segSeg.s; best = d; }
+  }
+  if (!best) return false;
+  desk.slit = { d: best, t: 0 };
+  return true;
+}
+const thR = new V3(), thF = new V3(), thP = new V3(), thM = new THREE.Matrix4(), thQ = new THREE.Quaternion(), SLIT_T = 0.75;
+function throatMove(h, dt) {
+  const sl = h.slit, d = sl.d;
+  sl.t += dt * world.scale;
+  if (sl.t > SLIT_T || d.gone || !d.neckMesh.visible || h.held?.tool?.kind !== 'knife' || d.neckMesh.position.distanceTo(h.aimFrom) > 2.1) { h.slit = null; h.hasTip = false; return; }
+  const u = sl.t / SLIT_T, ease = x => x * x * (3 - 2 * x), cl = x => Math.max(0, Math.min(1, x));
+  const there = ease(cl(u / 0.3)) * (1 - ease(cl((u - 0.75) / 0.25))), drawn = ease(cl((u - 0.3) / 0.42));
+  // along the throat, handle on whichever side your hand comes from
+  thR.set(1, 0, 0).applyQuaternion(d.neckMesh.quaternion); thF.set(0, 0, 1).applyQuaternion(d.neckMesh.quaternion);
+  if (thP.set(1, 0, 0).applyQuaternion(h.quat).dot(thR) < 0) thR.negate();
+  const a = -0.06 + drawn * (0.12 + 0.07 * d.s);
+  d.throatAt(thP).addScaledVector(thF, 0.012 * d.s).addScaledVector(thR, 0.19 + a + 0.12 * Math.sin(Math.PI * there));
+  h.pos.lerp(thP, there);
+  // the blade points back along the throat, edge towards it
+  thM.makeBasis(dP.crossVectors(thF, thR), thF, thR);
+  thQ.setFromRotationMatrix(thM).multiply(TOOL_TILT.setFromAxisAngle(X_AXIS, -GUNS.knife.tiltDesk));
+  h.quat.slerp(thQ, there);
+}
 function melee(h, t, dt) {
   const def = t.def;
   bladeA.copy(t.a.pos).lerp(t.b.pos, def.blade);
@@ -1939,21 +2137,28 @@ function melee(h, t, dt) {
     gore.spray(h.tip, tv2.copy(tipVel).normalize(), def.blunt ? 5 : 12, 3, 0.6);
     sfx.grunt(); def.blunt ? sfx.bash(h.tip) : sfx.cut(h.tip); bloody(h, 0.15); pulse(h, 1, 70);
   }
+  const stab = !def.blunt && thrust > 1.4 && thrust > speed * 0.7;
+  throats.clear();
+  if (t.kind === 'knife' && speed < 80 && (h.ctrl || h.slit)) for (const d of dummies) {
+    if (h.ctrl ? stab : d !== h.slit.d) { d.draw = null; continue; }
+    if (drawBlade(h, d, dt)) throats.add(d);
+  }
+  if (h.slit) { h.prevTip.copy(h.tip); return; }   // that's all this move does
   if (speed > 1.4 && speed < 80) {
     for (const d of dummies) {
+      const neck = throats.has(d);   // at the throat: not a slash to the head or chest behind it
       let hit = null, torso = false;
       for (const b of d.bones) {
         const head = b.name === 'head';
-        if (head && d.headGone) continue;
+        if (head && (d.headGone || neck)) continue;
         const pa = head ? b.b.pos : b.a.pos, r = (head ? 0.12 : b.r) + 0.04;
         if (segSeg(bladeA, h.tip, pa, b.b.pos) < r * r || segSeg(h.prevTip, h.tip, pa, b.b.pos) < r * r) { hit = b; break; }
       }
       // the blade can catch an arm and still open the belly behind it
-      const touch = !d.split && segSeg(bladeA, h.tip, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2;
+      const touch = !neck && !d.split && segSeg(bladeA, h.tip, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2;
       if (touch) gutV.copy(bladeA).lerp(h.tip, segSeg.s);
-      if (!hit && !d.split && (touch || segSeg(h.prevTip, h.tip, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2)) torso = true;
+      if (!hit && !neck && !d.split && (touch || segSeg(h.prevTip, h.tip, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2)) torso = true;
       if (!hit && !torso && !touch) continue;
-      const stab = !def.blunt && thrust > 1.4 && thrust > speed * 0.7;
       // A hard katana stroke goes clean through: straight down splits them left
       // from right, level through the waist takes the top half off. Checked every
       // frame the blade is in them, so catching an arm first doesn't stop it.
@@ -1977,6 +2182,7 @@ function melee(h, t, dt) {
       bloody(h, 0.15); pulse(h, 1, 70);
       if (stab) {
         gore.spray(h.tip, tv2.copy(bladeDir).negate(), 14, 3, 0.7);
+        backSpatter(h.tip, h, 9);
         d.addWound(hit, h.tip, bladeDir, 'stab');
         d.stab(hit, tv2.copy(bladeDir).multiplyScalar(2));
         sfx.stab(h.tip);
@@ -1984,7 +2190,7 @@ function melee(h, t, dt) {
         return;
       }
       if (def.blunt) {
-        if (speed > 4) gore.spray(at, tv, 8, 3, 0.7);
+        if (speed > 4) { gore.spray(at, tv, 8, 3, 0.7); backSpatter(at, h, 5); }
         d.hit(hit, def.dmg, tv2.copy(tv).multiplyScalar(Math.min(def.heavy ? 22 : 12, speed * (def.heavy ? 3 : 1.6))), at);
         if (def.heavy && hit?.name === 'head' && speed > 4) d.explodeHead();
         if (hit?.name === 'head') d.bruise = Math.min(3, d.bruise + 0.5);
@@ -1992,7 +2198,7 @@ function melee(h, t, dt) {
         if (speed > 3.6) d.knockdown(2.5 + Math.random());
         sfx.bash(at, Math.min(1.2, 0.5 + speed * 0.1));
       } else {
-        gore.spray(at, tv, 16, 4, 0.6);
+        gore.spray(at, tv, 16, 4, 0.6); backSpatter(at, h, 9);
         d.addWound(hit, at, tv, 'slash');
         if (touch) { if (d.disembowel(gutV) && hit) d.addWound(null, gutV, tv, 'slash'); }
         else if (!hit) d.disembowel(at);
@@ -2051,7 +2257,7 @@ function saw(h, t, dt) {
     // where on the bar it's biting
     const at = tv3.copy(bladeA).lerp(t.b.pos, hit ? limbS : trunkS);
     tv.set(Math.random() - 0.5, 0.6 + Math.random(), Math.random() - 0.5).normalize();
-    gore.spray(at, tv, 14, 5, 0.9);
+    gore.spray(at, tv, 14, 5, 0.9); backSpatter(at, h, 6);
     d.addWound(hit, at, bladeDir, 'slash');
     const onHead = hit?.name === 'head';
     if (!d.split && (onHead || touch)) {
@@ -2461,6 +2667,8 @@ const HELP = [
     'Swing to slash. Thrust to stab: the blade stays stuck in.',
     'Grip a stuck blade to pull it out.',
     'Slash the belly and the guts spill out.',
+    'Knife only: draw it across the front of a throat to slit it.',
+    'Desktop: aim at the neck up close and click.',
     'Katana: a hard downward stroke splits them in half.',
     'A hard level stroke through the waist cuts them in two.',
     'Chainsaw: hold the trigger and push it in, or rip it through:',
@@ -2611,7 +2819,7 @@ function bodyFalls(dt) {
 }
 
 // ------------------------------------------------------------ voices
-const ALWAYS = new Set(['die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
+const ALWAYS = new Set(['throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
 // One voice per dummy: a big line (death, losing a limb...) cuts off whatever he was
 // saying; anything else waits until he's finished talking.
 Dummy.onSay = (d, ev) => {
@@ -2620,6 +2828,7 @@ Dummy.onSay = (d, ev) => {
   if (!ALWAYS.has(ev) && (talking || now - (d.saidAt ?? -9) < 1.6)) return;
   if (talking) d.line.stop();
   d.saidAt = now;
+  if (ev === 'throatCut') ev = 'throat';
   d.line = sfx.voice?.(ev, d.p.chest.pos, d.type, d.s) ?? null;
 };
 
@@ -2728,7 +2937,7 @@ function dropWeapon(d) {
 // a weapon in an enemy's hand follows the hand; guns point at you
 function holdWeapon(d, head) {
   const t = d.weapon, hand = d.p.rHand;
-  if (!d.alive || d.gone || d.bone.rForearm.severed || d.bone.rUpperArm.severed || d.heldBy) { dropWeapon(d); return; }
+  if (!d.alive || d.gone || d.bone.rForearm.severed || d.bone.rUpperArm.severed || d.heldBy || d.bleedOut) { dropWeapon(d); return; }
   if (t.def.melee) tv.subVectors(hand.pos, d.bone.rForearm.a.pos).normalize().lerp(UP, 0.5).normalize();
   else tv.subVectors(head, hand.pos).normalize();
   t.mesh.quaternion.setFromUnitVectors(NEG_Z, tv);
@@ -2949,6 +3158,8 @@ canvas.addEventListener('mousedown', e => {
   const tool = desk.held?.type === 'tool' ? desk.held.tool : null;
   if (tool?.def.saw) return;   // the saw just runs while the button is held
   if (tool?.embed) { yankOut(desk, tool); return; }
+  if (desk.slit) return;
+  if (tool?.kind === 'knife' && desk.jab <= 0 && aimThroat()) return;
   if (!tool || tool.def.melee) {
     if (!desk.held) {
       // empty hand: press a panel button if we're pointing at one, otherwise punch
@@ -3083,11 +3294,12 @@ function frame(time) {
     spawnDotOn = false; sawLevel = 0; sawCutting = false; flameOn = false;
     for (const h of hands()) updateHand(h, dt);
     updateAvatar();
+    updateSkin(dt);
     if (net.on) {
       sendPose(myPose(), time / 1000);
       updateRemotes(dt);
       updateVoices(dt, id => remotes.get(id)?.have ? remotes.get(id).head.position : null);
-      avatar.shirt.color.setHex(SHIRTS[net.color % SHIRTS.length]);
+      for (const m of [avatar.torso.children[0], avatar.arms[0][0], avatar.arms[1][0]]) m.material.color.setHex(SHIRTS[net.color % SHIRTS.length]);
     }
     setMouth(selfMouth, net.selfLevel);
     sfx.saw(sawLevel, sawCutting);

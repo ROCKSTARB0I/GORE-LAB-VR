@@ -444,6 +444,77 @@ void recipe(vec2 uv, out T t, out float alpha) {
   t.c = mix(t.c, vec3(0.32, 0.005, 0.012), pool * 0.6);
 }`,
 
+  // A throat cut from side to side, laid open: skin, a little fat, the strap muscles
+  // cut through, the windpipe open in the middle and the big vessels either side.
+  throat: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  vec2 p = (uv - 0.5) * uSize; float L = uSize.x * 0.5, x = p.x / (L * 0.97);
+  float wid = uSize.y * 0.43 * pow(max(0.0, 1.0 - x * x), 0.6) * (0.88 + 0.24 * vn(vec2(p.x * 1.3, uSeed)));
+  float y = p.y + 0.16 * (vn(vec2(p.x * 1.1, uSeed + 4.0)) - 0.5), d = abs(y) - wid + 0.07 * (vn(p * 7.0) - 0.5);
+  alpha = max(below(d, 0.03), 0.75 * smoothstep(0.28, 0.0, d + 0.14 * vn(p * 5.0))) * smoothstep(1.0, 0.93, abs(p.y) / (uSize.y * 0.5)) * smoothstep(1.04, 0.96, abs(x));
+  t = T(vec3(0.36, 0.01, 0.015), 0.16 * exp(-abs(d + 0.04) * 14.0));
+  t.c = mix(t.c, mix(vec3(0.56, 0.12, 0.10), vec3(0.82, 0.50, 0.41), vn(p * 8.0)), below(d, 0.025));
+  T f = fatT(p * 2.0); float fm = below(d + 0.09, 0.02);
+  t.c = mix(t.c, f.c * 0.88, fm); t.h = mix(t.h, f.h * 0.5, fm);
+  float in0 = d + 0.20, bowl = smoothstep(0.0, 1.1, -in0);
+  T mu = muscleL(p * vec2(1.5, 1.2) + uSeed);
+  mu.c *= 1.0 - 0.6 * bowl; mu.h = mu.h * 0.6 - 0.5 * bowl;
+  float mm = below(in0, 0.03); t.c *= 1.0 - 0.45 * exp(-max(in0, 0.0) * 18.0);
+  t.c = mix(t.c, mu.c, mm); t.h = mix(t.h, mu.h, mm);
+  // the thick muscles at the sides of the neck, cut straight across
+  for (int i = 0; i < 2; i++) {
+    float s = i == 0 ? -1.0 : 1.0;
+    lay(t, muscleX(p * 1.6), max(ell(p, vec2(4.9 * s, 0.0), vec2(1.15, 0.8)), in0 + 0.04), 0.2);
+    vessel(t, p, vec2(2.55 * s, 0.12), 0.36, vec3(0.88, 0.48, 0.40));
+    vessel(t, p, vec2(3.4 * s, -0.10), 0.40, vec3(0.50, 0.34, 0.46));
+  }
+  // the windpipe: a pale ring of gristle, its wet lining, and the dark inside
+  float tr = ell(p, vec2(0.0, 0.05), vec2(1.25, 0.95)) + 0.07 * (vn(p * 3.0 + 2.0) - 0.5);
+  lay(t, T(vec3(0.88, 0.84, 0.76) * (0.85 + 0.2 * vn(p * 5.0)), 0.1), tr, 0.26);
+  lay(t, T(vec3(0.72, 0.22, 0.22), 0.0), tr + 0.24, -0.1);
+  lay(t, T(vec3(0.05, 0.0, 0.004), -0.6), tr + 0.40, -0.4);
+  bloody(t, p, 0.36);
+}`,
+
+  // Blood that has landed. Four pictures in one: two round splashes with ragged
+  // edges and flecks, one that hit at an angle (its tail points up the picture),
+  // and one running down a wall.
+  spat: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  vec2 cell = floor(uv * 2.0), p = (fract(uv * 2.0) - 0.5) * 2.0; float k = cell.x + cell.y * 2.0;
+  vec2 sd = vec2(k * 7.3 + 1.0, k * 3.1 + uSeed);
+  float d;
+  if (k < 1.5) {
+    float an = atan(p.y, p.x), l = length(p); vec2 dir = p / max(l, 0.001);
+    // thin spines thrown out round the rim, of all lengths
+    float sp = pow(vn(dir * 6.5 + sd), 6.0) * 0.40 + 0.045 * vn(dir * 9.0 + sd);
+    d = l - 0.36 - sp * (k < 0.5 ? 1.0 : 0.6) - 0.16 * (vn(dir * 1.6 + sd) - 0.5) - 0.04 * (vn(p * 6.0 + sd) - 0.5);
+  } else if (k < 2.5) {
+    float yy = (p.y + 0.25) / 0.5, w = 0.24 * sqrt(max(0.0, 1.0 - min(1.0, yy * yy))) ;
+    float tail = 0.11 * smoothstep(0.86, -0.1, p.y) * step(-0.2, p.y);
+    d = abs(p.x + 0.02 * sin(p.y * 7.0)) - max(yy < 1.0 ? w : 0.0, tail) + 0.04 * (vn(p * 8.0 + sd) - 0.5);
+  } else {
+    float l = length((p - vec2(0.0, 0.58)) * vec2(1.0, 1.15)) - 0.20 - 0.07 * (vn(p * 5.0 + sd) - 0.5);
+    d = l;
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i), x = (fi - 1.0) * 0.13 + 0.015 * sin(p.y * 6.0 + fi * 2.0), end = i == 1 ? -0.72 : (i == 0 ? -0.1 : -0.35);
+      d = min(d, min(max(abs(p.x - x) - 0.022, max(p.y - 0.6, end - p.y)), length((p - vec2(x, end)) * vec2(1.0, 0.7)) - 0.04));
+    }
+  }
+  // flecks thrown out round it
+  if (k < 2.5) {
+    vec3 v = vor(p * 7.0 + sd); float keep = step(0.76, v.z) * smoothstep(0.95, 0.75, length(p));
+    if (k > 1.5) keep *= step(0.0, p.y) * smoothstep(0.42, 0.2, abs(p.x));
+    d = min(d, keep > 0.5 ? (v.x - 0.10 - 0.24 * (v.z - 0.76) / 0.24) / 7.0 : 1.0);
+  }
+  alpha = below(d, 0.014) * smoothstep(1.0, 0.94, max(abs(p.x), abs(p.y)));
+  // thin and bright at the edge, dark and thick in the middle, with a raised rim
+  float deep = smoothstep(0.0, 0.20, -d);
+  t = T(mix(vec3(0.60, 0.03, 0.03), vec3(0.27, 0.004, 0.010), deep * (0.75 + 0.25 * vn(p * 5.0 + sd))), 0.0);
+  t.c *= 0.80 + 0.20 * smoothstep(0.0, 0.03, -d) ;
+  t.h = 0.05 * smoothstep(0.0, 0.05, -d) - 0.018 * deep + 0.015 * vn(p * 9.0);
+}`,
+
   // A long cut running up the picture. uLevel 1 = stab or slash, 2 = laid open to the ribs.
   slit: /* glsl */`
 void recipe(vec2 uv, out T t, out float alpha) {
@@ -723,6 +794,16 @@ export const brainMat = cap(picture('brain', 512, 512, 22.6, 22.6));
 export const woundMats = [1, 2, 3].map(level => [1, 2, 3].map(seed => decal(picture('wound', 256, 256, 2, 2, level, seed * 3.7 + level), -5 - level)));
 export const stabMat = decal(picture('slit', 128, 256, 2, 5, 1, 2), -6);
 export const slashMat = decal(picture('slit', 128, 512, 2, 14, 1, 5), -6);
+export const throatMat = decal(picture('throat', 1024, 288, 15, 4.2, 1, 3), -7, { shininess: 38, specular: 0x4a3a3a });
+// blood on floors and walls, and on you
+const spatPic = picture('spat', 512, 512, 4, 4, 0, 5);
+export const bodySpatMat = wet(spatPic, { alphaTest: 0.4, shininess: 90, specular: 0x8a7070, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+export const floorSpatMat = wet(spatPic, { alphaTest: 0.4, shininess: 80, specular: 0x3a2020, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+// each splash on the floor shows one of the four pictures (its instance's aCell)
+floorSpatMat.onBeforeCompile = sh => {
+  sh.vertexShader = 'attribute vec2 aCell;\n' + sh.vertexShader.replace('#include <uv_vertex>',
+    '#include <uv_vertex>\n' + ['vMapUv', 'vNormalMapUv', 'vEmissiveMapUv'].map(v => `${v} = ${v} * 0.5 + aCell;`).join('\n'));
+};
 export const gashMat = decal(picture('slit', 256, 1024, 2, 10, 2, 8), -6);
 export const chestHoleMat = decal(picture('wound', 512, 512, 2, 2, 4, 6), -8);
 export const stainMat = decal(picture('stain', 256, 256, 2, 2, 0, 0, false), -3, { shininess: 25, specular: 0x2a1414 });
@@ -823,22 +904,7 @@ export const chunkGeo = sculpt(v => {
 }, 10, 8);
 
 // A splash of blood: an uneven blob with fingers and a few flecks thrown clear.
-export const splatGeo = (() => {
-  const pos = [0, 0, 0], idx = [], N = 44;
-  for (let i = 0; i < N; i++) {
-    const a = i / N * Math.PI * 2, r = 0.80 + 0.08 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 5 + 2) + 0.16 * Math.max(0, Math.sin(a * 7 + 0.6 * Math.sin(a * 2))) ** 2;
-    pos.push(Math.cos(a) * r, Math.sin(a) * r, 0); idx.push(0, 1 + i, 1 + (i + 1) % N);
-  }
-  for (const [a, d, r] of [[0.5, 1.35, 0.1], [1.9, 1.28, 0.07], [3.1, 1.45, 0.09], [4.4, 1.3, 0.12], [5.5, 1.5, 0.06]]) {
-    const b = pos.length / 3; pos.push(Math.cos(a) * d, Math.sin(a) * d, 0);
-    for (let i = 0; i < 7; i++) { const q = i / 7 * Math.PI * 2; pos.push(Math.cos(a) * d + Math.cos(q) * r, Math.sin(a) * d + Math.sin(q) * r, 0); idx.push(b, b + 1 + i, b + 1 + (i + 1) % 7); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 2 ? 1 : 0), 3));
-  g.setIndex(idx);
-  return g;
-})();
+export const splatGeo = new THREE.PlaneGeometry(2.8, 2.8);
 
 // A skull, made from the same ball as the head so the picture still fits: deep
 // sockets, nose hole, hollow cheeks and temples, narrow jaw. Face toward +z.
@@ -955,7 +1021,7 @@ export class GutTube {
 // ---------------------------------------------------------------- blood soaking into a body part
 // Not a sticker: the cloth or skin itself is coloured near each wound, so it
 // wraps round arms and legs. Spots are kept in the part's own space (metres).
-const SPOTS = 8, tmpM = new THREE.Vector3();
+const SPOTS = 8, tmpM = new THREE.Vector3(), sclM = new THREE.Matrix4();
 // Fire works on the same surfaces: skin (kind 1) reddens, blisters, splits open and
 // chars to a cracked crust; cloth (kind 0) scorches and burns into holes with
 // charred flesh under them. It spreads in patches, and embers glow in the
@@ -968,7 +1034,7 @@ export class Soak {
     this.mesh = mesh; this.born = []; this.size = []; this.next = 0;
     this.spots = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0));
     this.inv = new THREE.Matrix4(); this.on = { value: 0 };
-    this.attach(mesh.material, kind);
+    if (mesh.material) this.attach(mesh.material, kind);
   }
   // colour this material too (hair, neck: anything that moves with the part)
   attach(mat, kind = 0) {
@@ -1050,7 +1116,7 @@ if (uBurn > 0.001) {
 }
 if (uSoakOn > 0.5) {
   vec3 sp = vSoak + 50.0;
-  float sn = 0.6 * sN(sp * 34.0) + 0.4 * sN(sp * 90.0), soak = 0.0, near = 0.0;
+  float sn = 0.5 * sN(sp * 34.0) + 0.3 * sN(sp * 90.0) + 0.2 * sN(sp * 260.0), soak = 0.0, near = 0.0;
   for (int i = 0; i < ${SPOTS}; i++) {
     float r = uSpots[i].w;
     if (r > 0.0) {
@@ -1063,7 +1129,12 @@ if (uSoakOn > 0.5) {
   }
   float fleck = smoothstep(0.74, 0.80, sN(sp * 120.0)) * near;   // spatter thrown round the wound
   soak = max(soak, fleck);
+#if BURN_KIND == 1
+  // on bare skin it's thin and bright, patchy where it has smeared
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.15, 0.001, 0.003), vec3(0.34, 0.006, 0.008), sn), soak * (0.72 + 0.24 * smoothstep(0.35, 0.6, sN(sp * 150.0))));
+#else
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.001, 0.003), vec3(0.24, 0.004, 0.008), sn), soak * 0.93);
+#endif
 }`);
     };
     mat.defines = { ...mat.defines, BURN_KIND: kind };
@@ -1079,6 +1150,13 @@ if (uSoakOn > 0.5) {
     const i = this.next; this.next = (i + 1) % SPOTS;
     this.spots[i].set(x, y, z, r * 0.35); this.size[i] = r; this.born[i] = time; this.on.value = 1;
   }
+  // one more drop on the player: stains grow little by little, and never vanish to make room for new ones
+  wet(x, y, z, r, time, most) {
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < this.size.length; i++) { const d = tmpM.set(x, y, z).distanceTo(this.spots[i]); if (d < bd) { bd = d; best = i; } }
+    if (best >= 0 && (bd < this.size[best] * 0.7 || this.size.length >= SPOTS)) { this.size[best] = Math.min(most, this.size[best] + r * 0.12); return; }
+    this.add(x, y, z, r, time);
+  }
   // carry the stains over to a piece cut from this part, whose origin has moved
   copyTo(other, dx, dy, time) {
     for (let i = 0; i < this.size.length; i++) other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10);
@@ -1091,6 +1169,8 @@ if (uSoakOn > 0.5) {
     }
     this.mesh.updateWorldMatrix(true, false);
     this.inv.copy(this.mesh.matrixWorld).invert();
+    // the player's arms and legs are stretched to length: measure in real metres
+    if (this.metres) this.inv.premultiply(sclM.makeScale(tmpM.setFromMatrixScale(this.mesh.matrixWorld).x, tmpM.y, tmpM.z));
   }
   dispose() { for (const m of this.mats) m.dispose(); }
   clear() { this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
@@ -1163,4 +1243,115 @@ export function wrapWound(geo, pos, quat, w, h) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return g;
+}
+
+// ---------------------------------------------------------------- a cut throat
+// A neck with a real cut in the front of it, curving up towards the ears, plus
+// the raw inside of the cut as a second shape made of the very same triangles,
+// so it can't flicker. r, len: the capsule it replaces (its +z is the front).
+const throats = {};
+export function throatShapes(r, len) {
+  return throats[r.toFixed(4) + '_' + len.toFixed(3)] ??= (() => {
+    const k = r / 0.054, COLS = 36, A = Math.PI * 4 / 9, H = 0.0205 * k, DEEP = 0.019 * k, half = len / 2, upper = half + 0.03 * k;
+    const bend = a => 0.018 * k + 0.009 * k * Math.min(1.4, (a / A) ** 2);
+    const rows = [];   // [how far up from the cut's lower edge to its upper one, or a fixed height]
+    for (let i = 0; i <= 4; i++) rows.push({ y: -half - r * Math.cos(i / 4 * Math.PI / 2) });
+    const first = rows.length;
+    for (let i = 0; i <= 10; i++) rows.push({ v: i / 10 });
+    const last = rows.length - 1;
+    rows.push({ y: upper });   // straight up into the head, so there's no gap when it tips back
+    for (let i = 1; i <= 4; i++) rows.push({ y: upper + r * Math.sin(i / 4 * Math.PI / 2) });
+    const W = COLS + 1, pos = [], idx = [];
+    for (const row of rows) for (let c = 0; c <= COLS; c++) {
+      const a = (c / COLS - 0.5) * Math.PI * 2, y = row.v === undefined ? row.y : bend(a) + (row.v * 2 - 1) * H;
+      const past = y > 0 ? y - upper : -y - half;   // how far into the rounded end
+      let rr = past <= 0 ? r : Math.sqrt(Math.max(1e-8, r * r - past * past));
+      if (row.v !== undefined && Math.abs(a) < A) rr -= DEEP * Math.sqrt(1 - (a / A) ** 2) * (1 - (row.v * 2 - 1) ** 2);
+      pos.push(Math.sin(a) * rr, y, Math.cos(a) * rr);
+    }
+    for (let j = 0; j + 1 < rows.length; j++) for (let c = 0; c < COLS; c++) { const i = j * W + c; idx.push(i, i + 1, i + W + 1, i, i + W + 1, i + W); }
+    const neck = new THREE.BufferGeometry();
+    neck.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); neck.setIndex(idx); neck.computeVertexNormals();
+    const N = neck.attributes.normal;
+    for (let j = 0; j < rows.length; j++) {   // no seam up the back
+      const a = j * W, b = a + COLS; wP.fromBufferAttribute(N, a).add(vB.fromBufferAttribute(N, b)).normalize();
+      N.setXYZ(a, wP.x, wP.y, wP.z); N.setXYZ(b, wP.x, wP.y, wP.z);
+    }
+    const c0 = COLS / 2 - 8, cut = { p: [], n: [], u: [], i: [] };
+    for (let j = first; j <= last; j++) for (let c = c0; c <= c0 + 16; c++) {
+      const i = j * W + c;
+      for (const q of [0, 1, 2]) { cut.p.push(pos[i * 3 + q] + N.array[i * 3 + q] * 0.0005); cut.n.push(N.array[i * 3 + q]); }
+      cut.u.push((c - c0) / 16, rows[j].v);
+    }
+    for (let j = 0; j < last - first; j++) for (let c = 0; c < 16; c++) { const i = j * 17 + c; cut.i.push(i, i + 1, i + 18, i, i + 18, i + 17); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(cut.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(cut.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(cut.u, 2)); g.setIndex(cut.i);
+    return { neck, cut: g };
+  })();
+}
+const vB = new THREE.Vector3();
+
+// ---------------------------------------------------------------- blood on you
+// Splashes wrapped onto the player's own body and hands. Each part that gets hit
+// has one extra shape holding all its splashes, so a soaked arm is still one
+// draw. Oldest splashes go first.
+const PER_PART = 12, MAX_PARTS = 32, bM = new THREE.Matrix4(), bQ = new THREE.Quaternion(), bN = new THREE.Vector3(), bU = new THREE.Vector3(), bX = new THREE.Vector3(), bP = new THREE.Vector3();
+export class BodyBlood {
+  constructor() { this.parts = new Map(); this.real = new WeakMap(); }
+  // point, normal and dir (the way the drop was going) are in world space; size in metres
+  add(mesh, point, normal, dir, size) {
+    let part = this.parts.get(mesh);
+    if (!part && this.parts.size >= MAX_PARTS) return false;
+    // Arms and legs are unit shapes stretched to length, so work at real size and shrink back after.
+    mesh.updateWorldMatrix(true, false);
+    const sc = mesh.getWorldScale(new THREE.Vector3());
+    let geo = mesh.geometry;
+    if (sc.distanceToSquared(bP.set(1, 1, 1)) > 1e-6) {
+      const was = this.real.get(mesh);
+      if (was && was.sc.distanceToSquared(sc) < 1e-5) geo = was.geo;
+      else { was?.geo.dispose(); geo = mesh.geometry.clone().scale(sc.x, sc.y, sc.z); this.real.set(mesh, { geo, sc }); }
+    }
+    mesh.getWorldQuaternion(bQ).invert();
+    const pos = bP.copy(point).applyMatrix4(bM.copy(mesh.matrixWorld).invert()).multiply(sc);
+    const n = bN.copy(normal).applyQuaternion(bQ).normalize();
+    // its tail points the way it was going
+    const u = bU.copy(dir).applyQuaternion(bQ), into = Math.abs(u.dot(n)) / Math.max(1e-5, u.length());
+    u.addScaledVector(n, -u.dot(n));
+    if (u.lengthSq() < 1e-6) u.set(n.y, n.z, n.x).addScaledVector(n, -(n.x * n.y + n.y * n.z + n.z * n.x));
+    u.normalize();
+    const q = new THREE.Quaternion().setFromRotationMatrix(bM.makeBasis(bX.crossVectors(u, n), u, n));
+    const cell = into < 0.6 ? 2 : Math.random() < 0.5 ? 0 : 1, long = cell === 2 ? 1.5 : 1;
+    const g = wrapWound(geo, pos, q, size, size * long);
+    if (!g) return false;
+    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, at = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) {
+      at.fromBufferAttribute(P, i).applyQuaternion(q).add(pos).divide(sc); P.setXYZ(i, at.x, at.y, at.z);
+      at.fromBufferAttribute(N, i).applyQuaternion(q).multiply(sc).normalize(); N.setXYZ(i, at.x, at.y, at.z);
+      U.setXY(i, U.getX(i) * 0.5 + (cell & 1) * 0.5, U.getY(i) * 0.5 + (cell >> 1) * 0.5);
+    }
+    if (!part) {
+      part = { mesh: new THREE.Mesh(new THREE.BufferGeometry(), bodySpatMat), list: [] };
+      part.mesh.userData.spat = true; part.mesh.raycast = () => {};
+      mesh.add(part.mesh); this.parts.set(mesh, part);
+    }
+    part.list.push(g);
+    if (part.list.length > PER_PART) part.list.shift().dispose();
+    const all = new THREE.BufferGeometry();
+    for (const [name, w] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+      const out = new Float32Array(part.list.reduce((a, x) => a + x.attributes[name].array.length, 0));
+      let o = 0; for (const x of part.list) { out.set(x.attributes[name].array, o); o += x.attributes[name].array.length; }
+      all.setAttribute(name, new THREE.BufferAttribute(out, w));
+    }
+    part.mesh.geometry.dispose(); part.mesh.geometry = all;
+    return true;
+  }
+  // wash it off: everything, or only the parts inside root
+  clear(root = null) {
+    for (const [mesh, part] of this.parts) {
+      if (root) { let o = mesh; while (o && o !== root) o = o.parent; if (!o) continue; }
+      part.mesh.removeFromParent(); part.mesh.geometry.dispose(); for (const g of part.list) g.dispose();
+      this.real.get(mesh)?.geo.dispose(); this.real.delete(mesh); this.parts.delete(mesh);
+    }
+  }
 }
