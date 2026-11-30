@@ -2,8 +2,8 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=35';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound } from './insides.js?v=35';
+import { Particle, HALF, segSeg } from './physics.js?v=36';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos } from './insides.js?v=36';
 
 // rest pose, facing +Z
 const REST = {
@@ -176,7 +176,6 @@ function noseGeo() {
   return g;
 }
 const realNose = noseGeo();
-const noseMats = {};
 const realFace = merge([
   placed(new THREE.SphereGeometry(1, 8, 6), 0.113, -0.005, -0.005, 0, 0.25, 0, 0.012, 0.03, 0.022),   // ears
   placed(new THREE.SphereGeometry(1, 8, 6), -0.113, -0.005, -0.005, 0, -0.25, 0, 0.012, 0.03, 0.022),
@@ -223,23 +222,18 @@ export function faceTex(skin, hair, expr, bruise = 0) {
   if (faceCache[key]) return faceCache[key];
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
   const g = c.getContext('2d'), cx = 64, LINE = 'rgba(45,22,14,.95)', BLOOD = '#8a0303';
-  if (expr === 'skeleton') return faceCache[key] = skullTex();
+  if (expr === 'skeleton') return skullFace.map;
+  if (expr === 'scorched') return scorchedFace.map;
   g.fillStyle = css(skin); g.fillRect(0, 0, 256, 128);
   if (expr === 'dead' || expr === 'out') { g.fillStyle = 'rgba(170,185,200,.35)'; g.fillRect(0, 0, 256, 128); }
   if (expr === 'choke') { g.fillStyle = 'rgba(120,20,60,.38)'; g.fillRect(0, 0, 256, 128); }
-  if (expr === 'scorched') {
-    // skin burned off: charred black with raw red cracks, no hair
-    g.fillStyle = '#2a1712'; g.fillRect(0, 0, 256, 128);
-    for (let i = 0; i < 90; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(120,20,10,.7)' : 'rgba(10,6,4,.8)'; g.beginPath(); g.ellipse(Math.random() * 256, Math.random() * 128, 2 + Math.random() * 7, 1 + Math.random() * 4, Math.random() * 3, 0, Math.PI * 2); g.fill(); }
-    hair = null;
-  }
   if (hair !== null) {
     g.fillStyle = css(hair);
     g.fillRect(0, 0, 256, 30);                       // top of the head
     g.fillRect(112, 0, 144, 78); g.fillRect(0, 0, 16, 78);   // sides and back
     g.beginPath(); g.ellipse(cx, 30, 50, 9, 0, 0, Math.PI * 2); g.fill();   // fringe
   }
-  if (bruise > 0 && expr !== 'scorched') {
+  if (bruise > 0) {
     const L0 = cx - 15, R0 = cx + 15;
     const blot = (x, y, rx, ry, a, col = '90,30,90') => { const gr = g.createRadialGradient(x, y, 1, x, y, Math.max(rx, ry)); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`); g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); };
     blot(R0 + 6, 72, 13, 10, 0.45, '120,60,90');                        // bruised cheek
@@ -250,7 +244,7 @@ export function faceTex(skin, hair, expr, bruise = 0) {
   if (!REAL) { g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(14, 54, 6, 16); g.fillRect(108, 54, 6, 16); }
   g.lineCap = 'round'; g.lineJoin = 'round';
   const BROW = hair !== null && hair !== undefined ? css(hair) : '#3a2616';
-  if (REAL && expr !== 'scorched') {
+  if (REAL) {
     // soft shading: light across the middle of the face, shadow at the temples, under the jaw and in the eye sockets
     let gr = g.createRadialGradient(cx, 66, 10, cx, 66, 64);
     gr.addColorStop(0, 'rgba(255,240,225,.10)'); gr.addColorStop(0.6, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(40,15,5,.22)');
@@ -339,11 +333,6 @@ export function faceTex(skin, hair, expr, bruise = 0) {
     brow(L, 1, 1); brow(R, 1, 1);
     g.fillStyle = '#2a0d0a'; g.beginPath(); g.ellipse(cx + 2, 88, 6, 4, 0.2, 0, Math.PI * 2); g.fill();
     blood(cx + 6, 90, cx + 7, 97, 1.5);
-  } else if (expr === 'scorched') {
-    // lids burned away: staring whites, lipless grin of teeth
-    g.fillStyle = '#efe9da'; for (const ex of [L, R]) { g.beginPath(); g.ellipse(ex, 58, 7, 6, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = '#3a2a20'; g.beginPath(); g.arc(ex, 58, 2.5, 0, Math.PI * 2); g.fill(); g.fillStyle = '#efe9da'; }
-    g.fillStyle = '#120806'; g.fillRect(cx - 14, 81, 28, 13);
-    g.fillStyle = '#e8dcc0'; for (let i = 0; i < 6; i++) { g.fillRect(cx - 13 + i * 4.5, 82, 3.5, 5); g.fillRect(cx - 13 + i * 4.5, 88, 3.5, 5); }
   } else {   // dead
     eye(L, 0.45, null); eye(R, 0.6, null);
     g.fillStyle = '#1c1410'; g.beginPath(); g.arc(L, 56, 2.5, 0, Math.PI); g.fill(); g.beginPath(); g.arc(R + 1, 56, 2.5, 0, Math.PI); g.fill();
@@ -351,7 +340,7 @@ export function faceTex(skin, hair, expr, bruise = 0) {
     g.fillStyle = '#2a0d0a'; g.beginPath(); g.ellipse(cx, 88, 7, 4.5, 0, 0, Math.PI * 2); g.fill();
     blood(cx - 6, 89, cx - 9, 108, 3); blood(cx + 1, 75, cx + 2, 84, 2); blood(cx - 3, 75, cx - 4, 82, 2);
   }
-  if (bruise >= 2 && expr !== 'scorched') {
+  if (bruise >= 2) {
     // cuts and scabbed scars
     g.strokeStyle = '#7a0c0c'; g.lineWidth = 1.6; g.lineCap = 'round';
     g.beginPath(); g.moveTo(cx + 22, 44); g.lineTo(cx + 30, 52); g.stroke();
@@ -362,44 +351,15 @@ export function faceTex(skin, hair, expr, bruise = 0) {
   return faceCache[key] = t;
 }
 
-// a bare skull, wrapped round the head the same way as a face
-function skullTex() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-  const g = c.getContext('2d'), cx = 64;
-  g.fillStyle = '#e4d8bc'; g.fillRect(0, 0, 256, 128);
-  for (let i = 0; i < 200; i++) { g.fillStyle = `rgba(120,100,70,${Math.random() * 0.25})`; g.fillRect(Math.random() * 256, Math.random() * 128, 2, 2); }
-  g.strokeStyle = 'rgba(110,95,70,.8)'; g.lineWidth = 1.2;   // sutures
-  g.beginPath(); g.moveTo(0, 22); for (let x = 0; x <= 256; x += 8) g.lineTo(x, 22 + (x % 16 ? 3 : -3)); g.stroke();
-  g.fillStyle = '#1a120c';
-  for (const ex of [cx - 16, cx + 16]) { g.beginPath(); g.ellipse(ex, 58, 10, 9, 0, 0, Math.PI * 2); g.fill(); }   // sockets
-  g.beginPath(); g.moveTo(cx, 66); g.lineTo(cx - 5, 78); g.lineTo(cx + 5, 78); g.closePath(); g.fill();          // nose hole
-  g.fillStyle = '#f2ead6'; for (let i = 0; i < 8; i++) { g.fillRect(cx - 16 + i * 4, 84, 3.2, 6); g.fillRect(cx - 16 + i * 4, 91, 3.2, 6); }
-  g.strokeStyle = '#3a2a1c'; g.lineWidth = 1; g.strokeRect(cx - 16, 84, 32, 13);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 // ---------------------------------------------------------------- wounds
 // (the pictures for these, and for everything inside a body, come from insides.js)
 const MAX_WOUNDS = 36;
-const boneMat = new THREE.MeshLambertMaterial({ color: 0xe4d8bc });
-const CHAR = new THREE.Color(0x1c120d), RAW = new THREE.Color(0x5a1a12);
-// ragged, charred cloth once it's been burning a while
-const tatterTex = (base) => texOf(64, 64, (g, w, h) => {
-  g.fillStyle = base; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 9; i++) { const x = Math.random() * w, y = Math.random() * h, r = 4 + Math.random() * 9;
-    g.fillStyle = '#e8792b'; g.beginPath(); g.arc(x, y, r + 1.5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#4a1a10'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
-  for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(Math.random() * w, Math.random() * h, 3, 1 + Math.random() * 5); }
-});
-
 // Layered wounds: 1 = through the skin, 2 = into muscle, 3 = down to bone.
 const woundMat = layer => woundMats[layer - 1][Math.floor(Math.random() * 3)];
 const FLESH_SIZE = [0.038, 0.052, 0.066];
 
 // ---------------------------------------------------------------- insides
 const BONE_COL = 0xe8dcc0, BRAIN_COL = 0xd98a9a;
-const texOf = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
 // a cut face seen from the other side: same shape, picture mirrored
 const mirrored = geo => { const g = geo.clone(), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); return g; };
 const waistCapGeo = new THREE.PlaneGeometry(0.4, 0.21), sideCapGeo = new THREE.PlaneGeometry(0.236, 0.6), brainCapGeo = new THREE.CircleGeometry(0.113, 32);
@@ -430,6 +390,28 @@ const EMPTY_GEO = new THREE.BufferGeometry();
 const coreGeo = new THREE.SphereGeometry(0.099, 14, 10);
 const coreHalfGeo = [sliceGeo(0.099, 8, 10, Math.PI / 2, Math.PI, 0, Math.PI), sliceGeo(0.099, 8, 10, Math.PI * 1.5, Math.PI, 0, Math.PI)];   // right, left
 const pieceDir = (b, q, out) => { const th = (BANDS[b] + BANDS[b + 1]) / 2, ph = (q + 0.5) * Math.PI / 2; return out.set(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th)); };
+
+// ribcage, spine, breastbone, collarbones, shoulder blades and pelvis as one shape
+const cageGeo = (() => {
+  const parts = [];
+  for (let i = 0; i < 10; i++) for (const g of vertebraGeos) parts.push(placed(g, 0, -0.27 + i * 0.058, -0.06));
+  for (let i = 0; i < 9; i++) for (const m of [-1, 1]) {
+    // each rib leaves the spine, swings out and round, and droops toward the front
+    const w = 0.105 + 0.055 * Math.sin((i + 1.5) / 10 * Math.PI), y = 0.235 - i * 0.04, reach = i < 7 ? 1 : 0.62;
+    const pts = [];
+    for (let k = 0; k <= 7; k++) { const a = k / 7 * Math.PI * 0.93 * reach; pts.push(new THREE.Vector3(m * (0.014 + Math.sin(a) * w), y + 0.012 * Math.sin(a) - 0.05 * (k / 7) ** 1.5 * reach, 0.012 - Math.cos(a) * 0.085)); }
+    parts.push(placed(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.0065, 5), 0, 0, 0));
+  }
+  parts.push(placed(new THREE.SphereGeometry(1, 10, 10), 0, 0.09, 0.094, 0.06, 0, 0, 0.017, 0.105, 0.007));   // breastbone
+  for (const m of [-1, 1]) {
+    parts.push(placed(longBone(0.0085, 0.13), m * 0.095, 0.245, 0.055, 0, m * 0.5, Math.PI / 2 - m * 0.1));       // collarbones
+    parts.push(placed(new THREE.SphereGeometry(1, 10, 8), m * 0.115, 0.14, -0.092, 0.1, m * -0.25, m * 0.2, 0.048, 0.078, 0.007));   // shoulder blades
+    parts.push(placed(new THREE.SphereGeometry(1, 12, 10, 0, Math.PI * 2, 0, Math.PI), m * 0.078, -0.245, -0.01, 0.25, m * 0.75, m * 0.35, 0.062, 0.068, 0.013));   // hip blades
+    parts.push(placed(new THREE.TorusGeometry(0.034, 0.011, 6, 14), m * 0.045, -0.31, 0.01, 0.3, m * 0.5, 0));      // the rings below them
+  }
+  parts.push(placed(new THREE.ConeGeometry(0.036, 0.1, 8), 0, -0.3, -0.06, Math.PI, 0, 0, 1, 1, 0.45));          // tailbone
+  return merge(parts);
+})();
 
 export class Dummy {
   // the game sets this to play a voice line: (dummy, event)
@@ -502,7 +484,8 @@ export class Dummy {
     if (REAL) {
       // nose and ears, hair with some volume, a shirt collar and a belt
       this.faceMesh = new THREE.Mesh(realFace, this.neckMesh.material);
-      this.faceMesh.add(new THREE.Mesh(realNose, noseMats[skin] ??= new THREE.MeshLambertMaterial({ color: skin, vertexColors: true })));
+      this.noseMat = new THREE.MeshLambertMaterial({ color: skin, vertexColors: true });   // its own, so it burns with its face
+      this.faceMesh.add(new THREE.Mesh(realNose, this.noseMat));
       this.hairMesh = new THREE.Mesh(realHair, new THREE.MeshLambertMaterial({ color: this.hair ?? 0x2a1b10 }));
       this.hairMesh.visible = this.hair !== null && !opts.armor;
       this.headMesh.add(this.faceMesh, this.hairMesh);
@@ -513,8 +496,6 @@ export class Dummy {
       this.torsoMesh.add(belt);
       this.neckMesh.geometry = capsule(0.054 * sc, 0.1 * sc);
     }
-    this.cloth = [this.torsoMesh, ...this.bones.filter(b => b.mesh && (b.leg || b.name.includes('Upper'))).map(b => b.mesh)];
-    this.skinParts = [this.neckMesh, ...this.bones.filter(b => b.mesh && !b.leg && !b.name.includes('Upper')).map(b => b.mesh)];
     if (opts.armor) {
       // riot gear: helmet with a visor and a padded vest
       const navy = new THREE.MeshLambertMaterial({ color: 0x1c2638 });
@@ -532,9 +513,12 @@ export class Dummy {
     }
     this.stumps = [];
     this.soaks = new Map();
-    for (const m of [this.torsoMesh, this.headMesh, ...this.bones.filter(b => b.mesh).map(b => b.mesh)]) this.soaks.set(m, new Soak(m, m === this.torsoMesh || m === this.headMesh ? -1 : 1));
-    this.soaks.get(this.headMesh).attach(this.neckMesh.material);
-    if (this.hairMesh) this.soaks.get(this.headMesh).attach(this.hairMesh.material);
+    for (const m of [this.torsoMesh, this.headMesh, ...this.bones.filter(b => b.mesh).map(b => b.mesh)]) {
+      const bare = m === this.headMesh || this.bones.some(b => b.mesh === m && b.name.endsWith('Forearm'));
+      this.soaks.set(m, new Soak(m, m === this.torsoMesh || m === this.headMesh ? -1 : 1, bare ? 1 : 0));
+    }
+    this.soaks.set(this.neckMesh, new Soak(this.neckMesh, -1, 1));
+    if (this.hairMesh) { this.soaks.get(this.headMesh).attach(this.hairMesh.material); this.soaks.get(this.headMesh).attach(this.noseMat, 1); }
     // solid shapes: trunk, head and every limb, against outsiders and against the body's own loose parts
     const P = this.p;
     this.torsoCaps = [{ a: P.pelvis, b: P.neck, r: 0.115 * sc, self: true }, { a: P.lSh, b: P.lHip, r: 0.075 * sc, self: true }, { a: P.rSh, b: P.rHip, r: 0.075 * sc, self: true }];
@@ -746,7 +730,7 @@ export class Dummy {
   // A wound wrapped onto a body part's surface (and onto the hair, if it's there). Null if it missed.
   _wrap(mesh, material, pos, quat, w, h, order = 2) {
     const head = mesh === this.headMesh;
-    const geo = wrapWound(head ? headGeo : mesh.geometry, pos, quat, w, h);
+    const geo = wrapWound(head && mesh.geometry === EMPTY_GEO ? headGeo : mesh.geometry, pos, quat, w, h);
     if (!geo) return null;
     const d = new THREE.Mesh(geo, material);
     d.position.copy(pos); d.quaternion.copy(quat); d.renderOrder = order;
@@ -987,7 +971,7 @@ export class Dummy {
   }
   _halfMesh(geo, capGeo, capMat, capPos, capRot) {
     const m = new THREE.Mesh(geo, this.torsoMesh.material.clone());
-    this.soaks.set(m, new Soak(m)); this.cloth.push(m);
+    this.soaks.set(m, new Soak(m));
     const cap = new THREE.Mesh(capGeo, capMat);
     cap.position.fromArray(capPos); cap.rotation.fromArray(capRot);
     m.add(cap); this.group.add(m);
@@ -1183,14 +1167,7 @@ export class Dummy {
       if (Math.random() < sdt * 0.8) Dummy.say(this, 'burning');
       if (this.hp <= 0) this.die();
     }
-    // clothes go dark and ragged, skin chars
-    const k = Math.min(1, this.burnT / 5);
-    for (const m of this.cloth) {
-      m.material.color.lerp(CHAR, sdt * 0.4);
-      if (this.burnT > 2.5 && !m.userData.tattered) { m.userData.tattered = true; m.material.map = tatterTex('#' + m.material.color.getHexString()); m.material.color.set(0xffffff).lerp(CHAR, 0.3); m.material.needsUpdate = true; }
-    }
-    for (const m of this.skinParts) m.material.color.lerp(k < 0.6 ? RAW : CHAR, sdt * 0.35);
-    if (this.burnT > 8) this.skeletonize();
+    if (this.burnT > 8) this.skeletonize();   // until then the surfaces char by themselves (see Soak)
     return true;
   }
   // burned long enough: nothing left but bone
@@ -1200,17 +1177,17 @@ export class Dummy {
     this.skeleton = true; this.bleeding = 0; this.fireT = Math.min(this.fireT, 1.5);
     for (const w of this.wounds) this._dropWound(w);
     this.wounds.length = 0;
-    for (const b of this.bones) if (b.mesh) { b.mesh.geometry = capsule(0.018 * this.s, b.len ?? 0.3); b.mesh.material = boneMat; if (b.extra) b.extra.visible = false; }
-    this.neckMesh.geometry = capsule(0.02 * this.s, 0.1 * this.s); this.neckMesh.material = boneMat;
+    for (const b of this.bones) if (b.mesh) { b.mesh.geometry = longBone((b.leg ? 0.022 : 0.017) * this.s, b.len ?? 0.3); b.mesh.material = burnBoneMat; if (b.extra) b.extra.visible = false; }
+    this.neckMesh.geometry = longBone(0.02 * this.s, 0.1 * this.s); this.neckMesh.material = burnBoneMat;
+    if (this.headMesh.geometry !== EMPTY_GEO) this.headMesh.geometry = skullGeo;
+    for (const st of this.stumps) st.mesh.visible = false;
     for (const g of this.guts) g.mesh.visible = false;
     for (const o of this.organs) o.mesh.visible = false;
     if (this.headPieces) for (const m of this.headPieces) m.visible = true;
     if (this.headCore) this.headCore.visible = false;
     // ribcage, spine and pelvis instead of the torso
     const cage = new THREE.Group();
-    for (let i = 0; i < 9; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.04), boneMat); v.position.set(0, -0.26 + i * 0.065, -0.07); cage.add(v); }
-    for (let i = 0; i < 6; i++) { const rib = new THREE.Mesh(new THREE.TorusGeometry(0.15 - i * 0.008, 0.009, 4, 14, Math.PI * 1.7), boneMat); rib.rotation.set(Math.PI / 2, 0, Math.PI * 1.15); rib.scale.set(1, 0.68, 1); rib.position.set(0, 0.2 - i * 0.055, 0); cage.add(rib); }
-    const pelvis = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 5, 12), boneMat); pelvis.rotation.x = Math.PI / 2; pelvis.scale.set(1, 0.6, 1); pelvis.position.y = -0.27; cage.add(pelvis);
+    cage.add(new THREE.Mesh(cageGeo, burnBoneMat));
     this.torsoMesh.add(cage);
     this.torsoMesh.material = new THREE.MeshBasicMaterial({ visible: false });
     for (const ch of [...this.torsoMesh.children]) if (ch !== cage) ch.visible = false;
@@ -1363,8 +1340,22 @@ export class Dummy {
       this.hairMesh.visible = whole && expr !== 'scorched' && this.hair !== null && !this.armor;
     }
     const look = expr + Math.floor(this.bruise);
-    if (look !== this.expr) { this.expr = look; this.headMesh.material.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise)); }
+    if (look !== this.expr) { this.expr = look; 
+      const hm = this.headMesh.material, bumps = this.skeleton ? skullFace.normalMap : expr === 'scorched' ? scorchedFace.normalMap : null;
+      hm.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise));
+      if (expr === 'scorched' && this.headMesh.geometry === headGeo) {
+        // the skin has shrunk onto the skull, and any wounds in it have burned away
+        this.headMesh.geometry = scorchedGeo;
+        this.wounds = this.wounds.filter(w => w.decal.parent !== this.headMesh || this._dropWound(w));
+      }
+      if (hm.normalMap !== bumps) { hm.normalMap = bumps; hm.needsUpdate = true; }
+    }
     if (this.bombLight) this.bombLight.material.color.setHex(this.bombT > 0 && Math.sin(this.time * 30) > 0 ? 0xff2200 : 0x330000);
+    if (this.burnT > 0 && !this.skeleton) for (const [m, k] of this.soaks) {
+      // a burned face has its own picture, so the fire stops changing the head once that's on
+      k.burn.value = m === this.headMesh ? (this.burnT > 3 ? 0 : this.burnT / 6.5) : Math.min(1, this.burnT / 6.5);
+      k.glow.value = Math.max(0, Math.min(1, this.fireT));
+    }
     for (const k of this.soaks.values()) k.update(this.time);
     if (this.hairMesh) for (const w of this.wounds) for (const d of [w.decal, w.stain]) if (d?.userData.hair) d.userData.hair.visible = this.hairMesh.visible;
   }
@@ -1376,7 +1367,7 @@ export class Dummy {
     this.world.removeBody(this);
     for (const gt of this.guts) gt.dispose();
     for (const w of this.wounds) this._dropWound(w);
-    for (const m of this.soaks.keys()) m.material.dispose();
+    for (const k of this.soaks.values()) k.dispose();
     for (const b of this.bones) b.mesh?.material.dispose();
     this.headMesh.material.dispose(); this.torsoMesh.material.dispose();
     this.hairMesh?.material.dispose();

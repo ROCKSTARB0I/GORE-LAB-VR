@@ -1,11 +1,11 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=35';
-import { Dummy, faceTex } from './ragdoll.js?v=35';
-import { Gore } from './gore.js?v=35';
-import { bakeInsides } from './insides.js?v=35';
-import { sfx, music } from './audio.js?v=35';
-import { Explosions } from './explode.js?v=35';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=35';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=36';
+import { Dummy, faceTex } from './ragdoll.js?v=36';
+import { Gore } from './gore.js?v=36';
+import { bakeInsides } from './insides.js?v=36';
+import { sfx, music } from './audio.js?v=36';
+import { Explosions } from './explode.js?v=36';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=36';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);

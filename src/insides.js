@@ -547,6 +547,87 @@ void recipe(vec2 uv, out T t, out float alpha) {
   t.c = mix(t.c, vec3(0.36, 0.008, 0.015), smoothstep(0.56, 0.74, fbm3(p * 0.7 + 21.0 + uSeed)) * 0.65);
 }`,
 
+  // A head, wrapped like the faces are (256 x 128 layout, face centred on x = 64).
+  // uLevel 0 = burned to a crust, 1 = bare scorched skull.
+  burnhead: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  alpha = 1.0;
+  float ph = uv.x * 2.0 * PI, th = (1.0 - uv.y) * PI;
+  vec3 n = vec3(-cos(ph) * sin(th), cos(th), sin(ph) * sin(th)), p = n * 11.5;
+  vec2 q = vec2(uv.x * 256.0 - 64.0, (1.0 - uv.y) * 128.0);   // x from the middle of the face, y down
+  float f = fbm3(p * 0.55), g = fbm3(p * 2.2 + 4.0), side = abs(q.x);
+  float wob = 2.2 * (vn3(p * 1.6) - 0.5);
+  if (uLevel < 0.5) {
+    vec3 v = vor3(p * 0.85 + 0.5 * g), v2 = vor3(p * 2.6);
+    float fib = vn3(vec3(p.x * 5.0, p.y * 1.0 + g, p.z * 5.0));
+    vec3 flesh = mix(vec3(0.16, 0.025, 0.02), vec3(0.50, 0.13, 0.085), fib);
+    vec3 crust = mix(vec3(0.05, 0.04, 0.035), vec3(0.27, 0.19, 0.145), g * 0.7 + 0.3 * v2.z);
+    crust = mix(crust, vec3(0.46, 0.43, 0.40), smoothstep(0.66, 0.82, fbm3(p * 1.3 + 30.0)) * 0.5);   // ash
+    float crack = (1.0 - smoothstep(0.01, 0.07, v.y)) * smoothstep(0.35, 0.6, f), open = 0.9 * smoothstep(0.60, 0.67, fbm3(p * vec3(0.8, 0.45, 0.8) + 40.0));
+    t = T(crust * (0.7 + 0.3 * smoothstep(0.0, 0.2, v2.y)), 0.20 * smoothstep(0.0, 0.4, v.y) + 0.06 * smoothstep(0.0, 0.3, v2.y));
+    t.c = mix(t.c, flesh, max(crack, open)); t.h = mix(t.h, 0.04 * fib - 0.05, max(crack, open));
+    // bone showing on the brow and cheeks
+    float bone = min(length((q - vec2(9.0, 35.0)) / vec2(9.0, 4.5)), length((q - vec2(-28.0, 72.0)) / vec2(5.0, 3.0))) - 0.75 + 2.2 * (g - 0.5) + wob * 0.2;
+    t.c *= 1.0 - 0.5 * exp(-max(bone, 0.0) * 6.0);
+    t.c = mix(t.c, mix(vec3(0.20, 0.13, 0.085), vec3(0.58, 0.46, 0.31), g), below(bone, 0.12)); t.h = mix(t.h, -0.06, below(bone, 0.05));
+    // lidless eyes, cooked white, deep in their sockets
+    vec2 e = vec2(side - 15.5, q.y - 58.0); float so = length(e / vec2(9.5, 7.5)) - 1.0 + wob * 0.16, ey = length(e / vec2(1.0, 0.8)) - 4.4 + wob * 0.35;
+    t.c = mix(t.c, vec3(0.09, 0.015, 0.012), below(so, 0.12)); t.h = mix(t.h, -0.6, below(so, 0.15));
+    vec3 ec = mix(vec3(0.50, 0.44, 0.36), vec3(0.34, 0.31, 0.29), 1.0 - smoothstep(1.2, 2.4, length(e - vec2(0.0, 0.5))));
+    ec *= 0.55 + 0.45 * (1.0 - smoothstep(1.5, 4.2, length(e)));
+    ec = mix(ec, vec3(0.46, 0.05, 0.04), vein(vn3(p * 3.4), 0.22) * 0.7);
+    t.c = mix(t.c, ec, below(ey, 0.5)); t.h = mix(t.h, -0.35 + 0.35 * sqrt(max(0.0, 1.0 - dot(e, e) / 32.0)), below(ey, 0.5));
+    float no = min(length((vec2(side - 2.6, q.y - 76.0)) / vec2(2.1, 5.0)), length((q - vec2(0.0, 80.0)) / vec2(4.0, 2.5))) - 1.0;
+    t.c = mix(t.c, vec3(0.05, 0.006, 0.006), below(no, 0.15)); t.h = mix(t.h, -0.5, below(no, 0.2));
+    // lips burned back off the teeth
+    float m0 = length((q - vec2(0.0, 91.0)) / vec2(17.0, 9.0)) - 1.0 + wob * 0.16;
+    t.c = mix(t.c, flesh * 0.55, below(m0, 0.08)); t.h = mix(t.h, -0.2, below(m0, 0.12));
+  } else {
+    vec3 c = mix(vec3(0.60, 0.49, 0.33), vec3(0.90, 0.82, 0.64), 0.6 * f + 0.4 * g);
+    c = mix(c, vec3(0.13, 0.09, 0.065), smoothstep(0.42, 0.68, f + 0.22 * (g - 0.5)) * 0.85);   // soot
+    float sut = abs(q.y - 24.0 + 2.6 * sin(q.x * 1.3) + 1.5 * sin(q.x * 3.1)) - 0.45, crk = 1.0 - smoothstep(0.004, 0.03, vor3(p * 0.28 + 0.14 * g).y);
+    float line = max(below(sut, 0.35), crk * 0.8);
+    c = mix(c, vec3(0.10, 0.06, 0.04), line);
+    t = T(c, 0.05 * g - 0.12 * line);
+    // scraps of burned flesh still stuck to it
+    float meat = smoothstep(0.60, 0.68, fbm3(p * 0.75 + 17.0));
+    t.c = mix(t.c, mix(vec3(0.07, 0.03, 0.025), vec3(0.34, 0.07, 0.05), vn3(p * 4.0)), meat); t.h += 0.12 * meat;
+    float so = length(vec2(side - 16.0, q.y - 58.0) / vec2(11.0, 9.5)) - 1.0 + wob * 0.05;
+    t.c *= 1.0 - 0.6 * exp(-max(so, 0.0) * 7.0);
+    t.c = mix(t.c, vec3(0.035, 0.02, 0.016), below(so, 0.14)); t.h = mix(t.h, -0.5, below(so, 0.15));
+    float no = max(length(vec2(side * 1.0, q.y - 73.0) / vec2(5.6, 8.5)) - 1.0, side * 0.13 - (q.y - 63.0) * 0.07);
+    t.c = mix(t.c, vec3(0.035, 0.02, 0.016), below(no, 0.1)); t.h = mix(t.h, -0.4, below(no, 0.12));
+    float m0 = length((q - vec2(0.0, 91.0)) / vec2(19.0, 8.5)) - 1.0;
+    t.c *= 1.0 - 0.55 * below(m0, 0.2);
+  }
+  // both rows of teeth, curving round the jaw
+  for (int r = 0; r < 2; r++) {
+    float yc = (r == 0 ? 87.6 : 95.0) - 0.008 * q.x * q.x, w = 3.5, id = floor(q.x / w), tx = (fract(q.x / w) - 0.5) * w;
+    float tl = (r == 0 ? 3.7 : 3.2) - 0.06 * abs(id + 0.5);
+    float td = max(box(vec2(tx, q.y - yc), vec2(0.0), vec2(1.55, tl), 0.9), side - 14.0);
+    vec3 tc = mix(vec3(0.82, 0.72, 0.53), vec3(0.28, 0.19, 0.12), clamp(0.6 * h21(vec2(id, float(r) + 2.0)) + 0.7 * g - 0.15 + (uLevel < 0.5 ? 0.18 : 0.0), 0.0, 1.0));
+    t.c *= 1.0 - 0.55 * exp(-max(td, 0.0) * 2.0) * step(side, 15.0);
+    t.c = mix(t.c, tc * (1.0 - 0.3 * smoothstep(0.6, 1.5, abs(tx))), below(td, 0.25)); t.h = mix(t.h, 0.18 - 0.05 * tx * tx, below(td, 0.3));
+  }
+}`,
+
+  // Bone that's been through a fire, wrapped round a shaft. u runs round it, v along it.
+  burnbone: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  alpha = 1.0;
+  float a = uv.x * 2.0 * PI; vec3 p = vec3(cos(a) * 1.8, uv.y * uSize.y, sin(a) * 1.8);
+  float f = fbm3(p * 0.5), g = fbm3(p * 2.4 + 4.0), grain = vn3(vec3(p.x * 6.0, p.y * 0.8, p.z * 6.0));
+  vec3 c = mix(vec3(0.58, 0.47, 0.32), vec3(0.90, 0.82, 0.65), 0.5 * g + 0.5 * grain);
+  float ends = smoothstep(0.30, 0.48, abs(uv.y - 0.5));
+  c = mix(c, vec3(0.12, 0.085, 0.06), smoothstep(0.44, 0.68, f + 0.16 * ends + 0.2 * (g - 0.5)) * 0.88);
+  float crk = 1.0 - smoothstep(0.01, 0.07, vor3(vec3(p.x * 0.9, p.y * 0.28, p.z * 0.9)).y);
+  c = mix(c, vec3(0.08, 0.045, 0.03), crk);
+  t = T(c, 0.04 * grain + 0.04 * g - 0.12 * crk);
+  float meat = smoothstep(0.54, 0.62, fbm3(vec3(p.x * 0.8, p.y * 0.35, p.z * 0.8) + 11.0) + 0.08 * ends);
+  vec3 mc = mix(vec3(0.06, 0.025, 0.02), vec3(0.38, 0.08, 0.055), vn3(vec3(p.x * 5.0, p.y * 1.2, p.z * 5.0)));
+  t.c = mix(t.c, mc, meat); t.h += meat * (0.10 + 0.08 * grain);
+}`,
+
   // The outside of a length of gut. u runs round it, v along it.
   gut: /* glsl */`
 void recipe(vec2 uv, out T t, out float alpha) {
@@ -651,6 +732,11 @@ export const coreMat = wet(picture('organ', 512, 256, 62, 31, 5, 3));
 export const gutMat = wet(picture('gut', 128, 1024, 17, 100));
 export const chunkMat = wet(picture('chunk', 256, 128, 20, 10), { emissiveIntensity: 0 });
 
+// burned: dry and dull
+export const scorchedFace = picture('burnhead', 1024, 512, 72.2, 36.1, 0);
+export const skullFace = picture('burnhead', 1024, 512, 72.2, 36.1, 1);
+export const burnBoneMat = wet(picture('burnbone', 256, 512, 11.3, 30), { specular: 0x1c1a18, shininess: 18, emissiveIntensity: 0.05 });
+
 // ---------------------------------------------------------------- shapes
 const bump = (x, w) => Math.exp(-((x / w) ** 2));
 // a ball pushed into a new shape; seams and poles smoothed over
@@ -754,6 +840,55 @@ export const splatGeo = (() => {
   return g;
 })();
 
+// A skull, made from the same ball as the head so the picture still fits: deep
+// sockets, nose hole, hollow cheeks and temples, narrow jaw. Face toward +z.
+const skullShape = (v, amt) => {
+  const x0 = v.x, y0 = v.y, z0 = v.z;
+  const front = Math.max(0, v.z), ax = Math.abs(v.x), low = Math.max(0, -v.y - 0.1);
+  let k = 1 - 0.26 * bump(Math.hypot(ax - 0.38, (v.y - 0.14) * 1.15), 0.17) * front;
+  k -= 0.17 * bump(Math.hypot(v.x * 1.3, v.y + 0.2), 0.11) * front;
+  k += 0.05 * bump(v.y - 0.36, 0.1) * front;                                   // brow
+  k += 0.05 * bump(Math.hypot(ax - 0.56, v.y + 0.14), 0.13) * front;           // cheekbones
+  k -= 0.15 * bump(Math.hypot(ax - 0.7, v.y + 0.46), 0.2);                     // hollow cheeks
+  k -= 0.08 * bump(Math.hypot(ax - 0.88, v.y - 0.15), 0.25);                   // temples
+  v.multiplyScalar(k);
+  v.x *= 0.96 - 0.32 * low; v.z = v.z < 0 ? v.z * (1.06 - 0.55 * low) : v.z * (1 + 0.04 * low); v.y *= 1.03;
+  v.set(x0 + (v.x - x0) * amt, y0 + (v.y - y0) * amt, z0 + (v.z - z0) * amt).multiplyScalar(0.115);
+};
+export const skullGeo = sculpt(v => skullShape(v, 1), 56, 40);
+export const scorchedGeo = sculpt(v => {   // the same shape starting to show: skin shrunk tight over it, a stub of nose left
+  const nose = 0.10 * bump(Math.hypot(v.x * 1.5, v.y + 0.1), 0.13) * Math.max(0, v.z), lump = 1 + 0.012 * Math.sin(v.x * 17 + v.y * 9) * Math.sin(v.y * 15 - v.z * 11);
+  skullShape(v, 0.62); v.multiplyScalar(lump); v.z += nose * 0.115;
+}, 56, 40);
+
+// A long bone: a slim shaft that swells into a knobbly joint at each end.
+const longBones = {};
+export function longBone(r, len) {
+  return longBones[r.toFixed(4) + '_' + len.toFixed(2)] ??= (() => {
+    const pts = [], N = 22, L = len + r * 1.6;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, e = Math.min(t, 1 - t), knob = Math.exp(-(((e - 0.055) / 0.06) ** 2));
+      pts.push(new THREE.Vector2(i === 0 || i === N ? 1e-4 : r * (0.66 + 0.9 * knob) * Math.min(1, Math.sqrt(e / 0.03)), (t - 0.5) * L));
+    }
+    const g = new THREE.LatheGeometry(pts, 12), p = g.attributes.position;
+    // each end is two rounded knuckles, not one ball
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), t = Math.abs(p.getY(i)) / (L / 2), end = Math.max(0, (t - 0.8) / 0.2);
+      p.setX(i, x * (1 + 0.3 * end)); p.setZ(i, z * (1 - 0.2 * end));
+      p.setY(i, p.getY(i) - Math.sign(p.getY(i)) * end * r * 0.35 * Math.exp(-((x / (r * 0.5)) ** 2)));
+    }
+    g.computeVertexNormals();
+    return g;
+  })();
+}
+// One bone of the spine: a waisted drum with a spike behind and one each side.
+export const vertebraGeos = [
+  new THREE.LatheGeometry([[0.0001, -0.024], [0.023, -0.023], [0.019, -0.008], [0.019, 0.008], [0.023, 0.023], [0.0001, 0.024]].map(([x, y]) => new THREE.Vector2(x, y)), 12),
+  new THREE.ConeGeometry(0.0095, 0.05, 7).rotateX(-Math.PI / 2 - 0.5).translate(0, -0.012, -0.04),
+  new THREE.ConeGeometry(0.0085, 0.042, 7).rotateZ(-Math.PI / 2).translate(0.034, 0, -0.016),
+  new THREE.ConeGeometry(0.0085, 0.042, 7).rotateZ(Math.PI / 2).translate(-0.034, 0, -0.016),
+];
+
 // One smooth, unbroken length of gut running through a chain of particles.
 const SIDES = 10, STEPS = 5;
 const A = new THREE.Vector3(), B = new THREE.Vector3(), N1 = new THREE.Vector3(), N2 = new THREE.Vector3(), TAN = new THREE.Vector3();
@@ -821,24 +956,30 @@ export class GutTube {
 // Not a sticker: the cloth or skin itself is coloured near each wound, so it
 // wraps round arms and legs. Spots are kept in the part's own space (metres).
 const SPOTS = 8, tmpM = new THREE.Vector3();
+// Fire works on the same surfaces: skin (kind 1) reddens, blisters, splits open and
+// chars to a cracked crust; cloth (kind 0) scorches and burns into holes with
+// charred flesh under them. It spreads in patches, and embers glow in the
+// cracks while the body is alight.
 export class Soak {
   // down: which way along y the blood runs (-1 torso and head, 1 limbs, whose +y points to the hand or foot)
-  constructor(mesh, down = -1) {
+  constructor(mesh, down = -1, kind = 0) {
+    this.burn = { value: 0 }; this.glow = { value: 0 }; this.mats = [];
     this.down = { value: down };
     this.mesh = mesh; this.born = []; this.size = []; this.next = 0;
     this.spots = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0));
     this.inv = new THREE.Matrix4(); this.on = { value: 0 };
-    this.attach(mesh.material);
+    this.attach(mesh.material, kind);
   }
   // colour this material too (hair, neck: anything that moves with the part)
-  attach(mat) {
+  attach(mat, kind = 0) {
+    this.mats.push(mat);
     mat.onBeforeCompile = sh => {
-      sh.uniforms.uSoakDown = this.down;
+      sh.uniforms.uSoakDown = this.down; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
       sh.uniforms.uSpots = { value: this.spots }; sh.uniforms.uSoakInv = { value: this.inv }; sh.uniforms.uSoakOn = this.on;
       sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + sh.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = `uniform vec4 uSpots[${SPOTS}];
-uniform float uSoakOn, uSoakDown;
+uniform float uSoakOn, uSoakDown, uBurn, uGlow;
 varying vec3 vSoak;
 float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float sN(vec3 p) {
@@ -846,7 +987,67 @@ float sN(vec3 p) {
   return mix(mix(mix(sH(i), sH(i + vec3(1, 0, 0)), f.x), mix(sH(i + vec3(0, 1, 0)), sH(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(sH(i + vec3(0, 0, 1)), sH(i + vec3(1, 0, 1)), f.x), mix(sH(i + vec3(0, 1, 1)), sH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+// gap to the nearest edge between cells (0 on the edge), and which cell
+vec2 sV(vec3 p) {
+  vec3 n = floor(p), f = fract(p); float a = 9.0, b = 9.0, id = 0.0;
+  for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec3 g = vec3(float(i), float(j), float(k)), c = n + g;
+    float d = length(g + vec3(sH(c), sH(c + 17.3), sH(c + 41.7)) - f);
+    if (d < a) { b = a; a = d; id = sH(c + 7.9); } else if (d < b) b = d;
+  }
+  return vec2(b - a, id);
+}
+` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (uBurn > 0.001) {
+  // bumps for the crust and the split flesh
+  vec3 bX = dFdx(-vViewPosition), bY = dFdy(-vViewPosition), r1 = cross(bY, normal), r2 = cross(normal, bX);
+  float bD = dot(bX, r1) * faceDirection;
+  vec3 bG = sign(bD) * (dFdx(burnH) * r1 + dFdy(burnH) * r2);
+  normal = normalize(abs(bD) * normal - bG);
+}`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += vec3(1.0, 0.13, 0.012) * burnGlow;`).replace('#include <color_fragment>', `#include <color_fragment>
+float burnH = 0.0, burnGlow = 0.0;
+if (uBurn > 0.001) {
+  vec3 bp = vSoak + 50.0;
+  float n1 = sN(bp * 13.0), n2 = sN(bp * 41.0), n3 = sN(bp * 140.0);
+  float front = uBurn * 1.55 - (0.50 * n1 + 0.32 * n2 + 0.18 * n3);   // how long ago the fire got here
+  float fib = 0.6 * sN(bp * vec3(170.0, 26.0, 170.0)) + 0.4 * n3;
+  vec3 flesh = mix(vec3(0.07, 0.004, 0.004), vec3(0.36, 0.045, 0.028), fib);
+  // plates of crust with cracks between them
+  vec2 plate = sV(bp * vec3(52.0, 36.0, 52.0) + 0.9 * vec3(n2, n3, n1));
+  float crack = 1.0 - smoothstep(0.02, 0.05 + 0.16 * n1 * n1, plate.x);
+  // long ragged splits down to the flesh, with a blackened, curled lip
+  float sd = 0.62 * sN(bp * vec3(30.0, 13.0, 30.0) + 5.0) + 0.24 * sN(bp * vec3(85.0, 50.0, 85.0)) + 0.14 * n3;
+  float split = smoothstep(0.615, 0.635, sd), lip = smoothstep(0.565, 0.61, sd) * (1.0 - split);
+  crack *= (0.35 + 0.65 * smoothstep(0.35, 0.6, n1)) * (1.0 - split);
+  float ember = smoothstep(0.60, 0.80, sN(bp * 9.0 + 33.0)) * (0.4 + 0.6 * n3);   // only a few places still glow
+  vec3 crust = mix(vec3(0.004, 0.003, 0.003), vec3(0.050, 0.030, 0.021), n2 * 0.35 + n3 * 0.35 + plate.y * 0.3);
+  crust = mix(crust, vec3(0.13, 0.12, 0.108), smoothstep(0.62, 0.95, 0.6 * sN(bp * 70.0 + 20.0) + 0.5 * n3) * 0.4);   // ash
+  vec3 charred = mix(crust * (1.0 - 0.6 * lip), flesh * 0.75, crack * 0.85);
+  vec3 deep = mix(flesh * 0.45, flesh * 0.85 + vec3(0.015, 0.002, 0.001), smoothstep(0.635, 0.72, sd));
+  charred = mix(charred, deep, split);
+  float bump = mix(0.0016 * (1.0 - crack) + 0.0005 * n3 + 0.0010 * lip, 0.0005 * fib, split);
+#if BURN_KIND == 1
+  float red = smoothstep(-0.36, 0.02, front), raw = smoothstep(0.06, 0.15, front), black = smoothstep(0.26, 0.46, front);
+  vec3 bc = diffuseColor.rgb * mix(vec3(1.0), vec3(0.86, 0.34, 0.27), red);
+  float blister = smoothstep(0.62, 0.74, sN(bp * 95.0 + 3.0)) * red * (1.0 - raw);
+  bc = mix(bc, vec3(0.64, 0.36, 0.22), blister * 0.65);
+  bc = mix(bc, vec3(0.50, 0.28, 0.17), smoothstep(0.02, 0.06, front) * (1.0 - raw) * 0.8);   // skin peeling back
+  bc = mix(bc, flesh, raw);
+  bc = mix(bc, charred, black);
+  burnH = 0.0011 * blister + mix(0.0009 * (1.0 - raw) + 0.0004 * fib * raw, bump, black);
+  burnGlow = uGlow * 0.55 * crack * black * ember;
+#else
+  float brown = smoothstep(-0.30, 0.05, front), sootC = smoothstep(0.0, 0.18, front);
+  float edge = front - 0.30 + 0.10 * (n3 - 0.5), hole = smoothstep(0.0, 0.012, edge);
+  vec3 bc = diffuseColor.rgb * mix(vec3(1.0), vec3(0.34, 0.20, 0.11), brown);
+  bc = mix(bc, vec3(0.010, 0.008, 0.007) + 0.03 * diffuseColor.rgb, sootC);
+  bc = mix(bc, mix(flesh, charred, smoothstep(0.04, 0.22, edge)), hole);
+  burnH = mix(0.0022, bump - 0.0008, hole);
+  burnGlow = uGlow * (0.75 * exp(-abs(edge) * 130.0) * smoothstep(0.35, 0.7, n2) + 0.5 * hole * crack * ember * smoothstep(0.1, 0.25, edge));
+#endif
+  diffuseColor.rgb = bc;
+}
 if (uSoakOn > 0.5) {
   vec3 sp = vSoak + 50.0;
   float sn = 0.6 * sN(sp * 34.0) + 0.4 * sN(sp * 90.0), soak = 0.0, near = 0.0;
@@ -865,7 +1066,8 @@ if (uSoakOn > 0.5) {
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.001, 0.003), vec3(0.24, 0.004, 0.008), sn), soak * 0.93);
 }`);
     };
-    mat.customProgramCacheKey = () => 'soak';
+    mat.defines = { ...mat.defines, BURN_KIND: kind };
+    mat.customProgramCacheKey = () => 'soak' + kind;
     mat.needsUpdate = true;
   }
   // a wound at (x, y, z) in the part's own space, spreading to r metres
@@ -882,7 +1084,7 @@ if (uSoakOn > 0.5) {
     for (let i = 0; i < this.size.length; i++) other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10);
   }
   update(time) {
-    if (!this.on.value) return;
+    if (!this.on.value && this.burn.value <= 0) return;
     for (let i = 0; i < this.size.length; i++) {
       const k = Math.min(1, Math.max(0, (time - this.born[i]) / 7));
       this.spots[i].w = this.size[i] * (0.35 + 0.65 * Math.sqrt(k));
@@ -890,7 +1092,8 @@ if (uSoakOn > 0.5) {
     this.mesh.updateWorldMatrix(true, false);
     this.inv.copy(this.mesh.matrixWorld).invert();
   }
-  clear() { this.on.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
+  dispose() { for (const m of this.mats) m.dispose(); }
+  clear() { this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
 }
 
 // ---------------------------------------------------------------- wounds that wrap
