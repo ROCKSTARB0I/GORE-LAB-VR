@@ -1,13 +1,13 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=41';
-import { Dummy, faceTex } from './ragdoll.js?v=41';
-import { Gore } from './gore.js?v=41';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat } from './insides.js?v=41';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=41';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=41';
-import { sfx, music } from './audio.js?v=41';
-import { Explosions } from './explode.js?v=41';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=41';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=42';
+import { Dummy, faceTex } from './ragdoll.js?v=42';
+import { Gore } from './gore.js?v=42';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=42';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=42';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=42';
+import { sfx, music } from './audio.js?v=42';
+import { Explosions } from './explode.js?v=42';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=42';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -478,8 +478,8 @@ world.boxes.push(TABLE);
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
-try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
-function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false })); } catch { /* ignore */ } }
+try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
+function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false })); } catch { /* ignore */ } }
 function setTrack(i) { S.track = i; music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
 function setVolume(v) { music.setVolume(v); saveSettings(); drawMenu(); drawMainMenu(); }
 function setHeight(v) { S.height = Math.round(Math.max(-0.8, Math.min(0.8, v)) * 100) / 100; saveSettings(); drawMenu(); drawMainMenu(); }
@@ -1761,7 +1761,7 @@ function grab(h) {
       sfx.squish(); bloody(h, 0.2);
     }
     if (t.npc) { const d = t.npc; d.weapon = null; t.npc = null; d.gunner = !!d.item && d.item.kind === 'gun'; }   // disarmed
-    t.held = h; t.a.pinned = t.b.pinned = true; h.hasTip = false;
+    t.held = h; t.a.pinned = t.b.pinned = true; h.hasTip = false; t.biting = 0; t.caught = null;
   }
   else {
     h.grabbedAt = performance.now(); h.wrench = false; h.jaw = false;
@@ -2454,6 +2454,7 @@ function handSaw(h, t, dt) {
       if (g < best) { best = g; cur = t.cutting = { d, bone: b, last: null, rasp: 0, run: 0 }; }
     }
   }
+  sawAccident(h, t, swA, swB, dt);
   if (!cur) { if (!sawPlayer(h, t, dt)) sawTrunk(h, t, dt); return; }
   const { d, bone } = cur, mesh = limbOf(d, bone);
   gap(d, bone); swP.lerpVectors(swA, swB, segSeg.s);
@@ -2480,6 +2481,7 @@ function handSaw(h, t, dt) {
   if (l < 0.004) { swE.copy(swY).applyQuaternion(qInv); nx = swE.x; nz = swE.z; l = Math.hypot(nx, nz) || 1; }
   const got = d.saw(bone, k?.y ?? Math.max(-len * 0.44, Math.min(len * 0.44, swK.y)), nx / l, nz / l, go);
   if (!got) return;
+  t.biting = 0.35;
   const out = swE.copy(bladeDir).multiplyScalar(Math.sign(stroke)).addScaledVector(UP, 0.35).clone();
   gore.jet(swP, out, go * 130, 1.3 + speed * 0.5, 0.45);
   if ((cur.run += go) > 0.22) { cur.run = 0; backSpatter(swP, h, 7); bloody(h, 0.03); }
@@ -2579,12 +2581,13 @@ function saw(h, t, dt) {
   if (h.sawPrev) { tv.subVectors(t.b.pos, h.sawPrev).divideScalar(Math.max(dt, 1e-4)); h.sawVel.lerp(tv, 0.5); }
   else { h.sawPrev = new V3(); h.sawVel = new V3(); }
   h.sawPrev.copy(t.b.pos); sweepV.copy(h.sawVel);
-  if (!h.trigger) { sawLevel = Math.max(sawLevel, 1); return; }
+  if (!h.trigger) { sawLevel = Math.max(sawLevel, 1); t.biting = 0; t.caught = null; return; }
   sawLevel = 2;
   t.recoil = 0.02 + Math.random() * 0.03;   // rattle
   if ((h.sawBuzz = (h.sawBuzz ?? 0) - dt) <= 0) { h.sawBuzz = 0.08; pulse(h, 0.45, 60); }
   bladeA.copy(t.a.pos).lerp(t.b.pos, t.def.blade);
   bladeDir.subVectors(t.b.pos, t.a.pos).normalize();
+  sawAccident(h, t, bladeA, t.b.pos, dt);
   for (const rp of remotes.values()) {
     const arm = limbNear(rp, bladeA, t.b.pos, 0.02);
     if (!arm) continue;
@@ -2608,7 +2611,7 @@ function saw(h, t, dt) {
     const trunkS = segSeg.s;
     if (!hit && touch) torso = true;
     if (!hit && !torso) continue;
-    sawCutting = true;
+    sawCutting = true; t.biting = 0.35;
     // ripped through fast enough, it goes straight through, every frame it's in them
     const onHead0 = hit?.name === 'head';
     if (!d.split && (onHead0 || touch)) {
@@ -2939,16 +2942,62 @@ function hurtLimb(limb, force, kind, by = null) {
     if (h) drop(h);
     sfx.snap(at, 0.55); sfx.squish(at);
     note('Your ' + limbName(limb) + ' is dislocated. ' + (inVR ? 'Grab it and yank' : 'Press J to pop it back'), 4);
-  } else {
-    if (h) drop(h);
-    myArm(limb);
-    sfx.wrench(at); sfx.splat(at);
-    gore.spray(myElbow, UP, 40, 3.4, 1.1); gore.gibs(myElbow, 3, undefined, 0.5);
-    const t = dropArm(limb, myElbow, at);
-    t.mine = limb;
-    note('Your ' + limbName(limb) + ' is off' + (by ? ' (' + by + ')' : '') + '. ' + (inVR ? 'Grip the stump to slow the bleeding' : 'Pick it up and press J'), 4.5);
-  }
+  } else limbOff(limb, at, by);
   if (net.on) send({ t: 'limb', l: limb, e: got });
+}
+function limbOff(limb, at, by) {
+  const h = handFor(limb);
+  if (h) drop(h);
+  P.flash = 0.75; pulseAll(1, 260);
+  myArm(limb);
+  sfx.wrench(at); sfx.splat(at);
+  gore.spray(myElbow, UP, 40, 3.4, 1.1); gore.gibs(myElbow, 3, undefined, 0.5);
+  const t = dropArm(limb, myElbow, at);
+  t.mine = limb;
+  note('Your ' + limbName(limb) + ' is off' + (by ? ' (' + by + ')' : '') + '. ' + (inVR ? 'Grip the stump to slow the bleeding' : 'Pick it up and press J'), 4.5);
+}
+// Accidents. A saw that's busy cutting something else doesn't care what else is in the
+// way. Only then: holding one against yourself does nothing at all. The hand saw
+// only ever catches you and skips off; a running chainsaw can go all the way through.
+const acA = new V3(), acB = new V3(), acP = new V3();
+function sawAccident(h, t, a, b, dt) {
+  t.biting = Math.max(0, (t.biting ?? 0) - dt); t.skip = Math.max(0, (t.skip ?? 0) - dt);   // (game seconds)
+  if (!h.ctrl || paused || S.maim === false || S.slips === false || !started || P.dead || S.god || freecam || !Dummy.gore.wounds) return;
+  if (!t.biting || t.skip > 0) { t.caught = null; return; }
+  for (const limb of LIMBS) {
+    const k = injuries.limb[limb];
+    if (k.off) continue;
+    let r = 0.042;
+    if (isArm(limb)) {
+      const o = handFor(limb);
+      if (!o?.active || o === h || t.support === o) continue;   // a hand that's on the saw is behind the blade
+      myArm(limb); acA.copy(myElbow); acB.copy(o.pos);
+    } else {
+      r = 0.065;
+      if (avatar.g.visible) limbEnds(avatar.legs[limb === 'rl' ? 1 : 0][1], acA, acB);
+      else { myLimbPoint(limb, acA); acB.copy(acA).setY(P.y + 0.1); }
+    }
+    if (segSeg(a, b, acA, acB) > r * r) { if (t.caught === limb && (t.clear += dt) > 0.25) t.caught = null; continue; }   // (the blade jumps about)
+    acP.lerpVectors(a, b, segSeg.s);
+    const fresh = t.caught !== limb;
+    t.caught = limb; t.clear = 0;
+    if (t.def.handsaw) { t.skip = 1.6; t.caught = null; }   // it skips off, and you flinch
+    // a running chain gives you a moment to pull away first
+    else if (fresh) { t.grace = 0.3; pulseAll(1, 160); sfx.cut(acP); note('Careful! Your ' + limbName(limb) + ' is in the saw', 1.6); return; }
+    else if ((t.grace -= dt) > 0) return;
+    caughtLimb(limb, t.def.handsaw ? 0.24 + Math.random() * 0.16 : Math.min(dt, 0.05) * 1.1, !t.def.handsaw && Dummy.gore.sever, acP, dt, !!t.def.handsaw);
+    return;
+  }
+}
+function caughtLimb(limb, amount, through, at, dt, once) {
+  const h = isArm(limb) ? handFor(limb) : null, got = injuries.catch(limb, amount, through);
+  if (h) pulse(h, 1, 60); else pulseAll(0.8, 60);
+  gore.jet(at, UP, once ? 16 : 140 * dt, 2.2, 0.6);
+  if (once || got) { sfx.cut(at); damagePlayer(once ? 8 : 5, true); }
+  if (got === 'off') limbOff(limb, at, null);
+  else if (got) note('Your ' + limbName(limb) + (got === 'half' ? ' is cut deep. It can barely hold on' : ' is cut'), 3);
+  if (got === 'half' && h?.held?.type === 'tool') drop(h);
+  if (got === 'off' && net.on) send({ t: 'limb', l: limb, e: 'off' });
 }
 // the arm itself, lying where it came off
 function dropArm(limb, from, to) {
@@ -2962,7 +3011,7 @@ function dropArm(limb, from, to) {
   return t;
 }
 function healMe() {
-  const had = LIMBS.some(l => injuries.limb[l].off || injuries.limb[l].broken > 0 || injuries.limb[l].out > 0);
+  const had = LIMBS.some(l => injuries.limb[l].off || injuries.limb[l].broken > 0 || injuries.limb[l].out > 0 || injuries.limb[l].cut > 0);
   injuries.heal();
   for (const t of [...tools]) if (t.mine) { t.mine = null; removeTool(t); }
   for (const h of [...vrHands, desk]) { h.lost = h.limp = false; if (h.held?.type === 'self') h.held = null; }
@@ -3059,10 +3108,24 @@ function hurtHand(h, dt) {
     return;
   }
   h.hang = null;
-  if (k.broken <= 0) { k.slip = 0; return; }
+  // Cut part of the way through, it hangs a little limp: the hand drops, and swings a bit behind every move.
+  const loose = injuries.loose(handLimb(h));
+  if (loose > 0.01) {
+    const s = h.sway ??= { p: h.pos.clone(), v: new V3() }, step = Math.min(dt, 0.033);
+    hlB.copy(h.pos).setY(h.pos.y - 0.035 * loose);
+    if (s.p.distanceTo(hlB) > 0.6) { s.p.copy(hlB); s.v.set(0, 0, 0); }
+    s.v.addScaledVector(hlC.subVectors(hlB, s.p), 190 * step).multiplyScalar(Math.exp(-9 * step));
+    s.p.addScaledVector(s.v, step);
+    hlC.subVectors(s.p, hlB);
+    if (hlC.length() > 0.05) s.p.copy(hlB).add(hlC.setLength(0.05));
+    h.pos.lerp(s.p, loose);
+    const side = Math.max(-0.35, Math.min(0.35, hlC.dot(hlA.set(1, 0, 0).applyQuaternion(h.quat)) * 5));
+    h.quat.multiply(injQ.setFromEuler(injE.set(-0.28 * loose, -side * loose, side * 0.6 * loose)));
+  } else h.sway = null;
+  if (k.broken <= 0 && loose < 0.4) { k.slip = 0; return; }
   const t = h.held?.type === 'tool' ? h.held.tool : null, now = performance.now() / 1000;
   const braced = t?.support || [...vrHands, desk].some(x => x.held?.type === 'self' && x.held.limb === handLimb(h));
-  const weak = Math.min(1, k.broken / 10) * (braced ? 0.15 : 1);   // a good hand on it nearly makes up for it
+  const weak = Math.max(Math.min(1, k.broken / 10), loose * 0.22) * (braced ? 0.15 : 1);   // a good hand on it nearly makes up for it
   // it droops, and it shakes
   h.quat.multiply(injQ.setFromEuler(injE.set(-(t ? 0.13 : h.held ? 0.25 : 0.7) * weak + Math.sin(now * 13) * 0.03 * weak + Math.sin(now * 1.7) * 0.06 * weak, Math.sin(now * 11 + 1) * 0.03 * weak + Math.sin(now * 1.3) * 0.05 * weak, 0)));
   h.pos.y -= 0.03 * weak; h.pos.x += Math.sin(now * 27) * 0.003 * weak; h.pos.z += Math.cos(now * 31) * 0.003 * weak;
@@ -3075,6 +3138,37 @@ function hurtHand(h, dt) {
 }
 const injQ = new THREE.Quaternion(), injE = new THREE.Euler(), hlA = new V3(), hlB = new V3(), hlC = new V3();
 // once a frame
+// Where the saw caught you: a ragged, torn-up patch on the outside of the forearm, laid
+// onto whatever's there (the cuff of the hand, or your arm with the full body on).
+const gashRay = new THREE.Raycaster(), gaN = new V3(), gaX = new V3(), gaY = new V3(), gaM = new THREE.Matrix4();
+function layGash(h, cut) {
+  clearGash(h);
+  h.gashAt = cut; h.gashOn = h.glove;
+  h.glove.updateMatrixWorld(true);
+  const x = h.side === 'left' ? -0.012 : 0.012;
+  gaN.set(0, -1, 0).applyQuaternion(h.glove.quaternion);
+  gashRay.set(new V3(x, 0.15, 0.158).applyMatrix4(h.glove.matrixWorld), gaN); gashRay.far = 0.3;
+  const hit = gashRay.intersectObject(h.glove, true).find(o => o.face && o.object !== h.shard && !o.object.userData.spat && o.object.geometry.attributes.uv);
+  if (!hit) return;
+  const m = hit.object, sc = m.getWorldScale(new V3()), q = m.getWorldQuaternion(new THREE.Quaternion()).invert(), geo = m.geometry.clone().scale(sc.x, sc.y, sc.z);
+  const pos = m.worldToLocal(hit.point.clone()).multiply(sc), n = gaN.negate().applyQuaternion(q).normalize();
+  gaY.set(0.45, 0, 1).applyQuaternion(h.glove.quaternion).applyQuaternion(q); gaY.addScaledVector(n, -gaY.dot(n)).normalize();
+  const turn = new THREE.Quaternion().setFromRotationMatrix(gaM.makeBasis(gaX.crossVectors(gaY, n), gaY, n));
+  const g = wrapWound(geo, pos, turn, 0.042 + 0.040 * cut, 0.050 + 0.048 * cut);
+  geo.dispose();
+  if (!g) return;
+  for (const [name, w] of [['position', true], ['normal', false]]) {
+    const A = g.attributes[name];
+    for (let i = 0; i < A.count; i++) {
+      gaX.fromBufferAttribute(A, i).applyQuaternion(turn);
+      if (w) gaX.add(pos).divide(sc); else gaX.multiply(sc).normalize();
+      A.setXYZ(i, gaX.x, gaX.y, gaX.z);
+    }
+  }
+  h.gash = new THREE.Mesh(g, woundMats[cut > 0.5 ? 2 : 1][h.side === 'left' ? 0 : 1]); h.gash.renderOrder = 3; h.gash.userData.spat = true; h.gash.raycast = () => {};
+  m.add(h.gash);
+}
+function clearGash(h) { h.gash?.removeFromParent(); h.gash?.geometry.dispose(); h.gash = null; h.gashAt = 0; h.gashOn = null; }
 const selfStumps = [0, 1].map(() => { const m = new THREE.Mesh(stumpGeos[0], stumpMats[0]); m.scale.setScalar(0.043); m.visible = false; scene.add(m); return m; });
 let stumpBeat = 0;
 function updateInjuries(dt) {
@@ -3105,6 +3199,11 @@ function updateInjuries(dt) {
     // bone showing through a broken forearm
     const h = handFor(l);
     if (h) {
+      if (!(k.cut > 0) || k.off) { if (h.gashOn) clearGash(h); }
+      else {
+        if (h.gashOn !== h.glove || k.cut - h.gashAt > 0.08 || k.cut < h.gashAt) layGash(h, k.cut);
+        if (k.bleed > 0 && !paused && h.glove.visible) gore.jet(tv.set(h.side === 'left' ? -0.012 : 0.012, -0.03, 0.158).applyMatrix4(h.glove.matrixWorld), tv3.set(0, -1, 0), (4 + 26 * squeeze) * k.cut * dt, 0.5 + 0.6 * squeeze, 0.5);
+      }
       const bad = k.broken > 0 && !k.off && Dummy.gore.wounds;
       if (bad && h.shard?.parent !== h.glove) {
         h.shard?.removeFromParent();
@@ -3325,8 +3424,8 @@ const GORE_ROWS = [
   { label: () => 'WOUNDS & HOLES:  ' + onOff(S.goreSet.wounds), act: () => setGore({ wounds: !S.goreSet.wounds }) },
   { label: () => 'GUTS & ORGANS:  ' + onOff(S.goreSet.guts), act: () => setGore({ guts: !S.goreSet.guts }) },
   { label: () => 'YOU CAN BREAK BONES & LOSE ARMS:  ' + onOff(S.maim !== false), act: () => { S.maim = S.maim === false; if (S.maim === false) healMe(); saveSettings(); } },
+  { label: () => 'SAW ACCIDENTS:  ' + onOff(S.maim !== false && S.slips !== false), locked: () => S.maim === false, act: () => { if (S.maim === false) return; S.slips = S.slips === false; saveSettings(); } },
   { label: () => 'HEAL MY ARMS AND LEGS', act: () => { healMe(); sfx.spawn(); } },
-  null,
 ];
 applyGore();
 
@@ -3398,6 +3497,7 @@ const HELP = [
   ]],
   ['YOUR ARMS AND LEGS', [
     'Pressure puts arms out, breaks bones, then takes an arm off.',
+    'Saws are dangerous: keep clear of the blade while it cuts.',
     "Arm and leg injuries can't kill you. Bones mend by themselves.",
     'Dislocated: grip it with your good hand and yank (desktop: J).',
     'Broken: brace it, or your weapon, with your good hand.',

@@ -9,7 +9,7 @@ export const isArm = limb => limb[1] === 'a';
 
 export class Injuries {
   constructor() { this.limb = Object.create(null); this.heal(); }
-  heal() { for (const k of LIMBS) this.limb[k] = { strain: 0, broken: 0, out: 0, off: false, rest: 0, bleed: 0, gone: 0, slip: 0 }; }
+  heal() { for (const k of LIMBS) this.limb[k] = { strain: 0, broken: 0, out: 0, off: false, rest: 0, bleed: 0, gone: 0, slip: 0, cut: 0, heal: 0 }; }
   // force: about 100 breaks something. kind: 'blunt', 'cut', 'blast', 'shot', 'wrench'.
   // Returns 'out' (dislocated), 'break', 'off' or null.
   press(limb, force, kind, canComeOff = true) {
@@ -18,7 +18,7 @@ export class Injuries {
     if (k.off || k.rest > 0 || !Number.isFinite(force) || force <= 0) return null;
     k.strain = Math.min(260, k.strain + Math.min(200, force));
     if (isArm(limb) && canComeOff && (k.broken > 0 ? k.strain >= OFF : (kind === 'cut' || kind === 'blast') && k.strain >= SHEAR)) {
-      k.off = true; k.broken = k.out = 0; k.strain = 0; k.bleed = BLEED; k.gone = 0;
+      k.off = true; k.broken = k.out = k.cut = 0; k.strain = 0; k.bleed = BLEED; k.gone = 0;
       return 'off';
     }
     if (k.broken > 0) { k.broken = MEND; return null; }   // hurt it again and it takes longer to mend
@@ -30,6 +30,21 @@ export class Injuries {
     k.broken = MEND; k.strain = 0; k.rest = REST;          // (one blow can't do both)
     return 'break';
   }
+  // An accident with a saw: it caught your own arm or leg while it was cutting something
+  // else. Short of all the way through, the limb hangs a little limp until it heals.
+  // through: whether this saw could ever take it off. Returns 'cut', 'half', 'off' or null.
+  catch(limb, amount, through) {
+    if (!LIMBS.includes(limb) || !Number.isFinite(amount) || amount <= 0) return null;
+    const k = this.limb[limb], was = k.cut;
+    if (k.off) return null;
+    through = through && isArm(limb);
+    k.cut = Math.min(through ? 1 : 0.85, was + amount); k.heal = MEND;
+    if (k.cut >= 1) { k.off = true; k.broken = k.out = k.cut = k.strain = 0; k.bleed = BLEED; k.gone = 0; return 'off'; }
+    k.bleed = Math.max(k.bleed, 6 + 8 * k.cut);
+    return was === 0 ? 'cut' : was < 0.5 && k.cut >= 0.5 ? 'half' : null;
+  }
+  // how limp a half-cut limb is, 0..1
+  loose(limb) { const k = this.limb[limb], c = k.off ? 0 : Math.min(1, k.cut / 0.85); return c * c * (3 - 2 * c) * Math.min(1, k.heal / 8); }
   // back in its socket
   popIn(limb) { const k = this.limb[limb]; if (!LIMBS.includes(limb) || k.off || k.out <= 0) return false; k.out = 0; k.strain = 0; k.rest = REST; return true; }
   // can't be used at all
@@ -42,6 +57,7 @@ export class Injuries {
       k.strain = Math.max(0, k.strain - DRAIN * dt); k.rest = Math.max(0, k.rest - dt); k.bleed = Math.max(0, k.bleed - dt);
       if (k.off) k.gone += dt;
       if (k.broken > 0 && (k.broken = Math.max(0, k.broken - dt)) === 0) done.push(id);
+      if (k.cut > 0 && (k.heal = Math.max(0, k.heal - dt)) === 0) { k.cut = 0; done.push(id); }
       if (k.out > 0 && (k.out = Math.max(0, k.out - dt)) === 0) done.push(id);   // it works its own way back in, in the end
     }
     const { la, ra } = this.limb;
@@ -49,11 +65,11 @@ export class Injuries {
     return done;
   }
   // put an arm back on; it's broken for a while
-  attach(limb, broken = 20) { const k = this.limb[limb]; k.off = false; k.out = 0; k.strain = 0; k.bleed = 0; k.gone = 0; k.broken = broken; k.rest = REST; }
+  attach(limb, broken = 20) { const k = this.limb[limb]; k.off = false; k.out = k.cut = 0; k.strain = 0; k.bleed = 0; k.gone = 0; k.broken = broken; k.rest = REST; }
   // how fast you can move
-  get pace() { const n = (this.limb.ll.broken > 0) + (this.limb.rl.broken > 0); return n === 2 ? 0.35 : n ? 0.58 : 1; }
+  get pace() { const n = (this.limb.ll.broken > 0) + (this.limb.rl.broken > 0); return (n === 2 ? 0.35 : n ? 0.58 : 1) * (1 - 0.35 * Math.max(this.loose('ll'), this.loose('rl'))); }
   // for the other players: two bits each, 1 = broken, 2 = gone, 3 = out of its socket
-  get code() { return LIMBS.reduce((c, id, i) => c | (this.limb[id].off ? 2 : this.limb[id].out > 0 ? 3 : this.limb[id].broken > 0 ? 1 : 0) << i * 2, 0); }
+  get code() { return LIMBS.reduce((c, id, i) => c | (this.limb[id].off ? 2 : this.limb[id].out > 0 ? 3 : this.limb[id].broken > 0 || this.limb[id].cut > 0.5 ? 1 : 0) << i * 2, 0); }
   static read(code) {
     const out = {}, c = Number.isInteger(code) ? code & 255 : 0;
     LIMBS.forEach((id, i) => { const v = c >> i * 2 & 3; out[id] = { broken: v === 1, off: v === 2 && isArm(id), out: v === 3 && isArm(id) }; });
