@@ -386,6 +386,19 @@ void recipe(vec2 uv, out T t, out float alpha) {
   alpha *= smoothstep(1.0, 0.9, l);
 }`,
 
+  // the underside of skin that's been pulled off: wet, yellow with fat, with torn
+  // threads and little vessels
+  underskin: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  alpha = 1.0; vec2 p = uv * uSize;
+  T f = fatT(p * 1.2); t = T(mix(vec3(0.62, 0.30, 0.26), vec3(0.80, 0.50, 0.43), fbm(p * 1.1)), 0.05 * fbm(p * 4.0));
+  float m = smoothstep(0.36, 0.56, fbm(p * 0.8 + 3.0));
+  t.c = mix(t.c, f.c * 0.92, m); t.h = mix(t.h, f.h, m);
+  t.c = mix(t.c, vec3(0.50, 0.03, 0.05), vein(fbm(p * 0.9 + 7.0), 0.06) * 0.9);
+  t.c = mix(t.c, vec3(0.92, 0.80, 0.74), smoothstep(0.80, 0.90, vn(vec2(p.x * 1.2, p.y * 9.0))) * 0.5);
+  bloody(t, p, 0.42);
+}`,
+
   // living bone, scraped and bloody
   rawbone: /* glsl */`
 void recipe(vec2 uv, out T t, out float alpha) {
@@ -858,6 +871,8 @@ export const stainMat = decal(picture('stain', 256, 256, 2, 2, 0, 0, false), -3,
 export const stumpMats = [1, 2, 3].map(level => wet(picture('stump', 256, 256, 10, 10, level, level * 2.3)));
 // [on skin, through cloth], three of each
 export const tearMats = [1, 2].map(level => [1, 2, 3].map(seed => { const m = decal(picture('tear', 256, 256, 2, 2, level, seed * 2.9 + level), -4, { shininess: 45, specular: 0x4a3838 }); m.userData.tear = true; return m; }));
+export const underSkinMat = wet(picture('underskin', 256, 256, 7, 7, 0, 2), { side: THREE.BackSide });
+export const cuffSkinMat = wet(picture('underskin', 256, 128, 14, 5, 0, 6), { side: THREE.DoubleSide });
 export const rawBoneMat = wet(picture('rawbone', 128, 256, 6, 12, 0, 4));
 export const organMats = Object.fromEntries(['liver', 'stomach', 'kidney', 'heart', 'lung'].map((k, i) => [k, wet(picture('organ', 512, 256, 31, 15.5, i, i))]));
 export const coreMat = wet(picture('organ', 512, 256, 62, 31, 5, 3));
@@ -1097,7 +1112,7 @@ float sN(vec3 p) {
   return mix(mix(mix(sH(i), sH(i + vec3(1, 0, 0)), f.x), mix(sH(i + vec3(0, 1, 0)), sH(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(sH(i + vec3(0, 0, 1)), sH(i + vec3(1, 0, 1)), f.x), mix(sH(i + vec3(0, 1, 1)), sH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
-const MARKS = 5;   // bruises on each part
+const MARKS = 5, PEELS = 3;   // bruises on each part, and places the skin's been pulled off it
 const SPOTS = 8, tmpM = new THREE.Vector3(), sclM = new THREE.Matrix4();
 // Fire works on the same surfaces: skin (kind 1) reddens, blisters, splits open and
 // chars to a cracked crust; cloth (kind 0) scorches and burns into holes with
@@ -1110,6 +1125,7 @@ export class Soak {
     this.down = { value: down };
     this.mesh = mesh; this.born = []; this.size = []; this.next = 0;
     this.spots = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0));
+    this.peelA = Array.from({ length: PEELS }, () => new THREE.Vector4(0, 0, 0, 0)); this.peelB = Array.from({ length: PEELS }, () => new THREE.Vector4(0, 0, 0, 0)); this.peeled = { value: 0 }; this.peelN = 0;
     this.marks = Array.from({ length: MARKS }, () => new THREE.Vector4(0, 0, 0, 0)); this.ages = new Array(MARKS).fill(0); this.hits = []; this.bruised = { value: 0 };
     this.inv = new THREE.Matrix4(); this.on = { value: 0 };
     if (mesh.material) this.attach(mesh.material, kind);
@@ -1119,6 +1135,7 @@ export class Soak {
     this.mats.push(mat);
     mat.onBeforeCompile = sh => {
       if (kind === 1) { sh.uniforms.uBruise = { value: this.marks }; sh.uniforms.uBruiseAge = { value: this.ages }; sh.uniforms.uBruised = this.bruised; }
+      sh.uniforms.uPeelA = { value: this.peelA }; sh.uniforms.uPeelB = { value: this.peelB }; sh.uniforms.uPeeled = this.peeled;
       sh.uniforms.uSoakDown = this.down; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
       sh.uniforms.uSpots = { value: this.spots }; sh.uniforms.uSoakInv = { value: this.inv }; sh.uniforms.uSoakOn = this.on;
       if (this.kerf) { sh.uniforms.uKerf = { value: this.kerf.k }; sh.uniforms.uKerfN = { value: this.kerf.n }; }
@@ -1131,7 +1148,8 @@ uniform vec4 uBruise[${MARKS}];
 uniform float uBruiseAge[${MARKS}];
 uniform float uBruised;
 #endif
-uniform float uSoakOn, uSoakDown, uBurn, uGlow;
+uniform float uSoakOn, uSoakDown, uBurn, uGlow, uPeeled;
+uniform vec4 uPeelA[${PEELS}], uPeelB[${PEELS}];
 varying vec3 vSoak;
 float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float sN(vec3 p) {
@@ -1157,15 +1175,17 @@ uniform vec4 uKerf; // where along it, half its width, how far from the middle i
 uniform vec2 uKerfN;
 #endif
 ` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-if (uBurn > 0.001) {
-  // bumps for the crust and the split flesh
+if (uBurn > 0.001 || uPeeled > 0.5) {
+  // bumps for the crust, the split flesh and bare muscle and the split flesh
   vec3 bX = dFdx(-vViewPosition), bY = dFdy(-vViewPosition), r1 = cross(bY, normal), r2 = cross(normal, bX);
   float bD = dot(bX, r1) * faceDirection;
   vec3 bG = sign(bD) * (dFdx(burnH) * r1 + dFdy(burnH) * r2);
   normal = normalize(abs(bD) * normal - bG);
 }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += vec3(1.0, 0.13, 0.012) * burnGlow;`).replace('#include <color_fragment>', `#include <color_fragment>
-float burnH = 0.0, burnGlow = 0.0;
+totalEmissiveRadiance += vec3(1.0, 0.13, 0.012) * burnGlow;
+// bare muscle is wet
+if (peelM > 0.01) { float gl = max(dot(normalize(normal), normalize(vViewPosition + vec3(0.25, 0.5, 0.0) * length(vViewPosition))), 0.0); totalEmissiveRadiance += vec3(0.95, 0.86, 0.84) * (0.30 * pow(gl, 42.0) + 0.05 * pow(gl, 8.0)) * peelM; }`).replace('#include <color_fragment>', `#include <color_fragment>
+float burnH = 0.0, burnGlow = 0.0, peelM = 0.0;
 if (uBurn > 0.001) {
   vec3 bp = vSoak + 50.0;
   float n1 = sN(bp * 13.0), n2 = sN(bp * 41.0), n3 = sN(bp * 140.0);
@@ -1250,6 +1270,43 @@ if (uSoakOn > 0.5) {
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.001, 0.003), vec3(0.24, 0.004, 0.008), sn), soak * 0.93);
 #endif
 }
+if (uPeeled > 0.5) {
+  // the skin's been pulled off here: wet red muscle, with scraps of fat and white tissue left on it
+  vec3 pq = vSoak + 50.0;
+  float pn = 0.6 * sN(pq * 40.0) + 0.4 * sN(pq * 130.0), pd = 1.0;
+  for (int i = 0; i < ${PEELS}; i++) {
+    float w = uPeelA[i].w;
+    if (w > 0.0) {
+      vec3 e = uPeelB[i].xyz - uPeelA[i].xyz; float l = dot(e, e), k = l > 1e-7 ? dot(vSoak - uPeelA[i].xyz, e) / l : 0.0, ahead = (k - 1.0) * sqrt(l);
+      if (uPeelB[i].w > 0.5) { float L = sqrt(l); pd = min(pd, max(-k * L - 0.03, (k - 1.0) * L)); }   // all the way round
+      else { k = clamp(k, 0.0, 1.0); pd = min(pd, max(length(vSoak - uPeelA[i].xyz - e * k) - w * (0.5 + 0.5 * smoothstep(0.0, 0.28, k)), ahead)); }   // straight across where it's still attached
+    }
+  }
+  pd += (pn - 0.5) * 0.013;
+  if (pd < 0.014) {
+    // bundles of fibres, and the fine strands in them, wandering a little as they go
+    vec3 fq = pq + 0.010 * vec3(sN(pq * 21.0), 0.0, sN(pq * 21.0 + 5.0));
+    float bun = sN(fq * vec3(150.0, 9.0, 150.0)), strand = sN(fq * vec3(760.0, 34.0, 760.0)), hair = sN(fq * vec3(1700.0, 70.0, 1700.0));
+    float fib = 0.40 * bun + 0.38 * strand + 0.22 * hair, groove = smoothstep(0.30, 0.14, bun);
+    vec3 pc = mix(vec3(0.115, 0.004, 0.007), vec3(0.46, 0.046, 0.040), smoothstep(0.25, 0.75, fib));
+    pc *= 1.0 - 0.65 * groove;
+    // the thin white sheet that covers it, in shreds
+    float sheet = smoothstep(0.60, 0.72, sN(fq * vec3(70.0, 16.0, 70.0) + 4.0)) * (0.35 + 0.65 * strand);
+    pc = mix(pc, vec3(0.62, 0.34, 0.31), sheet * 0.55);
+    // beads of fat left behind, most of them along the edges
+    float where = sN(pq * 62.0 + 9.0) + 0.24 * smoothstep(-0.012, 0.0, pd) + 0.14 * (sN(pq * 170.0) - 0.5);
+    float scrap = smoothstep(0.74, 0.80, where);
+    if (scrap > 0.01) { vec2 bead = sV(pq * 330.0); pc = mix(pc, mix(vec3(0.34, 0.10, 0.03), mix(vec3(0.62, 0.37, 0.10), vec3(0.78, 0.56, 0.22), bead.y), smoothstep(0.02, 0.28, bead.x)), scrap); }
+    // and blood over all of it
+    float wetB = 0.6 * sN(pq * 33.0) + 0.4 * sN(pq * 120.0);
+    pc = mix(pc, vec3(0.12, 0.001, 0.003), smoothstep(0.50, 0.68, wetB) * 0.8);
+    pc = mix(pc, vec3(0.52, 0.18, 0.15), smoothstep(-0.0018, 0.0, pd));
+    peelM = smoothstep(0.0007, -0.0007, pd);
+    diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(0.42, 0.06, 0.07), vec3(1.0), smoothstep(0.0, 0.013, pd)), pc, peelM);
+    burnH = mix(burnH, 0.0009 * bun + 0.00035 * strand + 0.0009 * scrap - 0.0016, peelM);
+    burnGlow *= 1.0 - peelM;
+  }
+}
 #ifdef HOLES
 {
   // torn right through: gone inside the hole, and raw, fatty and soaked round its edge
@@ -1293,8 +1350,22 @@ if (uSoakOn > 0.5) {
     this.hits[i] = { i, r, born: time };
     this.marks[i].set(x, y, z, r * 0.5); this.bruised.value = 1;
   }
+  // room for one more? Returns which, or -1.
+  peelSlot() { return this.peelN < PEELS ? this.peelN++ : -1; }
+  // skin gone from a to b, w either side (or all the way round)
+  peel(i, a, b, w, round) {
+    if (i < 0) return;
+    this.peelA[i].set(a.x, a.y, a.z, w); this.peelB[i].set(b.x, b.y, b.z, round ? 1 : 0); this.peeled.value = 1;
+  }
+  // the same bare patches on a piece whose middle has moved
+  copyPeels(other, dx, dy) {
+    for (let i = 0; i < this.peelN; i++) { other.peelA[i].copy(this.peelA[i]); other.peelB[i].copy(this.peelB[i]); for (const v of [other.peelA[i], other.peelB[i]]) { v.x += dx; v.y += dy; } }
+    other.peelN = this.peelN; other.peeled.value = this.peeled.value;
+  }
   // a limb has been broken in two: each half keeps the bruises near it
   splitBruises(other, dn, uq) {
+    this.copyPeels(other, 0, -dn);
+    for (let i = 0; i < this.peelN; i++) { this.peelA[i].y -= uq; this.peelB[i].y -= uq; }
     for (const h of this.hits) {
       const m = this.marks[h.i];
       other.marks[h.i].set(m.x, m.y - dn, m.z, m.w); other.hits[h.i] = { ...h }; other.bruised.value = 1;
@@ -1313,7 +1384,7 @@ if (uSoakOn > 0.5) {
     for (let i = 0; i < this.size.length; i++) other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10);
   }
   update(time) {
-    if (!this.on.value && this.burn.value <= 0 && !this.cut && !this.kerf && !this.bruised.value) return;
+    if (!this.on.value && this.burn.value <= 0 && !this.cut && !this.kerf && !this.bruised.value && !this.peeled.value) return;
     for (const h of this.hits) {
       const age = time - h.born;
       this.marks[h.i].w = h.r * (0.5 + 0.5 * Math.min(1, Math.max(0, age / 5))); this.ages[h.i] = Math.min(1, Math.max(0, age / 16));
@@ -1328,7 +1399,7 @@ if (uSoakOn > 0.5) {
     if (this.metres) this.inv.premultiply(sclM.makeScale(tmpM.setFromMatrixScale(this.mesh.matrixWorld).x, tmpM.y, tmpM.z));
   }
   dispose() { for (const m of this.mats) m.dispose(); }
-  clear() { this.bruised.value = 0; this.hits.length = 0; for (const m of this.marks) m.w = 0; this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
+  clear() { this.peeled.value = 0; this.peelN = 0; for (const v of this.peelA) v.w = 0; this.bruised.value = 0; this.hits.length = 0; for (const m of this.marks) m.w = 0; this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
 }
 
 // ---------------------------------------------------------------- wounds that wrap

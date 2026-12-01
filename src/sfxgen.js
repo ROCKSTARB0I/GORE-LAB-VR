@@ -319,6 +319,22 @@ const RECIPES = {
     for (let i = 0; i < 5; i++) noise(d, r, { at: 0.004 + r() * 0.03, decay: 0.002, gain: 0.35 + r() * 0.3, type: 'bp', q: 2, f0: 2500 + r() * 2000 });
     return finish(d, 2.4, 0.95);
   },
+  rip: r => {      // skin coming away: a wet, stretchy tearing
+    const d = new Float32Array(SR * 0.22);
+    noise(d, r, { attack: 0.012, decay: 0.08, gain: 0.8, type: 'bp', q: 1.1, f0: 2100 + r() * 700, f1: 1100, am: 0.95, amRate: 95 + r() * 60 });
+    noise(d, r, { attack: 0.01, decay: 0.09, gain: 0.55, f0: 750, f1: 280, am: 0.9, amRate: 46 });
+    for (let i = 0; i < 4; i++) noise(d, r, { at: r() * 0.12, decay: 0.0025, gain: 0.3 + r() * 0.4, type: 'hp', f0: 2600 });
+    return finish(d, 1.8, 0.75);
+  },
+  wrench: r => {   // a limb or a head torn off: gristle popping, meat tearing, then it gives
+    const d = new Float32Array(SR * 0.75);
+    for (let i = 0; i < 12; i++) noise(d, r, { at: 0.01 + r() * 0.26, decay: 0.002 + r() * 0.005, gain: 0.35 + r() * 0.55, type: 'bp', q: 2.2, f0: 900 + r() * 2400 });
+    noise(d, r, { attack: 0.05, decay: 0.16, gain: 0.9, type: 'bp', q: 0.9, f0: 1900, f1: 650, am: 0.95, amRate: 70 });
+    noise(d, r, { at: 0.1, attack: 0.03, decay: 0.2, gain: 0.8, f0: 900, f1: 220, am: 0.9, amRate: 34 });
+    tone(d, r, { at: 0.2, f0: 120, f1: 48, decay: 0.11, gain: 0.9 });
+    noise(d, r, { at: 0.22, decay: 0.16, gain: 0.6, f0: 1300, f1: 300, am: 0.85, amRate: 42 });
+    return finish(d, 2.3, 0.95);
+  },
   snap: r => {     // a bone breaking: a sharp crack, splinters, and a thump in the meat
     const d = new Float32Array(SR * 0.4);
     noise(d, r, { decay: 0.004, gain: 1, type: 'hp', f0: 1500 + r() * 900 });
@@ -458,7 +474,7 @@ const LOOPS = {
   },
 };
 
-const VARIANTS = { minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, snap: 5, hammer: 4, sawFlesh: 5, sawBone: 5, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
+const VARIANTS = { minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, snap: 5, rip: 6, wrench: 4, hammer: 4, sawFlesh: 5, sawBone: 5, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
 const cache = {};
 // all variations of one sound as AudioBuffers (built on first use)
 export function buffers(ac, name) {

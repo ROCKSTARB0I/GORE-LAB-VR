@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=39';
+import { buffers, warm } from './sfxgen.js?v=40';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -107,6 +107,8 @@ export const sfx = {
   bash(pos, vol = 1) { play('bash', pos, vol); },
   stab(pos) { play('stab', pos); },
   snap(pos, vol = 1) { play('snap', pos, vol, 1, 0.12); },
+  rip(pos, hard = 0.5) { play('rip', pos, 0.35 + hard * 0.65, 0.85 + hard * 0.3, 0.12); },
+  wrench(pos) { play('wrench', pos, 1.1, 1, 0.08); },
   hammer(pos, vol = 1) { play('hammer', pos, vol, 1, 0.06); },
   rasp(bone, pos, speed) { play(bone ? 'sawBone' : 'sawFlesh', pos, Math.min(1, 0.35 + speed * 0.3), 0.85 + Math.min(0.4, speed * 0.16), 0.06); },
   cut(pos) { play('cut', pos); },
@@ -287,6 +289,8 @@ const LINES = {
   hurtBad: [0.32, 'aaagh', 'aaaghNoMore', 'why', 'helpMe', 'noMore'],
   stabbed: [0.26, 'inMe', 'getItOut', 'ohGodOhGod'],                           // the blade is still in them
   broken: [0.34, 'aaagh', 'scream', 'highScream', 'aaaghNoMore'],              // a bone goes
+  peeled: [0.34, 'highScream', 'scream', 'noMore', 'helpMe', 'aaagh'],   // being skinned
+  jaw: [0.3, 'gag', 'splutter', 'hack'],                                          // no jaw: no words
   agony: [0.34, 'scream', 'highScream', 'noMore', 'helpMe', 'aaagh', 'wetScream'],   // being sawn
   dismember: [0.34, 'myLeg', 'putItBack', 'scream'], dismemberArm: [0.34, 'myArm', 'putItBack', 'scream'],
   legs: [0.28, 'myLeg'],                                                        // shot through the spine

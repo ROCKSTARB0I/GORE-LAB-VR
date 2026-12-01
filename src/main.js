@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=39';
-import { Dummy, faceTex } from './ragdoll.js?v=39';
-import { Gore } from './gore.js?v=39';
-import { bakeInsides, BodyBlood, Soak } from './insides.js?v=39';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=39';
-import { sfx, music } from './audio.js?v=39';
-import { Explosions } from './explode.js?v=39';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=39';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=40';
+import { Dummy, faceTex } from './ragdoll.js?v=40';
+import { Gore } from './gore.js?v=40';
+import { bakeInsides, BodyBlood, Soak } from './insides.js?v=40';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=40';
+import { sfx, music } from './audio.js?v=40';
+import { Explosions } from './explode.js?v=40';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=40';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -537,7 +537,7 @@ function spawnDummy(x, z, type = 'dummy') {
   x ??= (Math.random() - 0.5) * 10; z ??= -4.2 - Math.random() * 3;
   const head = headPos();
   const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), typeof type === 'object' ? type : DUMMY_TYPES[type]);
-  d.onTear = tearSound; d.onSnap = at => sfx.snap(at);
+  d.onPeel = peelFx; d.onWrench = wrenchSound; d.onTear = tearSound; d.onSnap = at => sfx.snap(at);
   d.onDeath = () => { addKill(); if (SV.on) SV.kills++; };
   const o = typeof type === 'object' ? type : DUMMY_TYPES[type];
   d.noPickup = !!o?.noPickup; d.mute = !!o?.mute;
@@ -1704,11 +1704,19 @@ function grab(h) {
     t.held = h; t.a.pinned = t.b.pinned = true; h.hasTip = false;
   }
   else {
-    h.grabbedAt = performance.now(); h.wrench = false;
+    h.grabbedAt = performance.now(); h.wrench = false; h.jaw = false;
+    if (best.p.body instanceof Dummy && (best.p.name === 'head' || best.p.name === 'neck')) {
+      // got them by the jaw? (On desktop, that's where the crosshair is.)
+      const hm = best.p.body.headMesh, s = best.p.body.s;
+      if (h.ctrl) tv.copy(h.pos); else { tv.copy(NEG_Z).applyQuaternion(h.quat); tv2.subVectors(hm.position, h.aimFrom); tv.multiplyScalar(Math.max(0, tv2.dot(tv) - 0.1 * s)).add(h.aimFrom); }
+      tv.sub(hm.position).applyQuaternion(qInv.copy(hm.quaternion).invert()).divideScalar(s);
+      h.jaw = tv.z > 0.045 && tv.y < -0.025 && tv.y > -0.15 && Math.abs(tv.x) < 0.09;
+      if (h.jaw && best.p.name === 'neck' && !best.p.body.bone.head.severed) best.p = best.p.body.p.head;
+    }
     best.p.pinned = true; h.holdDist = Math.max(0.6, Math.min(1.6, best.dist ?? 0.9));
     const b = best.p.body;
     if (b instanceof Dummy && (b.bleeding || b.hp < 60)) bloody(h, 0.3);
-    if (b instanceof Dummy && best.p.name !== 'organ' && best.p.name !== 'gut') {
+    if (b instanceof Dummy && !LOOSE.has(best.p.name)) {
       b.heldBy = h; b.choked = best.p.name === 'neck' || best.p.name === 'head';
       if (b.alive) Dummy.say(b, b.choked ? 'choke' : 'grabbed');
     }
@@ -1719,7 +1727,7 @@ function drop(h) {
   const held = h.held;
   if (!held) return;
   h.held = null;
-  if (held.type === 'particle' && held.p.body instanceof Dummy && held.p.name !== 'organ' && held.p.name !== 'gut') { held.p.body.heldBy = null; held.p.body.choked = false; }
+  if (held.type === 'particle' && held.p.body instanceof Dummy && !LOOSE.has(held.p.name)) { held.p.body.heldBy = null; held.p.body.choked = false; }
   if (held.type === 'tool' && held.tool.embed) {
     // let go of a blade that's in someone: it stays in them
     const t = held.tool, e = t.embed, m = e.mesh;
@@ -1924,19 +1932,67 @@ function updateHand(h, dt) {
     // Snap whatever you're holding. Desktop: click. VR: squeeze the trigger and wrench it.
     const b = held.p.body;
     if (!h.trigger) h.wrench = performance.now() - (h.grabbedAt ?? 0) > 300;
-    else if (h.wrench && b instanceof Dummy && held.p.name !== 'organ' && held.p.name !== 'gut' && (h.ctrl ? h.vel.length() > 2.1 : !h.wasTrigger)) {
+    else if (!held.pinch && h.wrench && b instanceof Dummy && !LOOSE.has(held.p.name) && (h.ctrl ? h.vel.length() > 2.1 : !h.wasTrigger)) {
       h.wrench = false;
-      const p = held.p, limb = b.bones.find(x => x.b === p && x.mesh && !x.broken) ?? b.bones.find(x => x.a === p && x.mesh && !x.broken && x.name !== 'head');
-      if (p.name === 'neck' || p.name === 'head' ? b.snapNeck(Math.random() < 0.5 ? 1 : -1) : b.breakBone(limb, 0.5, Math.random() < 0.4)) { pulse(h, 1, 160); b.stun = 1; }
+      wrenchHeld(h, b, held.p);
     }
+    // a pinch lasts as long as you squeeze
+    if (held.pinch && !h.trigger) drop(h);
+    else if (held.pinch && held.p.gone) h.held = null;
     // squeeze an organ until it bursts
     if (held.p.name === 'organ' && h.trigger && !h.wasTrigger && held.p.body.crushOrgan(held.p)) {
       h.held = null; sfx.squish(h.pos); sfx.splat(h.pos); pulse(h, 1, 140); bloody(h, 0.5); h.drip = 8;
       backSpatter(h.pos, h, 26);
     }
   }
+  if (!h.held && h.ctrl && h.trigger && !h.wasTrigger && !paused) startPinch(h);
   placeGlove(h);
   h.wasTrigger = h.trigger;
+}
+// First time, it breaks. If it's already broken, it comes off.
+function wrenchHeld(h, d, p) {
+  let done = false;
+  if (h.jaw && (p.name === 'head' || p.name === 'neck') && !d.jawless) {
+    const jaw = d.ripJaw();
+    if (jaw) {
+      // it's in your hand now, instead of them
+      drop(h); h.held = { type: 'particle', p: jaw }; jaw.pinned = true; h.grabbedAt = performance.now(); done = true;
+    }
+  } else if (p.name === 'head' || p.name === 'neck') {
+    if (!d.neckSnapped) done = d.snapNeck(Math.random() < 0.5 ? 1 : -1);
+    else if ((done = d.ripHead()) && p.name === 'neck') { drop(h); h.held = { type: 'particle', p: d.p.head }; d.p.head.pinned = true; h.grabbedAt = performance.now(); }
+  } else {
+    const limb = d.bones.find(x => x.b === p && x.mesh) ?? d.bones.find(x => x.a === p && x.mesh);
+    if (!limb) return;
+    // back up the limb to the first break in it
+    let at = limb;
+    for (let k = 0; k < 6 && at && !(at.upper && at.broken && !at.severed); k++) at = at.severed ? null : d.bones.find(x => x.b === at.a && x.mesh);
+    done = at ? d.ripLimb(at) : d.breakBone(limb.broken ? null : limb, 0.5, Math.random() < 0.4);
+  }
+  if (done) { pulse(h, 1, 180); d.stun = 1; backSpatter(p.pos, h, 18); bloody(h, 0.2); }
+}
+// Pinch the skin: just the trigger in VR, or click with empty hands on desktop.
+const pinchRay = new THREE.Raycaster(), pinchAt = new V3();
+function startPinch(h) {
+  if (h.held) return false;
+  let got = null;
+  if (h.ctrl) { for (const d of dummies) if ((got = d.pinch(tv.set(0, 0, -0.07).applyQuaternion(h.quat).add(h.pos), 0.065))) break; }
+  else {
+    // whatever's under the crosshair, close enough to reach
+    pinchRay.set(headPos(), tv.copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(tq))); pinchRay.far = 1.7;
+    let near = null;
+    for (const d of dummies) {
+      if (d.p.chest.pos.distanceTo(pinchRay.ray.origin) > 3) continue;
+      const hit = pinchRay.intersectObject(d.group, true).find(x => x.face && x.object.visible);
+      if (hit && (!near || hit.distance < near.distance)) { near = hit; near.d = d; }
+    }
+    if (near && (got = near.d.pinch(pinchAt.copy(near.point), 0.07))) h.holdDist = Math.max(0.45, Math.min(1.5, near.distance - 0.04));
+  }
+  if (!got) return false;
+  h.held = { type: 'particle', p: got.end, pinch: true }; got.end.pinned = true;
+  h.grabbedAt = performance.now(); h.wrench = false;
+  pulse(h, 0.4, 40); sfx.squish(got.end.pos);
+  return true;
 }
 
 // ------------------------------------------------------------ shooting
@@ -2871,10 +2927,19 @@ const HELP = [
     'Bats, hammers and hard falls break bones. Broken limbs flop.',
     'Skulls dent, then burst. Cracked ribs can puncture a lung.',
     'Hammer: the face crushes, the claw goes in.',
-    'Hold a limb, squeeze the trigger and wrench it: it snaps.',
-    'Do the same to the neck. (Desktop: hold with E, then click.)',
+    'Hold a limb or neck, squeeze the trigger and wrench: it snaps.',
+    '(Desktop: hold with E, then click.)',
     'Hand saw: lay it on a limb or the neck and saw back and forth.',
     'It comes off right where you cut. (Desktop: aim, hold click.)',
+  ]],
+  ['SKIN AND RIPPING', [
+    'Pinch the edge of any wound with just the trigger, then pull:',
+    'the skin peels off in a strip. Keep going and it comes away.',
+    'Pinch a cut end and the whole sleeve of skin comes off.',
+    '(Desktop: empty hands, hold click on a wound, pull away.)',
+    'Wrench a broken limb or neck again and it rips right off.',
+    'Grab them by the jaw and wrench: off it comes.',
+    'VR: hold them with both hands and pull them apart.',
   ]],
   ['GUNSHOTS', [
     'Each hit to the same spot goes deeper: skin, muscle, bone.',
@@ -3036,6 +3101,17 @@ const ALWAYS = new Set(['broken', 'legs', 'dieSlow', 'throatCut', 'die', 'burnDi
 // saying; anything else waits until he's finished talking.
 // the splat of something tearing loose
 const tearSound = at => { sfx.squish(at); sfx.cut(at); };
+const LOOSE = new Set(['organ', 'gut', 'skin', 'spine', 'jaw']);   // bits of them you can hold without holding them
+const wrenchSound = at => { sfx.wrench(at); sfx.splat(at); };
+// skin tearing: the sound, the buzz in your hand and the mess
+function peelFx(k, tore, off) {
+  const h = [...vrHands, desk].find(x => x.held?.p === k.end);
+  k.heard = (k.heard ?? 0) + tore;
+  if (off) { sfx.rip(k.chain[0].pos, 1); sfx.squish(k.chain[0].pos); if (h) { pulse(h, 1, 120); backSpatter(k.chain[0].pos, h, 12); } return; }
+  gore.jet(k.chain[0].pos, brN.copy(k.normal).applyQuaternion(k.part.mesh.quaternion), tore * 170, 0.9, 0.7);
+  if (h) pulse(h, 0.3 + Math.min(0.6, tore * 60), 22);
+  if (k.heard > 0.016) { k.heard = 0; sfx.rip(k.chain[0].pos, Math.min(1, tore * 90)); if (h) { bloody(h, 0.02); h.drip = Math.min(8, (h.drip ?? 0) + 0.4); if (Math.random() < 0.3) backSpatter(k.chain[0].pos, h, 4); } }
+}
 Dummy.onSay = (d, ev) => {
   if (d.mute) return;   // zombies don't talk
   const now = performance.now() / 1000, talking = d.line && d.line.end > sfx.now();
@@ -3380,6 +3456,7 @@ canvas.addEventListener('mousedown', e => {
       dirV.copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(tq));
       const r = hitscan(headPos(), dirV);
       if (r.kind === 'panel' && r.t < 5) { press(r.index); return; }
+      if (startPinch(desk)) return;
     }
     if (desk.jab <= 0) desk.jab = 0.22;
   }
@@ -3579,6 +3656,7 @@ function frame(time) {
   const d = new Dummy(world, scene, gore, 0, 0, 0, {}), at = new V3(0, 0, 0.105);
   d.mute = true; d.vit.open(at, at, 0.03);
   d.saw(d.bone.lForearm, 0, 1, 0, 0.01); d.saw(d.bone.lThigh, 0, 1, 0, 0.01); d.saw(d.bone.head, 0, 0, 1, 0.01); d.breakBone(d.bone.rShin, 0.5, true);
+  d.sync(); d.sever(d.bone.rForearm); d.pinch(d.vit.toWorld(tv.set(0.03, 0, 0.107), tv2), 0.08); d.pinch(d.bone.rUpperArm.b.pos, 0.08); d.ripJaw();
   renderer.compile(scene, camera);
   d.group.removeFromParent(); world.removeBody(d); d.gone = true;   // (its materials are kept on purpose)
   gore.emitters.length = 0; gore.life.fill(0); Dummy.gore.guts = was;

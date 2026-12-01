@@ -1,8 +1,8 @@
 // What keeps a body going, and what a wound does to it: organs that can be hit,
 // a limited amount of blood, breath, and pain that doesn't just go away.
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=39';
-import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn } from './insides.js?v=39';
+import { segSeg } from './physics.js?v=40';
+import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn } from './insides.js?v=40';
 
 const V3 = THREE.Vector3;
 const a = new V3(), b = new V3(), c = new V3(), dir = new V3(), out = new V3(), q = new THREE.Quaternion(), Z = new V3(0, 0, 1);
@@ -304,16 +304,27 @@ export class Vitals {
     }
     return p;
   }
+  // threads of muscle and sinew that stretch between two torn ends, then go one by one
+  sinews(A, B, n = 4) {
+    const d = this.d;
+    for (let k = 0; k < n; k++) {
+      const chain = [A], sticks = [];
+      for (let i = 1; i <= 2; i++) { const e = d._extra('gut', a.copy(A.pos).lerp(B.pos, i / 3).add(b.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.05)), 0.01, 1.8); e.noSelf = e.ghost = true; chain.push(e); }
+      chain.push(B);
+      for (let i = 1; i < chain.length; i++) { const s = d.world.stick(chain[i - 1], chain[i], { len: 0.035 + Math.random() * 0.05, body: d }); d.sticks.push(s); sticks.push(s); }
+      const tube = new GutTube(chain, 0.0022 + Math.random() * 0.0035); d.group.add(tube.mesh); d.guts.push(tube);
+      this.tethers.push({ root: A, p: B, chain, stick: sticks[0], tube, most: 0.16 + Math.random() * 0.2, life: 0.12 + Math.random() * 0.4 });
+    }
+  }
   snap(t) {
     const d = this.d;
     t.stick.dead = true;
     d.world.sticks = d.world.sticks.filter(k => k !== t.stick); d.sticks = d.sticks.filter(k => k !== t.stick);
     t.tube.mesh.removeFromParent(); t.tube.dispose(); d.guts = d.guts.filter(g => g !== t.tube);
-    const tube = new GutTube(t.chain.slice(1), 0.0065); d.group.add(tube.mesh); d.guts.push(tube);
-    d.fx.jet(t.chain[1].pos, dir.subVectors(t.root.pos, t.chain[1].pos).normalize().clone(), 24, 2.4, 0.5);
-    d.fx.emitter(t.chain[1], 2.5, 20);
-    d.onTear?.(t.chain[1].pos);
-    this.feel(0.3); if (d.alive) d.bleeding += 0.8;
+    const tube = new GutTube(t.chain.slice(1), t.tube.r); d.group.add(tube.mesh); d.guts.push(tube);
+    d.fx.jet(t.chain[1].pos, dir.subVectors(t.root.pos, t.chain[1].pos).normalize().clone(), t.life === undefined ? 24 : 5, 2.4, 0.5);
+    if (t.life === undefined) d.fx.emitter(t.chain[1], 2.5, 20);
+    if (t.life === undefined) { d.onTear?.(t.chain[1].pos); this.feel(0.3); if (d.alive) d.bleeding += 0.8; }
   }
   // the body has come apart or burned: nothing left in here to look at
   close() {
@@ -330,7 +341,7 @@ export class Vitals {
     for (let i = this.tethers.length - 1; i >= 0; i--) {
       const t = this.tethers[i];
       if (t.p.gone || t.stick.dead) this.tethers.splice(i, 1);
-      else if (t.p.pos.distanceTo(t.root.pos) > 0.46 * d.s) { this.snap(t); this.tethers.splice(i, 1); }
+      else if (t.p.pos.distanceTo(t.root.pos) > (t.most ?? 0.46) * d.s || (t.life !== undefined && (t.life -= h) <= 0)) { this.snap(t); this.tethers.splice(i, 1); }
     }
     const beating = alive && (this.heartT < 0 || this.heartT < 3) && !this.gone.has('heart');
     // the heart races as the blood runs down, then flutters
