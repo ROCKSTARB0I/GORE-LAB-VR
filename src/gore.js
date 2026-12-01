@@ -1,7 +1,7 @@
 // Blood droplets, splat decals, bleeding stumps and gib chunks.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H } from './physics.js?v=44';
-import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=44';
+import { Particle, HALF, WALL_H } from './physics.js?v=45';
+import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=45';
 
 const N_DROPS = 800, N_DECALS = 900, N_GIBS = 48, N_FIRE = 360;
 const fireCol = new THREE.Color();
@@ -70,11 +70,14 @@ export class Gore {
     this.wallH = WALL_H;
   }
 
+  // own: these come out of the player, so they mustn't land on them straight away
+  own = false;
+  away = new Float32Array(N_DROPS);
   drop(x, y, z, vx, vy, vz, size, spark = false) {
     const i = this.next; this.next = (i + 1) % N_DROPS;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.life[i] = spark ? 0.35 : 4; this.size[i] = size; this.spark[i] = spark ? 1 : 0;
+    this.life[i] = spark ? 0.35 : 4; this.away[i] = this.own ? 0.22 : 0; this.size[i] = size; this.spark[i] = spark ? 1 : 0;
     this.drops.setColorAt(i, spark ? SPARK : BLOOD);
     this.drops.instanceColor.needsUpdate = true;
   }
@@ -204,7 +207,8 @@ export class Gore {
       P[a] += V[a] * h; P[a + 1] += V[a + 1] * h; P[a + 2] += V[a + 2] * h;
       let surf = -1;
       // the game says if it landed on the player
-      if (!this.spark[i] && this.onPlayer?.(P[a], P[a + 1], P[a + 2], V[a], V[a + 1], V[a + 2], this.size[i], h)) { this.life[i] = 0; continue; }
+      if (this.away[i] > 0) this.away[i] -= h;
+      else if (!this.spark[i] && this.onPlayer?.(P[a], P[a + 1], P[a + 2], V[a], V[a + 1], V[a + 2], this.size[i], h)) { this.life[i] = 0; continue; }
       if (P[a + 1] <= 0.006) { P[a + 1] = 0.006; surf = 4; }
       else if (P[a + 2] < -lim) { P[a + 2] = -lim; surf = 0; }
       else if (P[a + 2] > lim) { P[a + 2] = lim; surf = 1; }

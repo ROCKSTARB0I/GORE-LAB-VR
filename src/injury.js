@@ -40,7 +40,7 @@ export class Injuries {
     through = through && isArm(limb);
     k.cut = Math.min(through ? 1 : 0.85, was + amount); k.heal = MEND;
     if (k.cut >= 1) { k.off = true; k.broken = k.out = k.cut = k.strain = 0; k.bleed = BLEED; k.gone = 0; return 'off'; }
-    k.bleed = Math.max(k.bleed, 6 + 8 * k.cut);
+    k.bleed = Math.max(k.bleed, 12 + 16 * k.cut);
     return was === 0 ? 'cut' : was < 0.5 && k.cut >= 0.5 ? 'half' : null;
   }
   // how limp a half-cut limb is, 0..1
