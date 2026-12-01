@@ -1,13 +1,14 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=45';
-import { Dummy, faceTex } from './ragdoll.js?v=45';
-import { Gore } from './gore.js?v=45';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=45';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=45';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=45';
-import { sfx, music } from './audio.js?v=45';
-import { Explosions } from './explode.js?v=45';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=45';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=46';
+import { Dummy, faceTex } from './ragdoll.js?v=46';
+import { Gore } from './gore.js?v=46';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=46';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=46';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=46';
+import { hasWeapon, buildWeapon } from './weapons.js?v=46';
+import { sfx, music } from './audio.js?v=46';
+import { Explosions } from './explode.js?v=46';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=46';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -504,8 +505,7 @@ const DUMMY_TYPES = {
 // things some enemies carry in their right hand
 function giveItem(d, kind) {
   const g = new THREE.Group();
-  if (kind === 'gun') { box(g, M.dark, 0.034, 0.045, 0.2, 0, 0.03, -0.08); box(g, M.grey, 0.03, 0.1, 0.042, 0, -0.035, 0.005, -0.22); }
-  else { box(g, M.wood, 0.035, 0.04, 0.16, 0, 0, -0.03); box(g, M.steel, 0.008, 0.16, 0.34, 0, 0.05, -0.27); }   // cleaver
+  g.add(buildWeapon(kind === 'gun' ? 'pistol' : 'cleaver'));
   g.scale.setScalar(d.s); scene.add(g);
   d.item = { mesh: g, kind };
 }
@@ -783,119 +783,16 @@ function guard(g, z, y = -0.02, w = 0.006) {
 }
 // every tool is modelled with its grip at the origin, pointing down -Z
 function buildToolMesh(kind) {
+  if (hasWeapon(kind)) {   // (modelled in weapons.js)
+    const w = buildWeapon(kind);
+    if (kind === 'spawngun') {
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), new THREE.MeshBasicMaterial({ map: menuTex }));
+      screen.position.set(0, 0.24, -0.06); screen.rotation.x = -0.3; w.add(screen);
+    }
+    return w;
+  }
   const g = new THREE.Group();
   switch (kind) {
-    case 'pistol':
-      box(g, M.dark, 0.03, 0.03, 0.19, 0, 0.042, -0.08); box(g, M.black, 0.028, 0.022, 0.17, 0, 0.018, -0.075);   // slide, frame
-      for (let i = 0; i < 6; i++) box(g, M.black, 0.031, 0.022, 0.003, 0, 0.044, 0.0 - i * 0.008);              // slide serrations
-      box(g, M.black, 0.006, 0.008, 0.008, 0, 0.061, -0.165); box(g, M.black, 0.012, 0.007, 0.008, 0, 0.061, 0.005);   // sights
-      cyl(g, M.black, 0.006, 0.006, 0.02, 0, 0.042, -0.178);
-      box(g, M.rubber, 0.03, 0.1, 0.042, 0, -0.035, 0.005, -0.22); box(g, M.black, 0.024, 0.012, 0.03, 0, -0.088, 0.016, -0.22);   // grip, mag base
-      guard(g, -0.035); break;
-    case 'revolver':
-      cyl(g, M.steel, 0.011, 0.011, 0.15, 0, 0.042, -0.15); box(g, M.steel, 0.012, 0.012, 0.15, 0, 0.056, -0.15);     // barrel + rib
-      cyl(g, M.grey, 0.028, 0.028, 0.05, 0, 0.033, -0.035);
-      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(g, M.black, 0.006, 0.006, 0.051, Math.cos(a) * 0.017, 0.033 + Math.sin(a) * 0.017, -0.035); }
-      box(g, M.steel, 0.022, 0.045, 0.07, 0, 0.03, 0.02); box(g, M.steel, 0.008, 0.02, 0.012, 0, 0.06, 0.05, 0.6);   // frame, hammer
-      box(g, M.wood, 0.03, 0.1, 0.042, 0, -0.04, 0.035, -0.32); box(g, M.steel, 0.004, 0.012, 0.01, 0, 0.065, -0.22); guard(g, -0.01); break;
-    case 'smg':
-      box(g, M.dark, 0.042, 0.06, 0.28, 0, 0.035, -0.1); box(g, M.black, 0.044, 0.016, 0.24, 0, 0.073, -0.1);       // receiver, top rail
-      cyl(g, M.black, 0.013, 0.013, 0.09, 0, 0.04, -0.28); cyl(g, M.black, 0.02, 0.02, 0.05, 0, 0.04, -0.3);       // barrel, suppressor stub
-      box(g, M.black, 0.028, 0.16, 0.034, 0, -0.08, -0.12, 0.08); box(g, M.rubber, 0.032, 0.1, 0.042, 0, -0.04, 0.01, -0.22);
-      box(g, M.black, 0.03, 0.02, 0.16, 0, 0.045, 0.12); box(g, M.rubber, 0.03, 0.06, 0.02, 0, 0.02, 0.2);           // folding stock
-      box(g, M.black, 0.01, 0.025, 0.01, 0, 0.09, -0.02); guard(g, -0.035); break;
-    case 'rifle':
-      box(g, M.dark, 0.044, 0.07, 0.4, 0, 0.032, -0.13);
-      cyl(g, M.black, 0.011, 0.011, 0.3, 0, 0.045, -0.48); cyl(g, M.black, 0.016, 0.016, 0.045, 0, 0.045, -0.62);   // barrel, brake
-      cyl(g, M.dark, 0.008, 0.008, 0.18, 0, 0.068, -0.4);                                                             // gas tube
-      box(g, M.wood, 0.052, 0.055, 0.17, 0, 0.03, -0.35); box(g, M.black, 0.006, 0.05, 0.01, 0, 0.083, -0.5);       // handguard, front sight
-      const mag = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.016, 5, 10, Math.PI * 0.35), M.black); mag.rotation.set(0, Math.PI / 2, -0.5); mag.position.set(0, 0.035, -0.06); g.add(mag);   // curved magazine
-      box(g, M.wood, 0.04, 0.08, 0.25, 0, 0.012, 0.18, 0.12); box(g, M.rubber, 0.032, 0.1, 0.042, 0, -0.04, 0.01, -0.22);
-      box(g, M.black, 0.01, 0.02, 0.05, 0, 0.074, -0.06); guard(g, -0.035); break;
-    case 'shotgun':
-      cyl(g, M.dark, 0.018, 0.018, 0.62, 0, 0.05, -0.31); cyl(g, M.black, 0.016, 0.016, 0.48, 0, 0.018, -0.3);    // barrel, tube magazine
-      box(g, M.wood, 0.05, 0.05, 0.17, 0, 0.022, -0.36); for (let i = 0; i < 5; i++) box(g, M.rubber, 0.052, 0.004, 0.006, 0, 0.022, -0.3 - i * 0.025);   // ribbed pump
-      box(g, M.grey, 0.046, 0.065, 0.15, 0, 0.035, -0.02); box(g, M.brass, 0.006, 0.006, 0.006, 0, 0.065, -0.61);  // receiver, bead sight
-      box(g, M.wood, 0.042, 0.08, 0.28, 0, -0.002, 0.15, 0.13); box(g, M.rubber, 0.044, 0.09, 0.02, 0, -0.02, 0.29, 0.13); guard(g, 0.0); break;
-    case 'rocket':
-      cyl(g, M.olive, 0.055, 0.055, 0.95, 0, 0.06, -0.18); cyl(g, M.dark, 0.07, 0.055, 0.1, 0, 0.06, -0.62);
-      cyl(g, M.dark, 0.055, 0.075, 0.1, 0, 0.06, 0.3); box(g, M.dark, 0.03, 0.1, 0.04, 0, -0.03, 0.0, -0.15);
-      box(g, M.dark, 0.03, 0.09, 0.04, 0, -0.02, -0.3, -0.1);                                                        // front grip
-      box(g, M.black, 0.03, 0.04, 0.1, 0.045, 0.1, -0.1); cyl(g, M.glass, 0.014, 0.014, 0.012, 0.045, 0.1, -0.155);   // sight
-      cyl(g, M.red, 0.04, 0.03, 0.12, 0, 0.06, -0.72); box(g, M.red, 0.02, 0.05, 0.08, 0, 0.13, -0.2); break;          // warhead tip
-    case 'knife':
-      box(g, M.rubber, 0.026, 0.032, 0.1, 0, 0, -0.03); for (let i = 0; i < 4; i++) box(g, M.black, 0.027, 0.033, 0.004, 0, 0, -0.065 + i * 0.022);
-      box(g, M.grey, 0.05, 0.014, 0.012, 0, 0, -0.085);
-      box(g, M.steel, 0.005, 0.03, 0.15, 0, 0.002, -0.165); box(g, M.steel, 0.004, 0.018, 0.035, 0, -0.005, -0.255, 0.35);   // blade, tip
-      box(g, M.white, 0.0055, 0.004, 0.15, 0, -0.012, -0.165); break;                                                         // honed edge
-    case 'machete':
-      box(g, M.wood, 0.03, 0.035, 0.15, 0, 0, -0.04); cyl(g, M.brass, 0.005, 0.005, 0.034, 0, 0, -0.01); cyl(g, M.brass, 0.005, 0.005, 0.034, 0, 0, -0.07);
-      box(g, M.steel, 0.006, 0.065, 0.48, 0, 0.012, -0.37); box(g, M.steel, 0.006, 0.08, 0.08, 0, 0.0, -0.62, 0.3);
-      box(g, M.white, 0.0065, 0.006, 0.5, 0, -0.019, -0.38); break;
-    case 'katana':
-      box(g, M.dark, 0.028, 0.032, 0.24, 0, 0, -0.06); for (let i = 0; i < 8; i++) box(g, M.white, 0.029, 0.006, 0.006, 0, 0, 0.04 - i * 0.026, 0.7);   // wrapped hilt
-      cyl(g, M.brass, 0.034, 0.034, 0.008, 0, 0, -0.185);
-      box(g, M.steel, 0.005, 0.034, 0.72, 0, 0.004, -0.55); box(g, M.steel, 0.005, 0.02, 0.07, 0, 0.0, -0.94, 0.25);
-      box(g, M.white, 0.0055, 0.008, 0.72, 0, -0.011, -0.55); break;                                                    // temper line
-    case 'bat':
-      cyl(g, M.wood, 0.036, 0.017, 0.8, 0, 0, -0.38); cyl(g, M.dark, 0.022, 0.022, 0.03, 0, 0, 0.03);
-      for (let i = 0; i < 6; i++) cyl(g, M.rubber, 0.0185, 0.0185, 0.012, 0, 0, -0.01 - i * 0.025); break;               // grip tape
-    case 'chainsaw':
-      box(g, M.orange, 0.11, 0.13, 0.26, 0, 0.02, -0.08); box(g, M.black, 0.112, 0.04, 0.12, 0, -0.02, -0.12);
-      box(g, M.dark, 0.03, 0.03, 0.2, 0, 0.115, -0.1); box(g, M.dark, 0.03, 0.09, 0.03, 0, 0.07, -0.19);
-      box(g, M.dark, 0.04, 0.1, 0.05, 0, -0.03, 0.06, -0.2); cyl(g, M.black, 0.03, 0.03, 0.02, 0.06, 0.03, -0.05);
-      box(g, M.dark, 0.012, 0.092, 0.54, 0, 0.02, -0.5); box(g, M.steel, 0.016, 0.062, 0.5, 0, 0.02, -0.49);
-      for (let i = 0; i < 18; i++) box(g, M.black, 0.018, 0.008, 0.012, 0, 0.068, -0.26 - i * 0.028);                     // chain teeth
-      break;
-    case 'spawngun': {
-      box(g, M.white, 0.06, 0.08, 0.2, 0, 0.03, -0.09); box(g, M.dark, 0.034, 0.1, 0.045, 0, -0.045, 0.005, -0.22);
-      cyl(g, M.cyan, 0.022, 0.032, 0.08, 0, 0.03, -0.22); box(g, M.dark, 0.062, 0.02, 0.12, 0, 0.075, -0.09);
-      for (let i = 0; i < 3; i++) box(g, M.cyan, 0.062, 0.006, 0.01, 0, 0.03, -0.03 - i * 0.04);
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), new THREE.MeshBasicMaterial({ map: menuTex }));
-      screen.position.set(0, 0.24, -0.06); screen.rotation.x = -0.3; g.add(screen);
-      guard(g, -0.035, -0.02); break;
-    }
-    case 'sniper':
-      box(g, M.olive, 0.05, 0.07, 0.42, 0, 0.02, 0.0); box(g, M.olive, 0.044, 0.09, 0.22, 0, 0.0, 0.3, 0.1);          // stock
-      cyl(g, M.black, 0.013, 0.011, 0.62, 0, 0.045, -0.62); cyl(g, M.black, 0.019, 0.019, 0.06, 0, 0.045, -0.96);     // barrel, brake
-      box(g, M.dark, 0.042, 0.05, 0.2, 0, 0.045, -0.12); cyl(g, M.black, 0.022, 0.022, 0.3, 0, 0.11, -0.1);           // receiver, scope
-      cyl(g, M.black, 0.028, 0.022, 0.05, 0, 0.11, -0.27); cyl(g, M.black, 0.026, 0.022, 0.04, 0, 0.11, 0.07); cyl(g, M.glass, 0.02, 0.02, 0.005, 0, 0.11, -0.295);
-      box(g, M.black, 0.03, 0.04, 0.02, 0, 0.08, -0.17); box(g, M.black, 0.03, 0.04, 0.02, 0, 0.08, -0.03);
-      box(g, M.black, 0.006, 0.006, 0.05, 0.03, 0.045, -0.06, 0); box(g, M.black, 0.03, 0.08, 0.04, 0, -0.06, -0.08);  // bolt, mag
-      for (const sx of [-1, 1]) box(g, M.black, 0.008, 0.16, 0.008, sx * 0.025, -0.05, -0.55, sx * 0.3);                // bipod
-      guard(g, 0.0); break;
-    case 'minigun': {
-      box(g, M.dark, 0.14, 0.14, 0.24, 0, 0, -0.04); box(g, M.dark, 0.035, 0.12, 0.04, 0, 0.13, 0.04);                  // body, top handle
-      box(g, M.black, 0.03, 0.12, 0.04, 0, -0.12, 0.05, -0.2); box(g, M.olive, 0.12, 0.14, 0.12, 0.13, -0.05, 0.02);   // rear grip, ammo box
-      const barrels = new THREE.Group(); barrels.position.set(0, 0, -0.16); g.add(barrels);
-      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(barrels, M.black, 0.011, 0.011, 0.66, Math.cos(a) * 0.038, Math.sin(a) * 0.038, -0.33); }
-      cyl(barrels, M.grey, 0.06, 0.06, 0.03, 0, 0, -0.5); cyl(barrels, M.grey, 0.06, 0.06, 0.03, 0, 0, -0.1);
-      g.userData.barrels = barrels; break;
-    }
-    case 'launcher':
-      cyl(g, M.olive, 0.045, 0.045, 0.42, 0, 0.05, -0.36); cyl(g, M.black, 0.05, 0.05, 0.03, 0, 0.05, -0.58);
-      cyl(g, M.dark, 0.075, 0.075, 0.12, 0, 0.03, -0.08);                                                              // revolving drum
-      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(g, M.brass, 0.018, 0.018, 0.122, Math.cos(a) * 0.05, 0.03 + Math.sin(a) * 0.05, -0.08); }
-      box(g, M.rubber, 0.032, 0.1, 0.042, 0, -0.04, 0.02, -0.22); box(g, M.black, 0.03, 0.09, 0.04, 0, -0.03, -0.32, -0.1);
-      box(g, M.olive, 0.04, 0.06, 0.24, 0, 0.0, 0.15, 0.1); box(g, M.black, 0.02, 0.05, 0.06, 0, 0.115, -0.25); guard(g, -0.035); break;
-    case 'crossbow':
-      box(g, M.wood, 0.04, 0.05, 0.62, 0, 0.03, -0.18); box(g, M.wood, 0.036, 0.09, 0.18, 0, -0.005, 0.17, 0.15);    // stock
-      box(g, M.black, 0.01, 0.01, 0.4, 0, 0.06, -0.3);                                                                // rail
-      for (const sx of [-1, 1]) { const limb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.025), M.black); limb.position.set(sx * 0.15, 0.06, -0.48 + 0.04); limb.rotation.y = sx * 0.35; g.add(limb); }
-      box(g, M.white, 0.5, 0.003, 0.003, 0, 0.065, -0.3); box(g, M.black, 0.04, 0.03, 0.04, 0, 0.11, -0.12);          // string, sight
-      cyl(g, M.steel, 0.005, 0.005, 0.38, 0, 0.07, -0.3); box(g, M.red, 0.002, 0.02, 0.04, 0, 0.08, -0.13);           // loaded bolt
-      box(g, M.rubber, 0.03, 0.09, 0.04, 0, -0.04, 0.03, -0.25); guard(g, -0.01); break;
-    case 'flamethrower':
-      box(g, M.dark, 0.05, 0.06, 0.34, 0, 0.02, -0.18); cyl(g, M.grey, 0.022, 0.022, 0.32, 0, 0.03, -0.5);          // body, wand
-      cyl(g, M.black, 0.034, 0.026, 0.07, 0, 0.03, -0.69); cyl(g, M.red, 0.07, 0.07, 0.34, 0, -0.1, -0.08);          // nozzle, fuel tank
-      box(g, M.brass, 0.02, 0.02, 0.06, 0.04, -0.02, -0.08); cyl(g, M.rubber, 0.012, 0.012, 0.22, 0.05, -0.04, 0.02);   // valve, hose
-      box(g, M.rubber, 0.032, 0.1, 0.042, 0, -0.04, 0.02, -0.22); box(g, M.black, 0.03, 0.09, 0.04, 0, -0.03, -0.36, -0.1);
-      { const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), M.pilot); pilot.position.set(0, 0.005, -0.74); g.add(pilot); }
-      guard(g, -0.035); break;
-    case 'axe':
-      box(g, M.wood, 0.034, 0.03, 0.8, 0, 0, -0.38); for (let i = 0; i < 5; i++) box(g, M.rubber, 0.036, 0.032, 0.012, 0, 0, 0.0 - i * 0.03);
-      box(g, M.red, 0.008, 0.14, 0.09, 0, 0.065, -0.77); box(g, M.steel, 0.006, 0.17, 0.03, 0, 0.07, -0.73);         // head, edge
-      box(g, M.red, 0.02, 0.1, 0.03, 0, -0.06, -0.78, 0.4); break;                                                       // pick
     case 'arm': {
       // somebody's forearm: raw end in your fist, their hand at the far end
       const skin = skinMat.clone(); skin.color.lerp(new THREE.Color(0xb8b4ac), 0.35);
@@ -906,11 +803,6 @@ function buildToolMesh(kind) {
     }
     case 'hammer': return buildHammer();
     case 'handsaw': return buildSaw();
-    case 'sledge':
-      cyl(g, M.wood, 0.018, 0.02, 0.9, 0, 0, -0.42); for (let i = 0; i < 5; i++) cyl(g, M.rubber, 0.022, 0.022, 0.014, 0, 0, -0.0 - i * 0.03);
-      { const head = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.24), M.dark); head.rotation.x = Math.PI / 2; head.position.set(0, 0, -0.86); g.add(head);
-        for (const sy of [-1, 1]) { const face = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.01), M.steel); face.position.set(0, sy * 0.12, -0.86); face.rotation.x = Math.PI / 2; g.add(face); } }
-      break;
   }
   return g;
 }
@@ -4369,7 +4261,10 @@ function frame(time) {
   d.mute = true; d.vit.open(at, at, 0.03);
   d.saw(d.bone.lForearm, 0, 1, 0, 0.01); d.saw(d.bone.lThigh, 0, 1, 0, 0.01); d.saw(d.bone.head, 0, 0, 1, 0.01); d.breakBone(d.bone.rShin, 0.5, true);
   d.sync(); d.sever(d.bone.rForearm); d.pinch(d.vit.toWorld(tv.set(0.03, 0, 0.107), tv2), 0.08); d.pinch(d.bone.rUpperArm.b.pos, 0.08); d.ripJaw();
+  // every weapon too, including the ones only the spawn gun makes
+  const rack = new THREE.Group(); rack.add(...Object.keys(GUNS).map(buildToolMesh), buildWeapon('cleaver')); scene.add(rack);
   renderer.compile(scene, camera);
+  rack.removeFromParent();
   d.group.removeFromParent(); world.removeBody(d); d.gone = true;   // (its materials are kept on purpose)
   gore.emitters.length = 0; gore.life.fill(0); Dummy.gore.guts = was;
   window.warmed = d;

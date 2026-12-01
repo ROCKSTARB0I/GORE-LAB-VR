@@ -57,7 +57,47 @@ function steelMaps(specks) {
   return { map, rough };
 }
 
+// the criss-cross silk wrap on a sword's handle, with the pale rayskin showing in the diamonds
+function wrapMaps() {
+  const at = (u, v) => {
+    const a = ((u * 2 + v * 9) % 1 + 1) % 1, b = ((u * 2 - v * 9) % 1 + 1) % 1, A = a < 0.62, B = b < 0.62, over = Math.floor(u * 2 + v * 9) + Math.floor(u * 2 - v * 9) & 1;
+    if (!A && !B) { const n = Math.sin(u * 190) * Math.sin(v * 420); return [1, 0.55 + 0.45 * Math.max(0, n)]; }
+    const t = (A && B ? over : A) ? a / 0.62 : b / 0.62;
+    return [0, Math.sin(t * Math.PI) ** 0.5 * (0.8 + 0.2 * Math.sin(t * 60))];
+  };
+  return {
+    map: paint(256, 512, (u, v) => { const [skin, h] = at(u, v); return skin ? [205 * h, 196 * h, 172 * h] : [20 + 26 * h, 21 + 26 * h, 27 + 30 * h]; }),
+    bump: paint(256, 512, (u, v) => { const [skin, h] = at(u, v), k = skin ? 40 * h : 110 + 145 * h; return [k, k, k]; }, false),
+  };
+}
+// moulded grip texture: a fine, slightly uneven stipple
+function stippleMap() {
+  const d = new Float32Array(128 * 128);
+  for (let i = 0; i < 1500; i++) { const x = rnd() * 128, y = rnd() * 128, r = 1 + rnd() * 1.1; for (let Y = -3; Y <= 3; Y++) for (let X = -3; X <= 3; X++) { const j = ((y + Y | 0) + 128 & 127) * 128 + ((x + X | 0) + 128 & 127); d[j] = Math.max(d[j], 1 - Math.hypot(X, Y) / (r * 1.6)); } }
+  const t = paint(128, 128, (u, v) => { const k = 70 + 180 * Math.max(0, d[(v * 128 | 0) * 128 + (u * 128 | 0)]); return [k, k, k]; }, false);
+  t.repeat.set(5, 7);
+  return t;
+}
+// paint that's been knocked about: faint scuffs, and chips down to dark metal
+function paintMap() {
+  const W = 512, c = document.createElement('canvas'); c.width = c.height = W;
+  const g = c.getContext('2d'); g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, W, W);
+  for (let i = 0; i < 90; i++) { const x = rnd() * W, y = rnd() * W, r = 20 + rnd() * 70, q = g.createRadialGradient(x, y, 1, x, y, r), k = rnd() < 0.6 ? 60 : 255; q.addColorStop(0, `rgba(${k},${k},${k},.10)`); q.addColorStop(1, `rgba(${k},${k},${k},0)`); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  for (let i = 0; i < 150; i++) { const x = rnd() * W, y = rnd() * W, a = rnd() * 6.28, l = 4 + rnd() * 40, k = rnd() < 0.4 ? 255 : 70; g.strokeStyle = `rgba(${k},${k},${k},${0.1 + rnd() * 0.25})`; g.lineWidth = 0.5 + rnd(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  for (let i = 0; i < 42; i++) { const x = rnd() * W, y = rnd() * W, r = 1 + rnd() ** 3 * 8; g.fillStyle = rnd() < 0.75 ? '#4b4a49' : '#6b4a37'; g.beginPath(); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, s = r * (0.5 + rnd() * 0.7); g.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s * 0.7); } g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+// a polished blade with the misty wavy line of a hardened edge (u: along it, v: 0 at the spine, 1 at the edge)
+function hamonMap() {
+  return paint(1024, 64, (u, v) => {
+    const line = 0.70 + 0.045 * wob(u * 40, 1, 2.3, 5.1), d = v - line, k = 150 + 12 * Math.sin(v * 160 + u * 9) + (d > 0 ? 62 : 0) + 40 * Math.exp(-((d * 22) ** 2));
+    return [k * 0.985, k, k * 1.015];
+  });
+}
+
 let M = null;
+export const toolMats = () => M;
 // A small studio for the metal to reflect. Call once, before entering VR.
 export function makeToolMats(renderer) {
   const room = new THREE.Scene(), xr = renderer.xr.enabled;
@@ -79,13 +119,34 @@ export function makeToolMats(renderer) {
     beech: std({ map: beech.map, bumpMap: beech.bump, bumpScale: 0.6, roughness: 0.42, metalness: 0, envMapIntensity: 0.6 }),
     endgrain: std({ color: 0x9a6a3c, roughness: 0.8, metalness: 0, envMapIntensity: 0.4 }),
     brass: std({ color: 0xb88a3c, roughness: 0.34, metalness: 1 }),
+    // (the guns and blades: their corners are lighter, where the finish has worn off)
+    ...(() => {
+      const worn = o => std({ vertexColors: true, ...o }), walnut = woodMaps([46, 22, 12], [122, 68, 36]), ash = woodMaps([150, 108, 62], [226, 188, 132]), wrap = wrapMaps(), stip = stippleMap(), chipped = paintMap();
+      const painted = (color, roughness = 0.5) => worn({ map: chipped, color, roughness, metalness: 0.12, bumpMap: steel.rough, bumpScale: 0.25, envMapIntensity: 0.7 });
+      return {
+        blued: worn({ map: steel.map, color: 0x3d434d, roughnessMap: steel.rough, roughness: 0.95, metalness: 0.92, bumpMap: steel.rough, bumpScale: 0.3, envMapIntensity: 1.1 }),
+        park: worn({ map: forged.map, color: 0x3a3c3f, roughnessMap: forged.rough, roughness: 1.5, metalness: 0.65, bumpMap: forged.rough, bumpScale: 0.5, envMapIntensity: 0.9 }),
+        nickel: worn({ map: steel.map, color: 0xd2d4d6, roughnessMap: steel.rough, roughness: 0.62, metalness: 1, bumpMap: steel.rough, bumpScale: 0.2 }),
+        edge: std({ map: steel.map, color: 0xe4e8ec, roughnessMap: steel.rough, roughness: 0.6, metalness: 1 }),
+        hamon: std({ map: hamonMap(), roughness: 0.2, metalness: 1, envMapIntensity: 1.15 }),
+        poly: worn({ color: 0x1c1d20, roughness: 0.62, metalness: 0, envMapIntensity: 0.55 }),
+        grip: worn({ color: 0x191a1c, roughness: 0.85, metalness: 0, bumpMap: stip, bumpScale: 0.9, envMapIntensity: 0.45 }),
+        walnut: std({ map: walnut.map, bumpMap: walnut.bump, bumpScale: 0.5, roughness: 0.36, metalness: 0, envMapIntensity: 0.65 }),
+        ash: std({ map: ash.map, bumpMap: ash.bump, bumpScale: 0.4, roughness: 0.4, metalness: 0, envMapIntensity: 0.55 }),
+        ito: std({ map: wrap.map, bumpMap: wrap.bump, bumpScale: 2.2, roughness: 0.8, metalness: 0, envMapIntensity: 0.4 }),
+        olive: painted(0x5c6840, 0.75), orange: painted(0xe8641c, 0.4), red: painted(0xb81f17, 0.42), white: painted(0xe9edf0, 0.4),
+        glass: std({ color: 0x1a1440, roughness: 0.06, metalness: 0.95, envMapIntensity: 1.5 }),
+        cord: std({ color: 0xd8d2c0, roughness: 0.9, metalness: 0, envMapIntensity: 0.4 }),
+        glow: new THREE.MeshBasicMaterial({ color: 0x35e0ff }),
+      };
+    })(),
     dark: std({ color: 0x17181a, roughness: 0.75, metalness: 0.2, envMapIntensity: 0.5 }),
   };
 }
 
 // A tube with any cross-section: rings = [{ at: V3, x, y (half sizes), n (2 = oval, more = boxier), turn }]
 // lying across `side` and `up`. Smooth all over, with closed ends.
-function loft(rings, seg = 24, uvLen = 1) {
+export function loft(rings, seg = 24, uvLen = 1) {
   const pos = [], uv = [], idx = [], R = rings.length;
   rings.forEach((r, j) => {
     for (let i = 0; i <= seg; i++) {
