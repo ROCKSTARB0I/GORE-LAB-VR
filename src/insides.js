@@ -347,6 +347,54 @@ void recipe(vec2 uv, out T t, out float alpha) {
   bloody(t, p, 0.22);
 }`,
 
+  // Skin that's been struck rather than cut: a few short ragged splits where it
+  // burst, and a scraped patch round them. uLevel 2 = through cloth: a frayed
+  // hole, with bruised, split skin showing in it.
+  tear: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  vec2 p = (uv - 0.5) * 2.0; float l = length(p); vec2 dir = p / max(l, 0.001);
+  float n = fbm(p * 2.4 + uSeed), m = vn(p * 9.0 + uSeed * 2.0);
+  // the splits, spreading from near the middle, each one tapering and wandering
+  float d = 1.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i), a = uSeed * 2.3 + fi * 1.75 + 0.7 * h21(vec2(fi, uSeed)), len = 0.20 + 0.36 * h21(vec2(uSeed, fi + 3.0));
+    vec2 q = vec2(cos(a) * p.x + sin(a) * p.y, -sin(a) * p.x + cos(a) * p.y);
+    q.y += 0.09 * (vn(vec2(q.x * 6.0 + fi * 9.0, uSeed)) - 0.5);
+    float k = clamp(q.x / len, 0.0, 1.0), wide = 0.062 * (1.0 - k) * (0.55 + 0.9 * vn(vec2(q.x * 11.0, fi + uSeed)));
+    d = min(d, max(abs(q.y) - wide, max(-q.x - 0.03, q.x - len)));
+  }
+  d += 0.014 * (m - 0.5);
+  float a2 = uSeed * 1.9; vec2 g = vec2(cos(a2) * p.x + sin(a2) * p.y, -sin(a2) * p.x + cos(a2) * p.y);
+  float graze = smoothstep(0.50, 0.74, 0.6 * vn(g * vec2(5.0, 34.0) + uSeed) + 0.4 * vn(g * vec2(14.0, 60.0))) * smoothstep(0.86, 0.30, l + 0.3 * (n - 0.5));
+  vec3 bruised = mix(vec3(0.46, 0.20, 0.27), vec3(0.25, 0.10, 0.23), smoothstep(0.35, 0.7, n));
+  if (uLevel < 1.5) {
+    t = T(mix(vec3(0.50, 0.10, 0.09), vec3(0.32, 0.03, 0.04), m), 0.02 * m);
+    alpha = max(graze * 0.62, 0.75 * smoothstep(0.10, 0.0, d));
+  } else {
+    float hole = l - 0.62 - 0.75 * (fbm(dir * 1.7 + uSeed) - 0.5) - 0.07 * (vn(p * 13.0 + uSeed) - 0.5);
+    float thread = 0.07 * smoothstep(0.66, 0.8, vn(vec2(p.x * 30.0, p.y * 7.0) + uSeed)) + 0.07 * smoothstep(0.66, 0.8, vn(vec2(p.x * 7.0, p.y * 30.0) - uSeed));
+    alpha = below(hole, 0.02);
+    t = T(mix(vec3(0.74, 0.50, 0.40), bruised, smoothstep(0.62, 0.15, l + 0.35 * (n - 0.5))), 0.0);
+    t.c = mix(t.c, vec3(0.46, 0.07, 0.07), graze * 0.7);
+    t.c *= 1.0 - 0.75 * smoothstep(-0.16, -0.01, hole + thread);   // the cloth's shadow, and its loose threads
+  }
+  float in1 = below(d, 0.012);
+  alpha = max(alpha, in1);
+  t.c = mix(t.c, mix(vec3(0.74, 0.34, 0.30), vec3(0.55, 0.10, 0.10), m), in1); t.h = mix(t.h, 0.10, in1);       // raised pink lips
+  float in2 = below(d + 0.016, 0.010);
+  t.c = mix(t.c, mix(vec3(0.36, 0.02, 0.025), vec3(0.13, 0.002, 0.006), smoothstep(0.0, 0.03, -d - 0.016)), in2); t.h = mix(t.h, -0.25, in2);
+  alpha *= smoothstep(1.0, 0.9, l);
+}`,
+
+  // living bone, scraped and bloody
+  rawbone: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  alpha = 1.0;
+  vec2 p = uv * uSize; t = boneT(p);
+  t.c = mix(t.c, vec3(0.50, 0.10, 0.08), smoothstep(0.45, 0.75, fbm(p * vec2(1.6, 0.8) + uSeed)) * 0.7);
+  bloody(t, p, 0.3);
+}`,
+
   // The raw end of a limb. uLevel 1 = one bone, 2 = two bones, 3 = a neck. Drawn in a circle of radius 5.
   stump: /* glsl */`
 void recipe(vec2 uv, out T t, out float alpha) {
@@ -808,6 +856,9 @@ export const gashMat = decal(picture('slit', 256, 1024, 2, 10, 2, 8), -6);
 export const chestHoleMat = decal(picture('wound', 512, 512, 2, 2, 4, 6), -8);
 export const stainMat = decal(picture('stain', 256, 256, 2, 2, 0, 0, false), -3, { shininess: 25, specular: 0x2a1414 });
 export const stumpMats = [1, 2, 3].map(level => wet(picture('stump', 256, 256, 10, 10, level, level * 2.3)));
+// [on skin, through cloth], three of each
+export const tearMats = [1, 2].map(level => [1, 2, 3].map(seed => { const m = decal(picture('tear', 256, 256, 2, 2, level, seed * 2.9 + level), -4, { shininess: 45, specular: 0x4a3838 }); m.userData.tear = true; return m; }));
+export const rawBoneMat = wet(picture('rawbone', 128, 256, 6, 12, 0, 4));
 export const organMats = Object.fromEntries(['liver', 'stomach', 'kidney', 'heart', 'lung'].map((k, i) => [k, wet(picture('organ', 512, 256, 31, 15.5, i, i))]));
 export const coreMat = wet(picture('organ', 512, 256, 62, 31, 5, 3));
 export const gutMat = wet(picture('gut', 128, 1024, 17, 100));
@@ -1046,6 +1097,7 @@ float sN(vec3 p) {
   return mix(mix(mix(sH(i), sH(i + vec3(1, 0, 0)), f.x), mix(sH(i + vec3(0, 1, 0)), sH(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(sH(i + vec3(0, 0, 1)), sH(i + vec3(1, 0, 1)), f.x), mix(sH(i + vec3(0, 1, 1)), sH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
+const MARKS = 5;   // bruises on each part
 const SPOTS = 8, tmpM = new THREE.Vector3(), sclM = new THREE.Matrix4();
 // Fire works on the same surfaces: skin (kind 1) reddens, blisters, splits open and
 // chars to a cracked crust; cloth (kind 0) scorches and burns into holes with
@@ -1058,6 +1110,7 @@ export class Soak {
     this.down = { value: down };
     this.mesh = mesh; this.born = []; this.size = []; this.next = 0;
     this.spots = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0));
+    this.marks = Array.from({ length: MARKS }, () => new THREE.Vector4(0, 0, 0, 0)); this.ages = new Array(MARKS).fill(0); this.hits = []; this.bruised = { value: 0 };
     this.inv = new THREE.Matrix4(); this.on = { value: 0 };
     if (mesh.material) this.attach(mesh.material, kind);
   }
@@ -1065,12 +1118,19 @@ export class Soak {
   attach(mat, kind = 0) {
     this.mats.push(mat);
     mat.onBeforeCompile = sh => {
+      if (kind === 1) { sh.uniforms.uBruise = { value: this.marks }; sh.uniforms.uBruiseAge = { value: this.ages }; sh.uniforms.uBruised = this.bruised; }
       sh.uniforms.uSoakDown = this.down; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
       sh.uniforms.uSpots = { value: this.spots }; sh.uniforms.uSoakInv = { value: this.inv }; sh.uniforms.uSoakOn = this.on;
+      if (this.kerf) { sh.uniforms.uKerf = { value: this.kerf.k }; sh.uniforms.uKerfN = { value: this.kerf.n }; }
       if (this.cut) { sh.uniforms.uHoleA = { value: this.cut.a }; sh.uniforms.uHoleB = { value: this.cut.b }; }
       sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + sh.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = `uniform vec4 uSpots[${SPOTS}];
+#if BURN_KIND == 1
+uniform vec4 uBruise[${MARKS}];
+uniform float uBruiseAge[${MARKS}];
+uniform float uBruised;
+#endif
 uniform float uSoakOn, uSoakDown, uBurn, uGlow;
 varying vec3 vSoak;
 float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -1091,6 +1151,10 @@ vec2 sV(vec3 p) {
 }
 #ifdef HOLES
 ${HOLE_GLSL}
+#endif
+#ifdef KERF
+uniform vec4 uKerf; // where along it, half its width, how far from the middle it has got
+uniform vec2 uKerfN;
 #endif
 ` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (uBurn > 0.001) {
@@ -1143,6 +1207,27 @@ if (uBurn > 0.001) {
 #endif
   diffuseColor.rgb = bc;
 }
+#if BURN_KIND == 1
+if (uBruised > 0.5) {
+  // Blood under the skin. It comes up red, goes purple and near-black in the middle,
+  // and a greenish edge creeps out round it.
+  vec3 bq = vSoak + 50.0;
+  float bn = 0.6 * sN(bq * 46.0) + 0.4 * sN(bq * 130.0);
+  for (int i = 0; i < ${MARKS}; i++) {
+    float r = uBruise[i].w;
+    if (r > 0.0) {
+      float bd = length(vSoak - uBruise[i].xyz) / r + (bn - 0.5) * 0.75, old = uBruiseAge[i];
+      if (bd < 1.15) {
+        vec3 tint = mix(vec3(0.95, 0.40, 0.38), mix(vec3(0.50, 0.28, 0.50), vec3(0.24, 0.11, 0.25), smoothstep(0.62, 0.12, bd + 0.25 * (sN(bq * 75.0) - 0.5))), old);
+        float ring = smoothstep(0.62, 0.86, bd) * smoothstep(1.12, 0.92, bd) * smoothstep(0.5, 1.0, old);
+        float k = smoothstep(1.0, 0.45, bd) * (0.45 + 0.45 * old) * (0.75 + 0.25 * sN(bq * 210.0));
+        diffuseColor.rgb *= mix(vec3(1.0), tint, k);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.88, 0.50), ring * 0.45);
+      }
+    }
+  }
+}
+#endif
 if (uSoakOn > 0.5) {
   vec3 sp = vSoak + 50.0;
   float sn = 0.5 * sN(sp * 34.0) + 0.3 * sN(sp * 90.0) + 0.2 * sN(sp * 260.0), soak = 0.0, near = 0.0;
@@ -1176,10 +1261,19 @@ if (uSoakOn > 0.5) {
   raw = mix(raw, vec3(0.13, 0.002, 0.004), smoothstep(0.004, 0.012, hd));
   diffuseColor.rgb = mix(raw, diffuseColor.rgb, smoothstep(0.010, 0.026, hd + 0.012 * hn));
 }
+#endif
+#ifdef KERF
+{
+  // a saw cut: a slot right through the skin, ragged and bloody along its edges
+  float kn = sN((vSoak + 50.0) * 170.0) - 0.5;   // (its edges only ever hang over the slot, never open it wider)
+  float kd = max(abs(vSoak.y - uKerf.x) - uKerf.y + (kn + 0.5) * 0.0022, uKerf.z - dot(vSoak.xz, uKerfN));
+  if (kd < 0.0) discard;
+  diffuseColor.rgb = mix(vec3(0.22, 0.004, 0.008), diffuseColor.rgb, smoothstep(0.001, 0.010, kd + 0.004 * kn));
+}
 #endif`);
     };
-    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}) };
-    const key = 'soak' + kind + (this.cut ? 'h' : '');
+    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}), ...(this.kerf ? { KERF: 1 } : {}) };
+    const key = 'soak' + kind + (this.cut ? 'h' : '') + (this.kerf ? 'k' : '');
     mat.customProgramCacheKey = () => key;
     mat.needsUpdate = true;
   }
@@ -1191,6 +1285,21 @@ if (uSoakOn > 0.5) {
     }
     const i = this.next; this.next = (i + 1) % SPOTS;
     this.spots[i].set(x, y, z, r * 0.35); this.size[i] = r; this.born[i] = time; this.on.value = 1;
+  }
+  // a bruise at (x, y, z) in the part's own space, r metres across its middle
+  bruise(x, y, z, r, time) {
+    for (const h of this.hits) if (tmpM.set(x, y, z).distanceTo(this.marks[h.i]) < Math.min(r, h.r) * 0.6) { h.r = Math.min(0.11, Math.max(r, h.r) * 1.12); return; }   // hit again: it spreads
+    const i = this.hits.length < MARKS ? this.hits.length : this.hits.reduce((a, b) => b.born < a.born ? b : a).i;
+    this.hits[i] = { i, r, born: time };
+    this.marks[i].set(x, y, z, r * 0.5); this.bruised.value = 1;
+  }
+  // a limb has been broken in two: each half keeps the bruises near it
+  splitBruises(other, dn, uq) {
+    for (const h of this.hits) {
+      const m = this.marks[h.i];
+      other.marks[h.i].set(m.x, m.y - dn, m.z, m.w); other.hits[h.i] = { ...h }; other.bruised.value = 1;
+      m.y -= uq;
+    }
   }
   // one more drop on the player: stains grow little by little, and never vanish to make room for new ones
   wet(x, y, z, r, time, most) {
@@ -1204,7 +1313,11 @@ if (uSoakOn > 0.5) {
     for (let i = 0; i < this.size.length; i++) other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10);
   }
   update(time) {
-    if (!this.on.value && this.burn.value <= 0 && !this.cut) return;
+    if (!this.on.value && this.burn.value <= 0 && !this.cut && !this.kerf && !this.bruised.value) return;
+    for (const h of this.hits) {
+      const age = time - h.born;
+      this.marks[h.i].w = h.r * (0.5 + 0.5 * Math.min(1, Math.max(0, age / 5))); this.ages[h.i] = Math.min(1, Math.max(0, age / 16));
+    }
     for (let i = 0; i < this.size.length; i++) {
       const k = Math.min(1, Math.max(0, (time - this.born[i]) / 7));
       this.spots[i].w = this.size[i] * (0.35 + 0.65 * Math.sqrt(k));
@@ -1215,7 +1328,7 @@ if (uSoakOn > 0.5) {
     if (this.metres) this.inv.premultiply(sclM.makeScale(tmpM.setFromMatrixScale(this.mesh.matrixWorld).x, tmpM.y, tmpM.z));
   }
   dispose() { for (const m of this.mats) m.dispose(); }
-  clear() { this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
+  clear() { this.bruised.value = 0; this.hits.length = 0; for (const m of this.marks) m.w = 0; this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
 }
 
 // ---------------------------------------------------------------- wounds that wrap
@@ -1488,7 +1601,7 @@ export class Opening {
     soak.cut = this; soak.attach(torso.material, 0); soak.mats = [...new Set(soak.mats)];
     this.mats = [0, 1, 2].map(k => layerMat(k, soak));
     this.group = new THREE.Group(); torso.add(this.group);
-    const wall = new THREE.Mesh(torso.geometry, this.mats[0]), lining = new THREE.Mesh(torso.geometry, this.mats[1]), cage = new THREE.Mesh(bones, this.mats[2]);
+    const wall = this.wall = new THREE.Mesh(torso.geometry, this.mats[0]), lining = this.lining = new THREE.Mesh(torso.geometry, this.mats[1]), cage = this.cage = new THREE.Mesh(bones, this.mats[2]);
     wall.scale.set(0.975, 0.99, 0.945); lining.scale.set(0.965, 0.985, 0.93); cage.scale.set(0.96, 0.95, 0.93);
     this.group.add(wall, lining, cage);
   }
@@ -1515,4 +1628,93 @@ export class Opening {
   }
   edge(p) { let d = 9; for (let i = 0; i < this.n; i++) d = Math.min(d, this.dist(i, p)); return d; }
   dispose() { this.group.removeFromParent(); for (const m of this.mats) m.dispose(); }
+}
+
+// ---------------------------------------------------------------- things being forced out of shape
+const pD = new THREE.Vector3(), pK = new THREE.Vector3();
+// Push a shape in at a point. at and inward (unit length) are in the shape's own
+// space; if the shape is turned or moved, pass where it sits (pos, quat) and give
+// at and inward in the space it sits in.
+export function pressIn(geo, at, inward, depth, w, pos = null, quat = null) {
+  const P = geo.attributes.position, inv = quat ? wQ.copy(quat).invert().clone() : null, raw = P.array, far = (2.6 * w) ** 2;
+  let moved = false;
+  for (let i = 0; i < P.count; i++) {
+    if (!pos && (raw[i * 3] - at.x) ** 2 + (raw[i * 3 + 1] - at.y) ** 2 + (raw[i * 3 + 2] - at.z) ** 2 > far) continue;
+    moved = true;
+    pD.fromBufferAttribute(P, i);
+    if (quat) pD.applyQuaternion(quat);
+    if (pos) pD.add(pos);
+    const d = pK.subVectors(pD, at).length() / w;
+    if (d > 2.6) continue;
+    // a bowl, with the edge of it pushed up a little
+    const k = depth * (Math.exp(-d * d) - 0.16 * Math.exp(-(((d - 1.55) / 0.42) ** 2)));
+    pD.addScaledVector(inward, k);
+    if (pos) pD.sub(pos);
+    if (inv) pD.applyQuaternion(inv);
+    P.setXYZ(i, pD.x, pD.y, pD.z);
+  }
+  P.needsUpdate = true;
+  return moved;
+}
+// smooth shading again after that, with no seam where a shape's edges meet
+export function reshade(geo) {
+  geo.computeVertexNormals();
+  const P = geo.attributes.position.array, N = geo.attributes.normal.array, n = P.length / 3, first = new Map(), same = new Int32Array(n);
+  // corners in the same place share one normal
+  for (let i = 0, k = 0; i < n; i++, k += 3) {
+    const id = (Math.round(P[k] * 1e4) + 8192) * 268435456 + (Math.round(P[k + 1] * 1e4) + 8192) * 16384 + Math.round(P[k + 2] * 1e4) + 8192, j = first.get(id);
+    if (j === undefined) { first.set(id, i); same[i] = i; } else { same[i] = j; N[j * 3] += N[k]; N[j * 3 + 1] += N[k + 1]; N[j * 3 + 2] += N[k + 2]; }
+  }
+  for (let i = 0; i < n; i++) if (same[i] === i) { const k = i * 3, l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1; N[k] /= l; N[k + 1] /= l; N[k + 2] /= l; }
+  for (let i = 0; i < n; i++) if (same[i] !== i) { const k = i * 3, j = same[i] * 3; N[k] = N[j]; N[k + 1] = N[j + 1]; N[k + 2] = N[j + 2]; }
+  geo.attributes.normal.needsUpdate = true; geo.computeBoundingSphere();
+}
+// a snapped, splintered end of bone (points up +y, broken end at the top)
+export const shardGeo = (() => {
+  const g = new THREE.CylinderGeometry(0.0062, 0.0085, 0.062, 9, 6, true), P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const y = P.getY(i), t = (y + 0.031) / 0.062, a = Math.atan2(P.getZ(i), P.getX(i));
+    if (t > 0.8) P.setY(i, y + 0.013 * Math.sin(a * 2.0 + 0.7) + 0.007 * Math.sin(a * 5.0) - 0.004);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+
+// ---------------------------------------------------------------- sawing through something
+const stripMat = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, specular: 0x6e6060, shininess: 60 });
+const MEAT3 = [0.30, 0.020, 0.018], BONE3 = [0.66, 0.50, 0.36];
+// The slot a saw leaves in a limb: cut faces either side, and at the bottom of it
+// whatever there's still left to cut. n is the way the saw came from (x, z).
+export class Kerf {
+  constructor(mesh, soak, kind, y, nx, nz, r, bone, look) {
+    this.mesh = mesh; this.soak = soak; this.kind = kind; this.r = r; this.bone = bone;
+    this.k = new THREE.Vector4(y, 0.003, r, 0); this.n = new THREE.Vector2(nx, nz);
+    soak.kerf = this; this._wire();
+    const disc = new THREE.CircleGeometry(r * 0.978, 28);
+    this.faces = [1, -1].map(s => { const m = new THREE.Mesh(disc, stumpMats[look]); m.rotation.x = s * Math.PI / 2; mesh.add(m); return m; });
+    const g = this.strip = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(12 * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    g.setIndex([0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6, 8, 9, 10, 9, 11, 10]);
+    this.floor = new THREE.Mesh(g, stripMat); this.floor.frustumCulled = false; mesh.add(this.floor);
+    this.set(0);
+  }
+  _wire() { this.soak.attach(this.mesh.material, this.kind); this.soak.mats = [...new Set(this.soak.mats)]; }
+  inBone(depth) { return Math.abs(1 - 2 * depth) < this.bone / this.r; }
+  set(depth) {
+    const r = this.r, off = r * (1 - 2 * depth), hw = 0.0034 + 0.0030 * depth, y = this.k.x, half = Math.sqrt(Math.max(0, r * r * 0.9 - off * off));
+    this.k.y = hw; this.k.z = off;
+    this.faces[0].position.y = y + hw; this.faces[1].position.y = y - hw;
+    const b = Math.min(half, Math.abs(off) < this.bone ? Math.sqrt(this.bone ** 2 - off * off) : 0), xs = [-half, -b, -b, b, b, half];
+    const P = this.strip.attributes.position, N = this.strip.attributes.normal, C = this.strip.attributes.color, n = this.n;
+    for (let q = 0; q < 3; q++) for (let k = 0; k < 4; k++) {
+      const i = q * 4 + k, x = xs[q * 2 + (k & 1)], c = q === 1 ? BONE3 : MEAT3;
+      P.setXYZ(i, n.x * off - n.y * x, y + (k & 2 ? hw : -hw), n.y * off + n.x * x); N.setXYZ(i, n.x, 0, n.y); C.setXYZ(i, c[0], c[1], c[2]);
+    }
+    P.needsUpdate = N.needsUpdate = C.needsUpdate = true;
+  }
+  dispose() {
+    for (const f of this.faces) f.removeFromParent();
+    this.faces[0].geometry.dispose(); this.floor.removeFromParent(); this.strip.dispose();
+    this.soak.kerf = null; this._wire();
+  }
 }

@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=38';
+import { buffers, warm } from './sfxgen.js?v=39';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -88,7 +88,6 @@ export const sfx = {
   thud(pos) { play('punchBody', pos, 0.9); },
   slice(pos) { play('cut', pos); play('swingMedium', pos, 0.5); },
   boom(pos) { play('explosion', pos, 1.2, 1, 0.08); },
-  grunt() { const f = 150 + Math.random() * 90; tone('sawtooth', f, f * 0.55, 0.22, 0.12); noise(0.18, 0.06, 900, 'bandpass', 500); },
   spawn() { tone('sine', 400, 1200, 0.12, 0.25); tone('triangle', 800, 1600, 0.1, 0.12); },
   tick() { tone('square', 1100, 1100, 0.03, 0.08); },
   hurt() { play('hurt', null, 0.9); },
@@ -107,6 +106,9 @@ export const sfx = {
   swing(weight, speed = 4) { play(['swingLight', 'swingMedium', 'swingHeavy'][weight], null, Math.min(1, 0.35 + speed * 0.08), 0.9 + Math.min(0.3, speed * 0.03), 0.08); },
   bash(pos, vol = 1) { play('bash', pos, vol); },
   stab(pos) { play('stab', pos); },
+  snap(pos, vol = 1) { play('snap', pos, vol, 1, 0.12); },
+  hammer(pos, vol = 1) { play('hammer', pos, vol, 1, 0.06); },
+  rasp(bone, pos, speed) { play(bone ? 'sawBone' : 'sawFlesh', pos, Math.min(1, 0.35 + speed * 0.3), 0.85 + Math.min(0.4, speed * 0.16), 0.06); },
   cut(pos) { play('cut', pos); },
   // a body hitting the floor; strength ~ how fast it landed
   bodyfall(pos, strength = 1) { play('bodyfall', pos, Math.min(1.2, 0.3 + strength * 0.25), 1.05 - Math.min(0.2, strength * 0.04)); },
@@ -256,24 +258,69 @@ export const music = {
 };
 
 // ---------------------------------------------------------------- voices
-// Each event can play any recorded clip listed in voice/manifest.json (see
-// voice/VOICE_LINES.md). Events with nothing recorded get a synthesized cry.
-const VOICE_EVENTS = {"hurt": ["hurt_01", "hurt_02", "hurt_03", "hurt_04", "hurt_05", "hurt_06"], "hurtBad": ["hurt_bad_01", "hurt_bad_02", "hurt_bad_03", "hurt_bad_04"], "stabbed": ["stabbed_01", "stabbed_02", "stabbed_03"], "dismember": ["dismember_02", "dismember_03", "dismember_04"], "dismemberArm": ["dismember_01", "dismember_02", "dismember_03", "dismember_04"], "gutted": ["gutted_01", "gutted_02", "gutted_03"], "heart": ["heart_01", "heart_02"], "die": ["die_01", "die_02", "die_03", "die_04"], "burn": ["burn_start_01", "burn_start_02", "burn_start_03"], "burning": ["burning_01", "burning_02", "burning_03"], "burnDie": ["burn_die_01", "burn_die_02"], "groan": ["hurt_05", "passout_02", "stabbed_03", "hurt_01", "hurt_05"], "groanBad": ["hurt_bad_01", "hurt_bad_04", "stabbed_03", "passout_02", "hurt_05"], "bleeding": ["hurt_bad_02", "stabbed_03"], "cold": ["die_04", "passout_02"], "cough": ["choke_01", "choke_03"], "legs": ["dismember_02"], "throat": ["choke_01"], "choke": ["choke_01", "choke_02", "choke_03"], "passout": ["passout_01", "passout_02"], "wake": ["wake_01", "wake_02"], "grabbed": ["grabbed_01", "grabbed_02", "grabbed_03"], "attack": ["attack_01", "attack_02", "attack_03"], "taunt": ["taunt_01", "taunt_02"], "bomber": ["bomber_01", "bomber_02"]};
+// All recorded (voice/manifest.json lists the files, voice/VOICE_LINES.md the script).
+// There are no made-up voices: no recording, no sound.
+// Every voice is one of the recordings. Each cue is the part of one that's wanted:
+// [file, from, to] in seconds, with the silence (and any words that don't fit) cut off.
+const CUES = {
+  agh: ['hurt_01', 0.11, 0.42], ow: ['hurt_02', 0.03, 0.45], owOw: ['hurt_02', 0.03, 1.28], stopIt: ['hurt_03', 0.05, 1.20], whatFor: ['hurt_04', 0.20, 1.20],
+  nngh: ['hurt_05', 0.11, 0.48], reallyHurt: ['hurt_06', 0.07, 1.05],
+  aaagh: ['hurt_bad_01', 0.07, 0.48], noMore: ['hurt_bad_01', 0.69, 1.72], aaaghNoMore: ['hurt_bad_01', 0.07, 1.72], bleeding: ['hurt_bad_02', 0.05, 2.04],
+  why: ['hurt_bad_03', 0.11, 1.98], helpMe: ['hurt_bad_04', 0.18, 1.76],
+  ghk: ['stabbed_01', 0.05, 0.42], inMe: ['stabbed_01', 0.05, 1.48], getItOut: ['stabbed_02', 0.04, 1.68], ohGod: ['stabbed_03', 0.07, 0.68], ohGodOhGod: ['stabbed_03', 0.07, 1.60],
+  myArm: ['dismember_01', 0.09, 2.16], myLeg: ['dismember_02', 0.07, 1.32], putItBack: ['dismember_03', 0.38, 2.60], scream: ['dismember_04', 0.42, 2.04],
+  isThatMine: ['gutted_01', 0.16, 2.86], holdItIn: ['gutted_02', 0.08, 2.62], wetScream: ['gutted_03', 0.12, 0.90],
+  gasp: ['heart_01', 0.07, 0.56], lastGasp: ['heart_01', 0.07, 1.22], myHeart: ['heart_02', 0.08, 2.54],
+  notLikeThis: ['die_01', 0.07, 1.38], rattle: ['die_02', 0.08, 2.06], tellMom: ['die_03', 0.10, 2.16], gettingCold: ['die_04', 0.14, 2.14],
+  fire: ['burn_start_01', 0.04, 2.66], putItOut: ['burn_start_02', 0.10, 1.74], itBurns: ['burn_start_03', 0.14, 1.90], highScream: ['burning_01', 0.11, 1.24],
+  helpHelp: ['burning_02', 0.09, 1.88], water: ['burning_03', 0.34, 2.82], burnScream: ['burn_die_01', 0.26, 2.16], cantBreathe: ['burn_die_02', 0.36, 3.16],
+  gag: ['choke_01', 0.20, 1.28], hack: ['choke_01', 0.20, 0.60], splutter: ['choke_01', 0.84, 1.28], letGo: ['choke_02', 0.12, 3.76], gasping: ['choke_03', 0.08, 1.22], gasping2: ['choke_03', 1.60, 3.12],
+  goLimp: ['passout_01', 0.42, 2.30], mmh: ['passout_02', 0.26, 1.02], ugh: ['wake_01', 0.28, 1.08], whatHappened: ['wake_01', 0.28, 2.40], myHead: ['wake_02', 0.28, 3.02],
+  putMeDown: ['grabbed_01', 0.14, 1.36], letGoOfMe: ['grabbed_02', 0.10, 0.92], whoa: ['grabbed_03', 0.07, 1.38],
+  grunt: ['attack_01', 0.17, 0.74], overHere: ['attack_02', 0.15, 1.28], mine: ['attack_03', 0.28, 0.84],
+  cantHide: ['taunt_01', 0.38, 2.22], missed: ['taunt_02', 0.14, 0.88], forTheLab: ['bomber_01', 0.12, 1.16], inPieces: ['bomber_02', 0.16, 2.26],
+};
+// What can be said when, and how loud (0.34 screamed, 0.24 spoken, 0.16 weak).
+const LINES = {
+  punched: [0.22, 'ow', 'nngh', 'stopIt', 'whatFor', 'reallyHurt', 'owOw'],   // fists: annoyed more than scared
+  hurt: [0.26, 'agh', 'ow', 'nngh', 'agh', 'owOw', 'aaagh'],                   // a real wound
+  hurtBad: [0.32, 'aaagh', 'aaaghNoMore', 'why', 'helpMe', 'noMore'],
+  stabbed: [0.26, 'inMe', 'getItOut', 'ohGodOhGod'],                           // the blade is still in them
+  broken: [0.34, 'aaagh', 'scream', 'highScream', 'aaaghNoMore'],              // a bone goes
+  agony: [0.34, 'scream', 'highScream', 'noMore', 'helpMe', 'aaagh', 'wetScream'],   // being sawn
+  dismember: [0.34, 'myLeg', 'putItBack', 'scream'], dismemberArm: [0.34, 'myArm', 'putItBack', 'scream'],
+  legs: [0.28, 'myLeg'],                                                        // shot through the spine
+  gutted: [0.26, 'isThatMine', 'holdItIn', 'wetScream'], holdIn: [0.2, 'holdItIn'],
+  groan: [0.16, 'nngh', 'mmh', 'ugh', 'ohGod', 'ghk'], groanBad: [0.24, 'ohGodOhGod', 'noMore', 'ugh', 'nngh', 'helpMe'],
+  bleeding: [0.28, 'bleeding'], cold: [0.16, 'gettingCold', 'mmh', 'ugh'],
+  breath: [0.2, 'cantBreathe', 'gasping', 'gasping2', 'cantBreathe'], cough: [0.2, 'hack', 'splutter', 'gag'], retch: [0.24, 'gag', 'splutter'],
+  throat: [0.3, 'gag'], choke: [0.22, 'gag', 'letGo', 'gasping', 'gasping2'],
+  heart: [0.26, 'lastGasp', 'myHeart'],
+  die: [0.22, 'rattle', 'rattle', 'gasp', 'notLikeThis'],                      // quick
+  dieSlow: [0.18, 'gettingCold', 'tellMom', 'notLikeThis', 'rattle'],          // bled out
+  burn: [0.34, 'fire', 'putItOut', 'itBurns'], burning: [0.34, 'highScream', 'helpHelp', 'water'], burnDie: [0.28, 'burnScream', 'cantBreathe'],
+  passout: [0.18, 'goLimp', 'mmh'], wake: [0.2, 'whatHappened', 'myHead'],
+  grabbed: [0.26, 'putMeDown', 'letGoOfMe', 'whoa'], attack: [0.26, 'grunt', 'grunt', 'overHere', 'mine'], taunt: [0.26, 'cantHide', 'missed'], bomber: [0.3, 'forTheLab', 'inPieces'],
+};
 const voiceBufs = {};
 let voicesLoaded = false, voicesPlaying = 0;
 const listener = { x: 0, y: 1.6, z: 0, yaw: 0 };
+// The files start downloading as soon as the page opens; they can only be
+// unpacked once the game has been started and there's an audio context.
+const voiceFiles = (async () => {
+  try {
+    const list = await (await fetch('voice/manifest.json', { cache: 'no-cache' })).json(), files = [], left = [...list];
+    const next = async () => { for (let f; (f = left.shift());) try { files.push([f, await (await fetch('voice/' + f)).arrayBuffer()]); } catch { /* a missing file just isn't said */ } };
+    await Promise.all(Array.from({ length: 6 }, next));
+    return files;
+  } catch { return []; }   // no recordings, no voices
+})();
 async function loadVoices() {
   if (voicesLoaded) return;
   voicesLoaded = true;
-  try {
-    const list = await (await fetch('voice/manifest.json', { cache: 'no-cache' })).json();
-    for (const file of list) {
-      try {
-        const buf = await ac.decodeAudioData(await (await fetch('voice/' + file)).arrayBuffer());
-        voiceBufs[file.replace(/\.[a-z0-9]+$/i, '')] = buf;
-      } catch { /* a missing or broken file just falls back to the synth */ }
-    }
-  } catch { /* no manifest: synth only */ }
+  await Promise.all((await voiceFiles).map(async ([file, bytes]) => {
+    try { voiceBufs[file.replace(/\.[a-z0-9]+$/i, '')] = await ac.decodeAudioData(bytes); } catch { /* a broken one neither */ }
+  }));
 }
 // left/right and distance from the player
 function spatial(pos) {
@@ -284,22 +331,19 @@ function spatial(pos) {
   pan.connect(g).connect(fxOut);
   return pan;
 }
-// a crude vocal cry: buzzy source through a couple of vowel-ish filters
-function cry(out, f0, f1, dur, vol, wobble = 0) {
-  const t = ac.currentTime, o = ac.createOscillator(), f = ac.createBiquadFilter(), f2 = ac.createBiquadFilter(), g = ac.createGain();
-  o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f1, t + dur);
-  if (wobble) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 7; lg.gain.value = wobble; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + dur); }
-  f.type = 'bandpass'; f.frequency.value = 800; f.Q.value = 3; f2.type = 'bandpass'; f2.frequency.value = 1300; f2.Q.value = 4;
-  g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.04); g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(f).connect(g); o.connect(f2).connect(g); g.connect(out);
-  o.start(t); o.stop(t + dur + 0.05);
+// how loud a cue was recorded, at its loudest; some are forty times quieter than others
+const cueLoud = {};
+function loudness(id) {
+  if (cueLoud[id]) return cueLoud[id];
+  const [file, from, to] = CUES[id], b = voiceBufs[file], d = b.getChannelData(0), H = Math.floor(b.sampleRate / 25);
+  let most = 1e-4;
+  for (let k = Math.floor(from * b.sampleRate); k + H < Math.min(d.length, to * b.sampleRate); k += H) {
+    let e = 0; for (let i = k; i < k + H; i += 2) e += d[i] * d[i];
+    most = Math.max(most, Math.sqrt(e / (H / 2)));
+  }
+  return cueLoud[id] = most;
 }
-function breath(out, dur, vol, freq) {
-  const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  src.buffer = noiseBuf; src.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.5;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(f).connect(g).connect(out); src.start(t); src.stop(t + dur);
-}
+const lastCue = {};
 export const audioCtx = () => ctx();
 sfx.reverb = cfg => {
   verbWant = cfg;
@@ -320,48 +364,33 @@ sfx.place = (pan, gain, pos, vol = 1) => {
 sfx.setListener = (x, y, z, yaw) => { listener.x = x; listener.y = y; listener.z = z; listener.yaw = yaw; };
 sfx.loadVoices = () => { if (ac) loadVoices(); };
 // type: who's speaking (giants and bosses deeper, runners higher); scale: body size
+// Only ever the recordings: if there isn't one ready, nothing is said. Returns null then.
 sfx.voice = (ev, pos, type, scale = 1) => {
-  if (!ac || voicesPlaying > 3) return;
+  if (!ac || voicesPlaying > 3 || !LINES[ev]) return null;
+  const [loud, ...all] = LINES[ev], ready = all.filter(id => voiceBufs[CUES[id][0]]);
+  if (!ready.length) return null;
+  // not the same one twice running
+  const fresh = ready.filter(id => id !== lastCue[ev]), pick = fresh.length ? fresh : ready, id = lastCue[ev] = pick[Math.floor(Math.random() * pick.length)];
   voicesPlaying++; setTimeout(() => voicesPlaying--, 900);
-  // everything goes through one gain so the line can be cut off when the speaker says something more important
-  const out = ac.createGain(), pitch = (type === 'runner' ? 1.15 : 1) / scale;
-  out.connect(spatial(pos));
-  const line = { end: ac.currentTime + 1.1, stop() { out.gain.setTargetAtTime(0, ac.currentTime, 0.03); line.end = 0; } };
-  const recorded = (VOICE_EVENTS[ev] || []).filter(id => voiceBufs[id]);
-  if (recorded.length) {
-    const src = ac.createBufferSource();
-    src.buffer = voiceBufs[recorded[Math.floor(Math.random() * recorded.length)]];
-    // a cut throat: the same choking, deeper, wetter and closer (that take is a quiet one)
-    const rate = pitch * (ev === 'throat' ? 0.86 + Math.random() * 0.05 : 1);
-    src.playbackRate.value = rate;
-    if (ev === 'throat') {
-      const low = ac.createBiquadFilter(), top = ac.createBiquadFilter(), g = ac.createGain();
-      low.type = 'peaking'; low.frequency.value = 420; low.Q.value = 0.8; low.gain.value = 7;
-      top.type = 'highshelf'; top.frequency.value = 3500; top.gain.value = -6; g.gain.value = 2.4;
-      src.connect(low).connect(top).connect(g).connect(out);
-    } else if (ev === 'groan' || ev === 'cold') {
-      const g = ac.createGain(); g.gain.value = 0.7; src.connect(g).connect(out);
-    } else src.connect(out);
-    src.start();
-    line.end = ac.currentTime + src.buffer.duration / rate;
-    return line;
-  }
-  const p = pitch * (0.9 + Math.random() * 0.2);
-  switch (ev) {
-    case 'hurt': case 'attack': case 'taunt': case 'grabbed': cry(out, 190 * p, 140 * p, 0.2, 0.35); break;
-    case 'hurtBad': case 'stabbed': case 'gutted': cry(out, 260 * p, 380 * p, 0.55, 0.4, 12); break;
-    case 'dismember': case 'dismemberArm': case 'burn': case 'burning': cry(out, 340 * p, 560 * p, 0.9, 0.45, 25); break;
-    case 'die': case 'heart': cry(out, 220 * p, 80 * p, 0.8, 0.35); breath(out, 0.9, 0.15, 500); break;
-    case 'burnDie': cry(out, 420 * p, 120 * p, 1.1, 0.4, 20); break;
-    case 'groan': case 'groanBad': case 'bleeding': case 'cold': cry(out, 130 * p, 95 * p, 0.8, 0.22, 4); break;
-    case 'legs': cry(out, 300 * p, 420 * p, 0.8, 0.4, 15); break;
-    case 'cough': case 'throat': case 'choke': for (let i = 0; i < 4; i++) setTimeout(() => breath(out, 0.12, 0.35, 350), i * 140); break;
-    case 'passout': breath(out, 1.2, 0.25, 400); break;
-    case 'wake': cry(out, 120 * p, 170 * p, 0.6, 0.25); break;
-    case 'bomber': cry(out, 240 * p, 300 * p, 0.5, 0.4, 6); break;
-    default: cry(out, 200 * p, 160 * p, 0.25, 0.3);
-  }
-  return line;
+  const [file, from, to] = CUES[id], pitch = (type === 'runner' ? 1.15 : 1) / scale * (0.97 + Math.random() * 0.06);
+  // a cut throat: the choking, deeper and wetter
+  const wet = ev === 'throat', rate = pitch * (wet ? 0.86 : 1), secs = (to - from) / rate, t = ac.currentTime;
+  const src = ac.createBufferSource(), level = ac.createGain(), out = ac.createGain();
+  src.buffer = voiceBufs[file]; src.playbackRate.value = rate;
+  // brought to the right volume, and eased in and out so a cut never clicks
+  const vol = Math.min(18, loud / loudness(id));
+  level.gain.setValueAtTime(0, t); level.gain.linearRampToValueAtTime(vol, t + 0.012);
+  level.gain.setValueAtTime(vol, t + Math.max(0.02, secs - 0.07)); level.gain.linearRampToValueAtTime(0, t + secs);
+  if (wet) {
+    const low = ac.createBiquadFilter(), top = ac.createBiquadFilter();
+    low.type = 'peaking'; low.frequency.value = 420; low.Q.value = 0.8; low.gain.value = 7;
+    top.type = 'highshelf'; top.frequency.value = 3500; top.gain.value = -6;
+    src.connect(low).connect(top).connect(level);
+  } else src.connect(level);
+  level.connect(out).connect(spatial(pos));
+  src.start(t, from, to - from);
+  // one gain at the end, so the line can be cut off when there's something more important to say
+  return { id, end: t + secs, stop() { out.gain.setTargetAtTime(0, ac.currentTime, 0.03); this.end = 0; } };
 };
 sfx.now = () => ac ? ac.currentTime : 0;
 

@@ -1,11 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=38';
-import { Dummy, faceTex } from './ragdoll.js?v=38';
-import { Gore } from './gore.js?v=38';
-import { bakeInsides, BodyBlood, Soak } from './insides.js?v=38';
-import { sfx, music } from './audio.js?v=38';
-import { Explosions } from './explode.js?v=38';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=38';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=39';
+import { Dummy, faceTex } from './ragdoll.js?v=39';
+import { Gore } from './gore.js?v=39';
+import { bakeInsides, BodyBlood, Soak } from './insides.js?v=39';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=39';
+import { sfx, music } from './audio.js?v=39';
+import { Explosions } from './explode.js?v=39';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=39';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -17,6 +18,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
+makeToolMats(renderer);
 bakeInsides(renderer);   // draw the textures for wounds, organs and cut faces
 
 const scene = new THREE.Scene();
@@ -535,7 +537,7 @@ function spawnDummy(x, z, type = 'dummy') {
   x ??= (Math.random() - 0.5) * 10; z ??= -4.2 - Math.random() * 3;
   const head = headPos();
   const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), typeof type === 'object' ? type : DUMMY_TYPES[type]);
-  d.onTear = tearSound;
+  d.onTear = tearSound; d.onSnap = at => sfx.snap(at);
   d.onDeath = () => { addKill(); if (SV.on) SV.kills++; };
   const o = typeof type === 'object' ? type : DUMMY_TYPES[type];
   d.noPickup = !!o?.noPickup; d.mute = !!o?.mute;
@@ -633,6 +635,7 @@ function blast(c, R = 5, rocket = false, enemy = false) {
       gore.spray(d.p.chest.pos, UP, 30, 5, 1.2);
       gore.gibs(d.p.chest.pos, 5, [0x8a0f0f, 0x7a1414, 0xa01818, d.skin, 0xe8dcc0]);
     }
+    for (let n = dist < R * 0.7 ? 2 : 1; n > 0; n--) { const limbs = d.bones.filter(b => b.mesh && !b.broken && !b.severed); if (limbs.length && Math.random() < 0.7) d.breakBone(limbs[Math.floor(Math.random() * limbs.length)], 0.3 + Math.random() * 0.4, Math.random() < 0.5); }
     if (dist < R * 0.8) d.vit.blown(c); else d.vit.feel(0.5, { name: 'head' });
     if (d.hp <= 0) d.die();
   }
@@ -720,6 +723,8 @@ const GUNS = {
   katana: { name: 'Katana', len: 0.98, melee: true, blade: 0.22, dmg: 6, halves: true },
   bat: { name: 'Baseball bat', len: 0.8, melee: true, blade: 0.3, dmg: 1, blunt: true },
   chainsaw: { name: 'Chainsaw', len: 0.78, melee: true, saw: true, blade: 0.32, tiltVR: 0.3, tiltDesk: 0.15, thrust: true },
+  hammer: { name: 'Hammer', len: 0.31, melee: true, blade: 0.78, dmg: 1, blunt: true, chop: true, tiltDesk: 0.1 },
+  handsaw: { name: 'Hand saw', len: 0.5, melee: true, handsaw: true, blade: 0.16, dmg: 1, tiltVR: 0.45, tiltDesk: 0.1, thrust: true },
   // spawn-gun only: these never go on the table
   sniper: { extra: true, twoHand: true, name: 'Sniper rifle', len: 1.05, cool: 1.1, pellets: 1, spread: 0.001, dmg: 6, push: 9, kick: 0.9, gib: true, pierce: true, sound: 'sniper', muzzle: [0, 0.045, -1.02] },
   minigun: { extra: true, twoHand: true, name: 'Minigun', len: 0.85, auto: true, cool: 0.035, pellets: 1, spread: 0.035, dmg: 0.9, push: 2.5, kick: 0.04, spin: true, sound: 'minigun', muzzle: [0, 0, -0.86] },
@@ -739,7 +744,7 @@ const GRIPS = {
   knife: [[0, 0, -0.03], HANDLE], machete: [[0, 0, -0.04], HANDLE], katana: [[0, 0, -0.07], HANDLE], bat: [[0, 0, -0.02], HANDLE],
   chainsaw: [[0, -0.03, 0.06], -0.2],
   sniper: [[0, -0.04, 0.02], -0.25], minigun: [[0, 0.075, 0.08], HANDLE + 0.2], launcher: [[0, -0.04, 0.02], -0.22], crossbow: [[0, -0.04, 0.05], -0.25],
-  flamethrower: [[0, -0.04, 0.02], -0.22], axe: [[0, 0, -0.05], HANDLE], sledge: [[0, 0, -0.08], HANDLE],
+  flamethrower: [[0, -0.04, 0.02], -0.22], hammer: [[0, 0, -0.01], HANDLE], handsaw: [[0, 0, -0.012], -0.15], axe: [[0, 0, -0.05], HANDLE], sledge: [[0, 0, -0.08], HANDLE],
 };
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
@@ -881,6 +886,8 @@ function buildToolMesh(kind) {
       box(g, M.wood, 0.034, 0.03, 0.8, 0, 0, -0.38); for (let i = 0; i < 5; i++) box(g, M.rubber, 0.036, 0.032, 0.012, 0, 0, 0.0 - i * 0.03);
       box(g, M.red, 0.008, 0.14, 0.09, 0, 0.065, -0.77); box(g, M.steel, 0.006, 0.17, 0.03, 0, 0.07, -0.73);         // head, edge
       box(g, M.red, 0.02, 0.1, 0.03, 0, -0.06, -0.78, 0.4); break;                                                       // pick
+    case 'hammer': return buildHammer();
+    case 'handsaw': return buildSaw();
     case 'sledge':
       cyl(g, M.wood, 0.018, 0.02, 0.9, 0, 0, -0.42); for (let i = 0; i < 5; i++) cyl(g, M.rubber, 0.022, 0.022, 0.014, 0, 0, -0.0 - i * 0.03);
       { const head = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.24), M.dark); head.rotation.x = Math.PI / 2; head.position.set(0, 0, -0.86); g.add(head);
@@ -917,7 +924,7 @@ function removeTool(t) {
 }
 function resetItems() {
   for (const t of [...tools]) removeTool(t);
-  DEFAULT_TOOLS.forEach((k, i) => makeTool(k, -1.9, 0.96, 0.3 - i * 0.33));
+  DEFAULT_TOOLS.forEach((k, i) => makeTool(k, -1.9, 0.96, 0.3 - i * 3.65 / (DEFAULT_TOOLS.length - 1)));
   for (const b of balls) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
   balls.length = 0;
   spawnBall(1.6, 0.3, -0.6, 0x2f7fd1); spawnBall(2.0, 0.3, -0.9, 0xe0c020);
@@ -1697,6 +1704,7 @@ function grab(h) {
     t.held = h; t.a.pinned = t.b.pinned = true; h.hasTip = false;
   }
   else {
+    h.grabbedAt = performance.now(); h.wrench = false;
     best.p.pinned = true; h.holdDist = Math.max(0.6, Math.min(1.6, best.dist ?? 0.9));
     const b = best.p.body;
     if (b instanceof Dummy && (b.bleeding || b.hp < 60)) bloody(h, 0.3);
@@ -1843,7 +1851,12 @@ function updateHand(h, dt) {
     const u = h.held?.tool?.embed ? 1 : h.jab > 0 ? Math.sin(Math.PI * (1 - h.jab / 0.22)) : 0;
     if (h.held?.type === 'particle') tv.set(0, 0, -h.holdDist);
     else tv.set(0.22, -0.2, -0.45 - u * 0.65);
-    if (h.held?.tool?.def.melee && !h.held.tool.def.thrust) {
+    if (h.held?.tool?.def.chop) {
+      // up over the shoulder and down
+      const v = h.jab > 0 ? 1 - h.jab / 0.22 : 0, sw = 0.75 - 1.75 * Math.sin(v * Math.PI / 2) * (h.jab > 0 ? 1 : 0);
+      tv.set(0.17, -0.14 + 0.12 * (1 - v) * (h.jab > 0 ? 1 : 0), -0.46 - u * 0.42);
+      h.quat.multiply(tq.setFromAxisAngle(X_AXIS, sw));
+    } else if (h.held?.tool?.def.melee && !h.held.tool.def.thrust) {
       // swing the blade across the view
       const sw = h.jab > 0 ? 1.1 - 2.2 * (1 - h.jab / 0.22) : 1.1;
       tv.set(0.22 - (1.1 - sw) * 0.2, -0.2, -0.5 - u * 0.4);
@@ -1851,6 +1864,7 @@ function updateHand(h, dt) {
     }
     h.pos.copy(tv).applyQuaternion(camera.getWorldQuaternion(tq)).add(h.aimFrom);
     if (h.slit) throatMove(h, dt);
+    if (h.held?.tool?.def.handsaw) sawMove(h, dt);
     h.glove.visible = started && !inVR;
     h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0;
   }
@@ -1891,6 +1905,7 @@ function updateHand(h, dt) {
     if (paused) h.hasTip = false;
     else if (t.embed) { h.hasTip = false; updateEmbed(h, t); }
     else if (t.def.saw) saw(h, t, dt);
+    else if (t.def.handsaw) handSaw(h, t, dt);
     else if (t.def.melee) melee(h, t, dt);
     else {
       t.cool -= dt;
@@ -1906,6 +1921,14 @@ function updateHand(h, dt) {
     }
   } else if (held?.type === 'particle') {
     held.p.pos.copy(h.pos); held.p.prev.copy(h.pos);
+    // Snap whatever you're holding. Desktop: click. VR: squeeze the trigger and wrench it.
+    const b = held.p.body;
+    if (!h.trigger) h.wrench = performance.now() - (h.grabbedAt ?? 0) > 300;
+    else if (h.wrench && b instanceof Dummy && held.p.name !== 'organ' && held.p.name !== 'gut' && (h.ctrl ? h.vel.length() > 2.1 : !h.wasTrigger)) {
+      h.wrench = false;
+      const p = held.p, limb = b.bones.find(x => x.b === p && x.mesh && !x.broken) ?? b.bones.find(x => x.a === p && x.mesh && !x.broken && x.name !== 'head');
+      if (p.name === 'neck' || p.name === 'head' ? b.snapNeck(Math.random() < 0.5 ? 1 : -1) : b.breakBone(limb, 0.5, Math.random() < 0.4)) { pulse(h, 1, 160); b.stun = 1; }
+    }
     // squeeze an organ until it bursts
     if (held.p.name === 'organ' && h.trigger && !h.wasTrigger && held.p.body.crushOrgan(held.p)) {
       h.held = null; sfx.squish(h.pos); sfx.splat(h.pos); pulse(h, 1, 140); bloody(h, 0.5); h.drip = 8;
@@ -2009,7 +2032,6 @@ function fire(h, t) {
       fleshAt ??= hitPt.clone();
       gore.spray(hitPt, dirV, 9, 6, 0.35);
       gore.spray(hitPt, tv.copy(dirV).negate(), 4, 2, 0.6);
-      if (d.alive && Math.random() < 0.5) sfx.grunt();
       if (def.pellets > 1) {
         // pellets that land on the same part are drawn as one torn-out chunk
         const key = r.bone ?? d;
@@ -2150,7 +2172,7 @@ function melee(h, t, dt) {
     const n = Math.min(70, (def.blunt ? 16 + def.dmg * 2 : 22 + def.dmg * 3) * (part === 'head' ? 1.5 : 1));
     hurtPlayer(rp, n, tv.copy(tipVel).normalize().multiplyScalar(def.blunt ? 2.5 : 1));
     gore.spray(h.tip, tv2.copy(tipVel).normalize(), def.blunt ? 5 : 12, 3, 0.6);
-    sfx.grunt(); def.blunt ? sfx.bash(h.tip) : sfx.cut(h.tip); bloody(h, 0.15); pulse(h, 1, 70);
+    def.blunt ? sfx.bash(h.tip) : sfx.cut(h.tip); bloody(h, 0.15); pulse(h, 1, 70);
   }
   const stab = !def.blunt && thrust > 1.4 && thrust > speed * 0.7;
   throats.clear();
@@ -2193,7 +2215,6 @@ function melee(h, t, dt) {
       d.sliceCd = 0.25;
       tv.copy(tipVel).normalize();
       const at = hit ? (hit.name === 'head' ? hit.b.pos : tv3.addVectors(hit.a.pos, hit.b.pos).multiplyScalar(0.5)) : h.tip;
-      if (d.alive) sfx.grunt();
       bloody(h, 0.15); pulse(h, 1, 70);
       if (stab) {
         gore.spray(h.tip, tv2.copy(bladeDir).negate(), 14, 3, 0.7);
@@ -2205,13 +2226,7 @@ function melee(h, t, dt) {
         return;
       }
       if (def.blunt) {
-        if (speed > 4) { gore.spray(at, tv, 8, 3, 0.7); backSpatter(at, h, 5); }
-        d.hit(hit, def.dmg, tv2.copy(tv).multiplyScalar(Math.min(def.heavy ? 22 : 12, speed * (def.heavy ? 3 : 1.6))), at);
-        if (def.heavy && hit?.name === 'head' && speed > 4) d.explodeHead();
-        if (hit?.name === 'head') d.bruise = Math.min(3, d.bruise + 0.5);
-        d.hp -= 20; d.vit.feel(def.heavy ? 0.5 : 0.28, hit); if (d.hp <= 0) d.die();
-        if (speed > 3.6) d.knockdown(2.5 + Math.random());
-        sfx.bash(at, Math.min(1.2, 0.5 + speed * 0.1));
+        bluntHit(h, t, d, hit, tv.clone(), speed);
       } else {
         gore.spray(at, tv, 16, 4, 0.6); backSpatter(at, h, 9);
         d.addWound(hit, at, tv, 'slash', def.dmg >= 4);
@@ -2223,6 +2238,160 @@ function melee(h, t, dt) {
     }
   }
   h.prevTip.copy(h.tip);
+}
+
+// Hammers and bats. What they land on caves in: skulls dent and then burst, ribs
+// crack, limbs snap, hands and feet are pulped. The claw of the hammer goes in.
+//              [how deep a dent, how wide, how hard on ribs, speed to break a limb, chance]
+const BLUNT = { heavy: [0.050, 0.060, 1.7, 3, 0.95], hammer: [0.034, 0.030, 0.95, 3.8, 0.65], bat: [0.024, 0.046, 0.75, 4.8, 0.6] };
+function bluntHit(h, t, d, hit, dir, speed) {
+  const def = t.def, head = hit?.name === 'head', ham = t.kind === 'hammer', [deep, wide, force, snapAt, odds] = BLUNT[def.heavy ? 'heavy' : ham ? 'hammer' : 'bat'];
+  const A = head ? hit.b.pos : hit ? hit.a.pos : d.p.pelvis.pos, B = hit ? hit.b.pos : d.p.neck.pos;
+  segSeg(bladeA, h.tip, A, B);
+  const along = segSeg.t, at = bladeA.clone().lerp(h.tip, segSeg.s), k = Math.max(0.6, Math.min(1.5, speed / 6));
+  if (ham && tv2.set(0, 1, 0).applyQuaternion(t.mesh.quaternion).dot(dir) > 0.4) {
+    // swung claw first: two steel points, and then it's wrenched back out
+    gore.spray(at, dir, 14, 3, 0.7); backSpatter(at, h, 14);
+    d.addWound(hit, at, dir, 'stab', true);
+    d.stab(hit, tv2.copy(dir).multiplyScalar(2.5));
+    if (head && speed > 4.5) d.breakHead(at, dir);
+    sfx.stab(at); if (head) sfx.snap(at, 0.8);
+    return;
+  }
+  if (speed > 3.6) { gore.spray(at, dir, head ? 12 : 5, 3, 0.7); backSpatter(at, h, head ? 10 : 5); }
+  d.hit(hit, def.dmg, tv2.copy(dir).multiplyScalar(Math.min(def.heavy ? 22 : 12, speed * (def.heavy ? 3 : 1.6))), at, { blunt: true });
+  let dent = null;
+  if (head) {
+    d.bruise = Math.min(3, d.bruise + 0.5);
+    if (speed > 3.4) dent = def.heavy && speed > 8 ? 'burst' : d.crushHead(at, dir, deep * k, wide);
+    if (dent === 'burst') { d.explodeHead(); sfx.splat(at); sfx.squish(at); }
+    else if (dent && d.alive && !d.boss && Math.random() < 0.3) { d.state = 'out'; d.outT = 6 + Math.random() * 5; }
+  } else if (hit) {
+    if (hit.extra && along > 0.84 && (def.heavy || ham) && speed > 3.4 && d.crushEnd(hit)) sfx.squish(at);
+    else if (speed > snapAt && Math.random() < odds) d.breakBone(hit, along, def.heavy || Math.random() < 0.35);
+  } else if (speed > 3.2 && d.crushTorso(at, dir, deep * k, wide * 1.35, force * k)) pulse(h, 1, 120);
+  if (hit && !head) d.bruiseAt(at, dir, wide * 1.2 + 0.015, hit, speed > 4.5);
+  d.hp -= def.heavy ? 22 : 16; d.vit.feel(def.heavy ? 0.5 : 0.3, hit); if (d.hp <= 0) d.die();
+  if (speed > 3.6) d.knockdown(2.5 + Math.random());
+  if (ham) { sfx.hammer(at, Math.min(1.2, 0.5 + speed * 0.1)); if (dent) sfx.snap(at, 0.7); } else sfx.bash(at, Math.min(1.2, 0.5 + speed * 0.1));
+}
+
+// ---- the hand saw. No swinging: lay the teeth on something and work it back
+// and forth. Only the strokes cut. Skin and meat go easily; bone takes real work.
+const swA = new V3(), swB = new V3(), swY = new V3(), swP = new V3(), swL = new V3(), swD = new V3(), swK = new V3(), swE = new V3(), swN = new V3();
+const limbOf = (d, b) => b.name === 'head' ? d.neckMesh : b.mesh;
+const limbR = (d, b) => b.name === 'head' ? d.neckR : b.r;
+function handSaw(h, t, dt) {
+  h.hasTip = false;
+  swY.set(0, 1, 0).applyQuaternion(t.mesh.quaternion);
+  swA.copy(t.a.pos).lerp(t.b.pos, t.def.blade).addScaledVector(swY, -0.047); swB.copy(t.b.pos).addScaledVector(swY, -0.047);   // the line of the teeth
+  bladeDir.subVectors(swB, swA).normalize();
+  const gap = (d, b) => {
+    if (b.name === 'head') { const m = d.neckMesh; swK.set(0, -0.03 * d.s, 0).applyQuaternion(m.quaternion).add(m.position); swE.set(0, 0.04 * d.s, 0).applyQuaternion(m.quaternion).add(m.position); return Math.sqrt(segSeg(swA, swB, swK, swE)) - limbR(d, b); }
+    return Math.sqrt(segSeg(swA, swB, b.a.pos, b.b.pos)) - limbR(d, b);
+  };
+  let cur = t.cutting;
+  if (cur && (cur.d.gone || !cur.d.bones.includes(cur.bone) || !limbOf(cur.d, cur.bone)?.visible || gap(cur.d, cur.bone) > 0.06)) cur = t.cutting = null;
+  if (!cur) {
+    let best = 0.016;
+    for (const d of dummies) for (const b of d.bones) {
+      if (!limbOf(d, b)?.visible || (b.name === 'head' && (b.severed || d.headGone))) continue;
+      const g = gap(d, b);
+      if (g < best) { best = g; cur = t.cutting = { d, bone: b, last: null, rasp: 0, run: 0 }; }
+    }
+  }
+  if (!cur) { sawTrunk(h, t, dt); return; }
+  const { d, bone } = cur, mesh = limbOf(d, bone);
+  gap(d, bone); swP.lerpVectors(swA, swB, segSeg.s);
+  // the blade as the limb sees it, so it doesn't matter which one is moving
+  qInv.copy(mesh.quaternion).invert();
+  swL.copy(swA).sub(mesh.position).applyQuaternion(qInv); swD.copy(bladeDir).applyQuaternion(qInv);
+  const last = cur.last;
+  cur.last = swL.clone();
+  if (!last) return;
+  const stroke = swE.subVectors(swL, last).dot(swD), go = Math.abs(stroke), speed = go / Math.max(dt, 1e-4);
+  swK.copy(swP).sub(mesh.position).applyQuaternion(qInv);   // where it's touching
+  const len = bone.name === 'head' ? 0.05 * d.s : bone.len, k = bone.kerf, across = Math.abs(swD.y) < 0.8;
+  if (k && across && Math.abs(swK.y - k.y) < 0.09) {
+    // the slot holds the blade, so the limb follows it
+    swN.set(0, k.y, 0).applyQuaternion(mesh.quaternion).add(mesh.position);
+    swE.subVectors(swP, swN); swE.addScaledVector(bladeDir, -swE.dot(bladeDir));
+    swN.set(k.nx, 0, k.nz).applyQuaternion(mesh.quaternion);
+    swE.addScaledVector(swN, -swE.dot(swN));
+    if (swE.length() < 0.12) for (const p of bone.name === 'head' ? [d.p.neck, d.p.head] : [bone.a, bone.b]) if (!p.pinned) { p.pos.addScaledVector(swE, 0.3); p.prev.addScaledVector(swE, 0.26); }
+  }
+  if (speed < 0.12 || speed > 9 || !across) return;
+  if (k && Math.abs(swK.y - k.y) > 0.06) return;   // one cut at a time in each limb
+  let nx = swK.x, nz = swK.z, l = Math.hypot(nx, nz);
+  if (l < 0.004) { swE.copy(swY).applyQuaternion(qInv); nx = swE.x; nz = swE.z; l = Math.hypot(nx, nz) || 1; }
+  const got = d.saw(bone, k?.y ?? Math.max(-len * 0.44, Math.min(len * 0.44, swK.y)), nx / l, nz / l, go);
+  if (!got) return;
+  const out = swE.copy(bladeDir).multiplyScalar(Math.sign(stroke)).addScaledVector(UP, 0.35).clone();
+  gore.jet(swP, out, go * 130, 1.3 + speed * 0.5, 0.45);
+  if ((cur.run += go) > 0.22) { cur.run = 0; backSpatter(swP, h, 7); bloody(h, 0.03); }
+  if ((cur.rasp += go) > 0.085) { cur.rasp = 0; sfx.rasp(got === 'bone', swP, speed); pulse(h, got === 'bone' ? 0.85 : 0.4, 30); }
+  if (got === 'off') {
+    t.cutting = null;
+    sfx.snap(swP, 0.7); sfx.splat(swP); sfx.squish(swP); pulse(h, 1, 180);
+    gore.spray(swP, UP, 26, 3, 1); backSpatter(swP, h, 20); bloody(h, 0.3); h.drip = 8;
+  }
+}
+// across the chest or belly it just opens them up, deeper every few strokes
+function sawTrunk(h, t, dt) {
+  for (const d of dummies) {
+    if (d.split || !d.torsoMesh.visible || segSeg(swA, swB, d.p.pelvis.pos, d.p.neck.pos) > (0.15 * d.s) ** 2) continue;
+    swP.lerpVectors(swA, swB, segSeg.s);
+    const st = t.trunk?.d === d ? t.trunk : t.trunk = { d, last: null, run: 0, rasp: 0 };
+    d.vit.toTorso(swA, swL);
+    if (st.last) {
+      const go = Math.abs(swE.subVectors(swL, st.last).dot(swD.copy(bladeDir).applyQuaternion(qInv.copy(d.torsoMesh.quaternion).invert()))) * d.s, speed = go / Math.max(dt, 1e-4);
+      if (speed > 0.12 && speed < 9) {
+        gore.jet(swP, swE.copy(bladeDir).addScaledVector(UP, 0.4).clone(), go * 90, 1.4, 0.5);
+        if ((st.rasp += go) > 0.085) { st.rasp = 0; sfx.rasp(false, swP, speed); pulse(h, 0.4, 30); }
+        if ((st.run += go) > 0.4) { st.run = 0; d.addWound(null, swP, bladeDir, 'slash'); d.hp -= 8; d.hurtT = 1.2; d.aggro = true; if (d.hp <= 0) d.die(); else Dummy.say(d, 'hurtBad'); backSpatter(swP, h, 6); }
+      }
+    }
+    st.last = swL.clone();
+    return;
+  }
+  t.trunk = null;
+}
+// Desktop: point at a limb (or a neck) up close and hold the button, and your
+// hand lays the saw across it and gets to work.
+const smU = new V3(), smN = new V3(), smX = new V3(), smM = new THREE.Matrix4(), smQ = new THREE.Quaternion();
+function sawMove(h, dt) {
+  if (!h.trigger || paused) { h.sawing = null; return; }
+  let s = h.sawing;
+  if (!s) {
+    const o = h.aimFrom, e = new V3().copy(NEG_Z).applyQuaternion(h.quat).multiplyScalar(1.8).add(o);
+    let best = 2;
+    for (const d of dummies) for (const b of d.bones) {
+      if (!limbOf(d, b)?.visible || (b.name === 'head' && (b.severed || d.headGone))) continue;
+      const neck = d.neckMesh.position, near = b.name === 'head' ? segSeg(o, e, neck, neck) : segSeg(o, e, b.a.pos, b.b.pos);
+      if (near < (limbR(d, b) + 0.035) ** 2 && segSeg.s < best) { best = segSeg.s; s = { d, bone: b, at: b.name === 'head' ? 0.5 : Math.max(0.08, Math.min(0.92, segSeg.t)), t: 0, k: 0 }; }
+    }
+    if (!s) return;
+    h.sawing = s;
+  }
+  const { d, bone } = s, mesh = limbOf(d, bone);
+  if (d.gone || !d.bones.includes(bone) || !mesh.visible || (bone.name === 'head' && bone.severed) || (s.was !== undefined && s.was !== bone.len) || mesh.position.distanceTo(h.aimFrom) > 2.3) { h.sawing = null; h.trigger = false; return; }
+  s.was = bone.len;
+  s.t += dt * world.scale; s.k = Math.min(1, s.k + dt * 4);
+  const axis = swD.set(0, 1, 0).applyQuaternion(mesh.quaternion), k = bone.kerf, y = k ? k.y : bone.name === 'head' ? 0.01 * d.s : (s.at - 0.5) * bone.len;
+  smU.copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(smQ));
+  if (k) { smN.set(k.nx, 0, k.nz).applyQuaternion(mesh.quaternion); smX.copy(smU); smU.crossVectors(smN, axis).normalize(); if (smU.dot(smX) < 0) smU.negate(); }
+  else {
+    smU.addScaledVector(axis, -smU.dot(axis));
+    if (smU.lengthSq() < 0.05) { smU.set(1, 0, 0).applyQuaternion(smQ); smU.addScaledVector(axis, -smU.dot(axis)); }
+    smU.normalize(); smN.crossVectors(axis, smU).normalize();
+    if (smN.dot(smX.set(0.35, 1, 0).applyQuaternion(smQ)) < 0) smN.negate();   // from above, or from the right
+  }
+  const r = limbR(d, bone), reach = 0.27 + 0.105 * Math.sin(s.t * 10.5);
+  swK.set(0, y, 0).applyQuaternion(mesh.quaternion).add(mesh.position).addScaledVector(smN, r * (1 - 2 * (k?.depth ?? 0)) + 0.047).addScaledVector(smU, -reach);
+  h.pos.lerp(swK, s.k);
+  smM.makeBasis(smX.crossVectors(smN, swE.copy(smU).negate()), smN, swE);
+  smQ.setFromRotationMatrix(smM).multiply(TOOL_TILT.setFromAxisAngle(X_AXIS, -GUNS.handsaw.tiltDesk));
+  h.quat.slerp(smQ, s.k);
 }
 
 // Chainsaw: no swing needed. Hold the trigger to rev it and whatever the bar
@@ -2285,7 +2454,6 @@ function saw(h, t, dt) {
     }
     if (onHead && !d.split) { d.hp -= 30; d.hurtT = 1; if (d.hp <= 0) d.die(); }
     else d.hit(hit, 1.6, tv2.copy(bladeDir).multiplyScalar(0.6), at);
-    if (d.alive && Math.random() < 0.3) sfx.grunt();
     bloody(h, 0.06);
   }
 }
@@ -2405,6 +2573,12 @@ function pushHands() {
         h.punchCd = 0.25;
         dm.hp -= speed * (head ? 7 : 3.5); dm.stun = 1.2; dm.aggro = true;
         dm.vit.feel(0.04 + speed * 0.025, dm.bones.find(b => b.b === p) ?? null);
+        // a limb that's being held still, or a really hard punch, and it goes
+        const limb = head ? null : dm.bones.find(b => b.mesh && !b.broken && (b.b === p || (b.a === p && b.b.pinned)));
+        dm.bruiseAt(p.pos, tv.copy(h.vel).normalize(), 0.03 + speed * 0.004, head ? p.body.bone.head : limb ?? null);
+        if (limb && (speed > 6.5 ? Math.random() < 0.4 : speed > 3.4 && (limb.a.pinned || limb.b.pinned))) dm.breakBone(limb, 0.5, Math.random() < 0.3);
+        else if (dm.alive && dm.hp > 0) Dummy.say(dm, 'punched');
+        if (limb === undefined && p.name === 'chest' && speed > 5.5) dm.crushTorso(h.pos, tv.copy(h.vel).normalize(), 0.012, 0.055, 0.5);
         if (head) dm.bruise = Math.min(3, dm.bruise + 0.34);   // three good punches per stage of bruising
         if (speed > 4.2) dm.knockdown(2 + Math.random());
         if (speed > 3.2) { gore.spray(p.pos, tv.copy(h.vel).normalize(), head ? 10 : 4, 3, 0.7); bloody(h, 0.2); }
@@ -2693,6 +2867,15 @@ const HELP = [
     'Chainsaw: hold the trigger and push it in, or rip it through:',
     'into the waist cuts them in two, into the head splits them.',
   ]],
+  ['BONES AND THE SAW', [
+    'Bats, hammers and hard falls break bones. Broken limbs flop.',
+    'Skulls dent, then burst. Cracked ribs can puncture a lung.',
+    'Hammer: the face crushes, the claw goes in.',
+    'Hold a limb, squeeze the trigger and wrench it: it snaps.',
+    'Do the same to the neck. (Desktop: hold with E, then click.)',
+    'Hand saw: lay it on a limb or the neck and saw back and forth.',
+    'It comes off right where you cut. (Desktop: aim, hold click.)',
+  ]],
   ['GUNSHOTS', [
     'Each hit to the same spot goes deeper: skin, muscle, bone.',
     'Pistol, SMG and rifle take pieces off a head.',
@@ -2833,6 +3016,12 @@ function bodyFalls(dt) {
       if (was < -1.5 && vy > -0.4 && p.pos.y < p.r + 0.06 && d.fallCd <= 0) {
         d.fallCd = 0.35;
         sfx.bodyfall(p.pos, -was * (k === 'head' ? 0.6 : 1));
+        // a long way down
+        if (was < -7) {
+          const limbs = d.bones.filter(b => b.mesh && !b.broken && !b.severed);
+          for (let n = was < -10 ? 3 : 1; n > 0 && limbs.length; n--) d.breakBone(limbs.splice(Math.floor(Math.random() * limbs.length), 1)[0], 0.35 + Math.random() * 0.3, Math.random() < 0.35);
+          if (k !== 'head' && d.torsoMesh.visible) d.crushTorso(p.pos, tv.set(0, 1, 0), 0.02, 0.08, 1);
+        }
         break;
       }
     }
@@ -2840,7 +3029,9 @@ function bodyFalls(dt) {
 }
 
 // ------------------------------------------------------------ voices
-const ALWAYS = new Set(['legs', 'throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
+// how long after one line starts before this can be said, when it isn't a big one
+const GAP = { throat: 0.25, agony: 0.2, cough: 0.5, breath: 0.6, retch: 0.3 };
+const ALWAYS = new Set(['broken', 'legs', 'dieSlow', 'throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
 // One voice per dummy: a big line (death, losing a limb...) cuts off whatever he was
 // saying; anything else waits until he's finished talking.
 // the splat of something tearing loose
@@ -2848,7 +3039,7 @@ const tearSound = at => { sfx.squish(at); sfx.cut(at); };
 Dummy.onSay = (d, ev) => {
   if (d.mute) return;   // zombies don't talk
   const now = performance.now() / 1000, talking = d.line && d.line.end > sfx.now();
-  if (!ALWAYS.has(ev) && (talking || now - (d.saidAt ?? -9) < 1.6)) return;
+  if (!ALWAYS.has(ev) && (talking || now - (d.saidAt ?? -9) < (GAP[ev] ?? 1.6))) return;
   if (talking) d.line.stop();
   d.saidAt = now;
   if (ev === 'throatCut') ev = 'throat';
@@ -2947,7 +3138,7 @@ function updateBolts(sdt) {
 
 // ------------------------------------------------------------ enemy behaviour
 // Hostile enemies pick up weapons left lying about and use them on you.
-const MELEE_HIT = { knife: 14, machete: 20, katana: 26, bat: 16, chainsaw: 32, axe: 26, sledge: 30 };
+const MELEE_HIT = { knife: 14, machete: 20, katana: 26, bat: 16, chainsaw: 32, axe: 26, sledge: 30, hammer: 22, handsaw: 14 };
 const onTable = t => t.a.pos.x > TABLE.min.x - 0.1 && t.a.pos.x < TABLE.max.x + 0.1 && t.a.pos.z > TABLE.min.z - 0.1 && t.a.pos.z < TABLE.max.z + 0.1 && t.a.pos.y > 0.7;
 function freeTool(t) { return !t.held && !t.stuck && !t.holster && !t.embed && !t.npc && t.kind !== 'spawngun' && !onTable(t); }
 function dropWeapon(d) {
@@ -3179,7 +3370,7 @@ canvas.addEventListener('mousedown', e => {
   if (!locked && !noLock) { try { canvas.requestPointerLock()?.catch?.(() => { noLock = true; }); } catch { noLock = true; } }
   desk.trigger = true;
   const tool = desk.held?.type === 'tool' ? desk.held.tool : null;
-  if (tool?.def.saw) return;   // the saw just runs while the button is held
+  if (tool?.def.saw || tool?.def.handsaw) return;   // the saw just runs while the button is held
   if (tool?.embed) { yankOut(desk, tool); return; }
   if (desk.slit) return;
   if (tool?.kind === 'knife' && desk.jab <= 0 && aimThroat()) return;
@@ -3386,10 +3577,11 @@ function frame(time) {
 {
   const was = Dummy.gore.guts; Dummy.gore.guts = true;
   const d = new Dummy(world, scene, gore, 0, 0, 0, {}), at = new V3(0, 0, 0.105);
-  d.vit.open(at, at, 0.03);
+  d.mute = true; d.vit.open(at, at, 0.03);
+  d.saw(d.bone.lForearm, 0, 1, 0, 0.01); d.saw(d.bone.lThigh, 0, 1, 0, 0.01); d.saw(d.bone.head, 0, 0, 1, 0.01); d.breakBone(d.bone.rShin, 0.5, true);
   renderer.compile(scene, camera);
   d.group.removeFromParent(); world.removeBody(d); d.gone = true;   // (its materials are kept on purpose)
-  gore.emitters.length = 0; Dummy.gore.guts = was;
+  gore.emitters.length = 0; gore.life.fill(0); Dummy.gore.guts = was;
   window.warmed = d;
 }
 renderer.setAnimationLoop(frame);

@@ -2,9 +2,9 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=38';
-import { Vitals } from './vitals.js?v=38';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes } from './insides.js?v=38';
+import { Particle, HALF, segSeg } from './physics.js?v=39';
+import { Vitals } from './vitals.js?v=39';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, shardGeo, rawBoneMat, Kerf } from './insides.js?v=39';
 
 // rest pose, facing +Z
 const REST = {
@@ -106,6 +106,16 @@ function taperedLimb(r0, r1, len, bulge = 0, at = 0.35) {
   }
   for (let i = 0; i <= 5; i++) { const a = i / 5 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, Math.cos(a) * r1), len / 2 + Math.sin(a) * r1)); }
   return limbCache[key] = new THREE.LatheGeometry(pts, 12);
+}
+// the stretch of a limb between t0 and t1 (0..1), rounded off at both ends
+function limbPart([r0, r1, bulge, at, L], t0, t1) {
+  const key = 'p' + [r0, r1, L, bulge, at, t0, t1].map(v => v.toFixed(3)).join('_');
+  if (limbCache[key]) return limbCache[key];
+  const R = t => r0 + (r1 - r0) * t + bulge * Math.exp(-(((t - at) / 0.22) ** 2)), len = (t1 - t0) * L, pts = [], a0 = R(t0), a1 = R(t1);
+  for (let i = 0; i <= 5; i++) { const a = -Math.PI / 2 + i / 5 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, Math.cos(a) * a0), -len / 2 + Math.sin(a) * a0)); }
+  for (let i = 1; i < 8; i++) pts.push(new THREE.Vector2(R(t0 + (t1 - t0) * i / 8), -len / 2 + i / 8 * len));
+  for (let i = 0; i <= 5; i++) { const a = i / 5 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-4, Math.cos(a) * a1), len / 2 + Math.sin(a) * a1)); }
+  return limbCache[key] = new THREE.LatheGeometry(pts, 14);
 }
 // [radius at the joint nearer the body, radius at the far end, swelling, where it swells]
 const LIMB_SHAPE = {
@@ -415,7 +425,7 @@ const cageGeo = (() => {
   return merge(parts);
 })();
 
-const SILENT = new Set(['die', 'burnDie', 'heart', 'passout', 'wake', 'attack', 'taunt', 'grabbed', 'bomber']);
+const SILENT = new Set(['die', 'dieSlow', 'burnDie', 'heart', 'passout', 'wake', 'attack', 'taunt', 'grabbed', 'bomber']);
 export class Dummy {
   // the game sets this to play a voice line: (dummy, event)
   // With their throat cut they can only choke on it, and they die without a word.
@@ -474,6 +484,7 @@ export class Dummy {
         if (REAL) {
           const [k0, k1, bulge, at] = LIMB_SHAPE[name], r0 = r * sc * k0, r1 = r * sc * k1, L = st.len;
           bone.mesh = new THREE.Mesh(taperedLimb(r0, r1, L, bulge * sc, at), new THREE.MeshLambertMaterial({ color: col, map: col === skin ? null : clothTex }));
+          bone.shape = [r0, r1, bulge * sc, at, L]; bone.from = 0; bone.to = 1;
           // radius at a point along it (local y), so wounds sit on the skin
           bone.rAt = y => { const t = Math.max(0, Math.min(1, y / L + 0.5)); return r0 + (r1 - r0) * t + bulge * sc * Math.exp(-(((t - at) / 0.22) ** 2)); };
           if (name.endsWith('Forearm')) { const hand = new THREE.Mesh(realHand[name[0]], bone.mesh.material); hand.position.y = L / 2 + r1 * 0.5; hand.scale.setScalar(sc); bone.mesh.add(hand); bone.extra = hand; }
@@ -550,7 +561,7 @@ export class Dummy {
   // the shoulders (it used to when someone grabbed the throat and pulled).
   _neckLimit() {
     const P = this.p, hd = P.head;
-    if (this.bone.head.severed || this.headGone || this.split || hd.pinned || hd.detached) return;
+    if (this.bone.head.severed || this.headGone || this.split || hd.pinned || hd.detached || this.neckSnapped) return;
     const up = t1.subVectors(P.neck.pos, P.pelvis.pos).normalize();
     const fwd = t3.crossVectors(t2.subVectors(P.rSh.pos, P.lSh.pos), up).normalize();
     const d = w1.subVectors(hd.pos, P.neck.pos), len = d.length();
@@ -566,7 +577,7 @@ export class Dummy {
     hd.prev.x += ex * 0.85; hd.prev.y += ey * 0.85; hd.prev.z += ez * 0.85;
   }
 
-  canStand() { const b = this.bone; return !(this.vit.cantStand || b.lThigh.severed || b.rThigh.severed || b.lShin.severed || b.rShin.severed); }
+  canStand() { const b = this.bone; return !(this.vit.cantStand || b.lThigh.severed || b.rThigh.severed || b.lShin.severed || b.rShin.severed || b.lThigh.lost || b.rThigh.lost || b.lShin.lost || b.rShin.lost); }
 
   // one physics tick of "muscles"
   tick(h, player, hostile) {
@@ -574,10 +585,21 @@ export class Dummy {
     this.sliceCd -= h;
     // in someone's hand: steady it instead of letting it swing round and round
     if (this.heldBy) for (const p of this.all) if (!p.pinned) p.prev.lerp(p.pos, 0.12);
+    // both ends of a limb in your hands: force them together and it snaps
+    if (this.heldBy) for (const b of this.bones) if (b.a.pinned && b.b.pinned && !b.broken && b.len && b.a.pos.distanceTo(b.b.pos) < b.len * 0.72) { this.breakBone(b, 0.5, Math.random() < 0.5); break; }
     if (!this.choked) this.chokeT = Math.max(0, this.chokeT - h * 0.5);
     this._neckLimit();
     if (this.throatCut) this._throat(h);
     this.vit.update(h);
+    // a broken limb never lies straight again
+    for (const b of this.bones) if (b.bent && b.fold) {
+      const A = b.fold.a, B = b.fold.b, d = A.pos.distanceTo(B.pos);
+      if (d <= b.bent || d < 1e-4) continue;
+      const wa = A.pinned ? 0 : 1, wb = B.pinned ? 0 : 1;
+      if (wa + wb === 0) continue;
+      t1.subVectors(B.pos, A.pos).multiplyScalar((d - b.bent) / d / (wa + wb) * 0.5);
+      A.pos.addScaledVector(t1, wa); B.pos.addScaledVector(t1, -wb); A.prev.addScaledVector(t1, wa * 0.9); B.prev.addScaledVector(t1, -wb * 0.9);
+    }
     if (!this.alive) return;
     if (this.state === 'out') {
       // passed out; comes round after ten seconds
@@ -591,7 +613,7 @@ export class Dummy {
         this.chokeT += h;
         if (this.chokeT > 1 && Math.random() < h * 0.6) Dummy.say(this, 'choke');
         for (const k of ['lHand', 'rHand']) {
-          const p = this.p[k]; if (p.detached || p.pinned) continue;
+          const p = this.p[k]; if (p.detached || p.pinned || p.limp) continue;
           const tx = this.heldBy.pos.x - p.pos.x, ty = this.heldBy.pos.y - 0.04 - p.pos.y, tz = this.heldBy.pos.z - p.pos.z;
           p.pos.x += tx * 0.22; p.pos.y += ty * 0.22; p.pos.z += tz * 0.22;
           p.prev.x += tx * 0.17; p.prev.y += ty * 0.17; p.prev.z += tz * 0.17;
@@ -607,7 +629,7 @@ export class Dummy {
     // press a hand over the latest wound for a while
     if (this.clutch) {
       const c = this.clutch, hand = P[c.hand], part = c.decal.parent;
-      if ((c.t -= h) <= 0 || !part || !part.visible || hand.detached) { hand.ghost = false; this.clutch = null; }
+      if ((c.t -= h) <= 0 || !part || !part.visible || hand.detached || hand.limp) { hand.ghost = false; this.clutch = null; }
       else if (!hand.pinned) {
         w1.copy(c.decal.position).applyQuaternion(part.quaternion).add(part.position);
         const k = 0.2, ex = (w1.x - hand.pos.x) * k, ey = (w1.y - hand.pos.y) * k, ez = (w1.z - hand.pos.z) * k;
@@ -638,7 +660,7 @@ export class Dummy {
     if (this.state === 'crawl') {
       if (hostile && dist > 0.6 && !v.armsDead) {
         t1.set(dx / dist * 7 * h, 0, dz / dist * 7 * h);
-        for (const k of ['chest', 'lHand', 'rHand']) if (!P[k].detached && !P[k].pinned) P[k].push(t1, h);
+        for (const k of ['chest', 'lHand', 'rHand']) if (!P[k].detached && !P[k].pinned && !P[k].limp) P[k].push(t1, h);
       }
       return;
     }
@@ -680,7 +702,7 @@ export class Dummy {
     const attack = hostile && dist < 1.3;
     for (const name in REST) {
       const p = P[name];
-      if (p.detached || p.pinned) continue;
+      if (p.detached || p.pinned || p.limp) continue;
       if (this.clutch && name === this.clutch.hand) continue;   // that hand is busy
       if (this.bleedOut && name.endsWith('Hand')) continue;     // both at the throat
       let [x, y, z] = REST[name];
@@ -727,7 +749,7 @@ export class Dummy {
   }
   die() {
     if (!this.alive) return;
-    if (this.alive && !this.split && !this.headGone && !this.bone.head.severed) Dummy.say(this, this.fireT > 0 ? 'burnDie' : 'die');
+    if (this.alive && !this.split && !this.headGone && !this.bone.head.severed && !this.neckSnapped) Dummy.say(this, this.fireT > 0 ? 'burnDie' : this.vit.blood < 0.45 ? 'dieSlow' : 'die');
     this.alive = false; this.state = 'dead';
     if (this.bleedOut) this.p.lHand.ghost = this.p.rHand.ghost = false;
     if (this.clutch) { this.p[this.clutch.hand].ghost = false; this.clutch = null; }
@@ -745,16 +767,17 @@ export class Dummy {
       this.hp -= 14 * dmg;
     } else {
       part.a.push(dv, h); part.b.push(dv, h);
-      part.hp -= dmg;
+      if (!opts.blunt) part.hp -= dmg;   // blunt things break bones; they don't cut
       this.hp -= (part.name === 'head' ? 60 : 6) * dmg;
       if (part.mesh) this.tint(part.mesh); else this.tint(this.headMesh);
       if (part.name === 'head') {
         if (opts.bullet) { if (opts.big) this.explodeHead(); else { this.fx.emitter(this.p.head, 4, 30); this.bleeding += 0.4; } }
+        else if (opts.blunt) { /* see crushHead */ }
         else if (part.severed) this.explodeHead();
         else if (part.hp <= 0) this.sever(part);
-      } else if (part.hp <= 0 && !part.severed) this.sever(part);
+      } else if (part.hp <= 0 && !part.severed && !opts.blunt) this.sever(part);
     }
-    if (this.alive && this.hp > 0) Dummy.say(this, dmg >= 2 || this.hp < this.maxHp * 0.35 ? 'hurtBad' : 'hurt');
+    if (this.alive && this.hp > 0 && !opts.quiet) Dummy.say(this, dmg >= 2 || this.hp < this.maxHp * 0.35 ? 'hurtBad' : 'hurt');
     if (this.hp <= 0) this.die();
   }
   // a blade pushed in: big damage, no dismemberment
@@ -782,7 +805,7 @@ export class Dummy {
     const d = new THREE.Mesh(geo, material);
     d.position.copy(pos); d.quaternion.copy(quat); d.renderOrder = order;
     if (head && this.hairMesh?.visible) {
-      const hg = wrapWound(realHair, pos, quat, w, h);
+      const hg = wrapWound(this.hairMesh.geometry, pos, quat, w, h);
       if (hg) { d.userData.hair = new THREE.Mesh(hg, material); d.userData.hair.renderOrder = order; d.add(d.userData.hair); }
     }
     mesh.add(d);
@@ -883,7 +906,7 @@ export class Dummy {
     let best = null, bd = Infinity;
     for (const s of ['l', 'r']) {
       const up = this.bone[s + 'UpperArm'], fore = this.bone[s + 'Forearm'];
-      if (up.severed || fore.severed || bone === up || bone === fore || this.p[s + 'Hand'].pinned || this.vit.arm(s) > 0.75) continue;
+      if (this.p[s + 'Hand'].detached || this.p[s + 'Hand'].limp || up.severed || fore.severed || (bone && bone.name[0] === s && !bone.leg && bone.name !== 'head') || this.p[s + 'Hand'].pinned || this.vit.arm(s) > 0.75) continue;
       if (s === 'r' && (this.weapon || this.item) && !this.vit.helpless) continue;
       const dd = this.p[s + 'Hand'].pos.distanceToSquared(t1);
       if (dd < bd) { bd = dd; best = s + 'Hand'; }
@@ -932,6 +955,248 @@ export class Dummy {
     if (this.hp > 0) Dummy.say(this, 'gutted');
     if (this.hp <= 0) this.die(); else this.knockdown(2.5);
     return true;
+  }
+
+  // ---- bones ---------------------------------------------------------------
+  // Split a limb in two at t (0 = its top end, 1 = its far end). Both pieces are
+  // ordinary limbs, joined by a loose point, so everything else works on either.
+  _splitBone(bone, t) {
+    const a = bone.a, b = bone.b, w = this.world, L = bone.len, up = L * t, low = L - up;
+    if (bone.kerf) { bone.kerf.view?.dispose(); bone.kerf = null; }
+    const M = new Particle(0, 0, 0, 0.04 * this.s, 1);
+    M.pos.lerpVectors(a.pos, b.pos, t); M.prev.lerpVectors(a.prev, b.prev, t);
+    M.body = this; M.name = 'break'; M.noSelf = true; M.detached = b.detached || a.detached;
+    w.add(M); this.all.push(M);
+    w.sticks = w.sticks.filter(st => st !== bone.stick && st !== bone.fold); this.sticks = this.sticks.filter(st => st !== bone.stick && st !== bone.fold);
+    const link = (x, y, o) => { const st = w.stick(x, y, { ...o, body: this }); this.sticks.push(st); return st; };
+    const far = { ...bone, name: bone.name + '2', a: M, b, len: low, stick: link(M, b, { len: low }), severed: false, upper: bone, kerf: null, lost: false, shard: null, hp: Math.max(1, bone.hp) };
+    bone.b = M; bone.len = up; bone.stick = link(a, M, { len: up });
+    bone.fold = far.fold = link(a, b, { len: L * 0.5, min: true });   // it doesn't fold right back on itself
+
+    const mat = bone.mesh.material.clone(), kind = bone.mesh.material.defines?.BURN_KIND ?? 0, old = bone.mesh;
+    if (bone.shape) {
+      const cut = bone.from + (bone.to - bone.from) * t, [r0, r1, bulge, at] = bone.shape;
+      const rAt = (f, n, len) => y => { const k = f + (n - f) * Math.max(0, Math.min(1, y / len + 0.5)); return r0 + (r1 - r0) * k + bulge * Math.exp(-(((k - at) / 0.22) ** 2)); };
+      far.from = cut; far.to = bone.to; bone.to = cut;
+      far.rAt = rAt(far.from, far.to, low); bone.rAt = rAt(bone.from, bone.to, up);
+      far.mesh = new THREE.Mesh(limbPart(bone.shape, far.from, far.to), mat); old.geometry = limbPart(bone.shape, bone.from, bone.to);
+    } else { far.mesh = new THREE.Mesh(new THREE.CapsuleGeometry(bone.r, low, 3, 10), mat); old.geometry = new THREE.CapsuleGeometry(bone.r, up, 3, 10); (this.own ??= []).push(far.mesh.geometry, old.geometry); }
+    this.group.add(far.mesh);
+    if (this.skeleton) { const g = r => longBone((bone.leg ? 0.022 : 0.017) * this.s, r); far.mesh.geometry = g(low); old.geometry = g(up); far.mesh.material = burnBoneMat; mat.dispose(); }
+    else {
+      const base = this.skins.get(old.material);
+      if (base) this.skins.set(mat, base.clone());
+      const soak = this.soaks.get(old), mine = new Soak(far.mesh, 1, kind), dn = L * t / 2, uq = -low / 2;   // how far each half's middle is from the old one
+      mine.burn.value = soak.burn.value;
+      this.soaks.set(far.mesh, mine);
+      soak.copyTo(mine, 0, -dn, this.time);
+      for (let i = 0; i < soak.size.length; i++) soak.spots[i].y -= uq;
+      soak.splitBruises(mine, dn, uq);
+      // whatever was on it stays where it was
+      for (const { decal } of this.wounds) if (decal.parent === old) {
+        if (decal.position.y / L + 0.5 > t) { far.mesh.add(decal); decal.position.y -= dn; } else decal.position.y -= uq;
+      }
+      for (const k of this.vit.leaks) if (k.mesh === old) { if (k.pos.y / L + 0.5 > t) { k.mesh = far.mesh; k.pos.y -= dn; } else k.pos.y -= uq; }
+    }
+    if (bone.extra) {   // the hand or foot is on the far half now
+      const e = bone.extra;
+      e.position.y -= L * t / 2; if (e.material === old.material) e.material = far.mesh.material;
+      far.mesh.add(e); bone.extra = null;
+    }
+    this.bones.push(far);
+    w.rods.push({ bone: far, r: far.r, body: this });
+    (w.bodies.find(B => B.caps.some(c => c.bone === bone)) ?? this.solid).caps.push({ bone: far, r: far.r, self: true });
+    return far;
+  }
+  // Snap a limb. open: the bone comes out through the skin.
+  breakBone(bone, t = 0.5, open = false) {
+    if (!bone?.mesh || bone.name === 'head' || bone.broken || this.skeleton || this.boss || bone.len < 0.12 * this.s) return false;
+    const far = this._splitBone(bone, Math.max(0.28, Math.min(0.72, t))), M = far.a;
+    bone.broken = far.broken = true;
+    bone.bent = (bone.len + far.len) * (0.80 + Math.random() * 0.1);
+    // nothing past the break obeys them any more
+    const D = new Set([far.b]);
+    for (let grew = true; grew;) { grew = false; for (const o of this.bones) if (D.has(o.a) && !D.has(o.b)) { D.add(o.b); grew = true; } }
+    for (const q of D) q.limp = true;
+    this.vit.broken[bone.name[0] + (bone.leg ? 'Leg' : 'Arm')] = true;
+    M.push(t1.set(Math.random() - 0.5, 0.3, Math.random() - 0.5).normalize().multiplyScalar(2.4), this.world.dt);
+    // swollen and bruised all round the break
+    for (const [b, y] of [[bone, bone.len / 2], [far, -far.len / 2]]) this.soaks.get(b.mesh)?.bruise(0, y, 0, b.r * 1.9, this.time);
+    this.onSnap?.(M.pos);
+    const attached = !bone.severed && !M.detached;
+    if (attached) {
+      this.vit.feel(0.75, bone);
+      if (this.alive) { Dummy.say(this, 'broken'); if (bone.leg) this.knockdown(2); else this.stun = Math.max(this.stun, 0.8); }
+    }
+    if (open && Dummy.gore.wounds) {
+      const side = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(), end = bone.len / 2;
+      const r = bone.rAt ? bone.rAt(end) : bone.r, pos = side.clone().multiplyScalar(r * 0.9).setY(end - 0.004);
+      const sh = bone.shard = new THREE.Mesh(shardGeo, rawBoneMat);
+      sh.scale.setScalar(Math.max(0.8, bone.r / 0.052));
+      sh.position.copy(pos).addScaledVector(side, 0.010); sh.quaternion.setFromUnitVectors(UP, t1.copy(side).setY(0.75).normalize());
+      bone.mesh.add(sh);
+      const d = this._wrap(bone.mesh, woundMat(3), side.clone().multiplyScalar(r + 0.002).setY(end - 0.012), new THREE.Quaternion().setFromUnitVectors(Z_AXIS, side), 0.075, 0.085);
+      if (d) this.wounds.push({ decal: d, stain: null, born: this.time });
+      this.soak(bone.mesh, pos.x, pos.y, pos.z, 0.12); this.soak(far.mesh, side.x * r, -far.len / 2, side.z * r, 0.12);
+      this.vit.leak(bone.mesh, pos, side, 0.9, attached && Math.random() < 0.35 ? 0.03 : 0.004, attached && Math.random() < 0.35);
+      this.fx.spray(M.pos, UP, 16, 2.8, 1);
+      if (this.alive && attached) this.bleeding += 0.35;
+    }
+    return true;
+  }
+  // Wrung like a chicken's. dir: which way the head goes round.
+  snapNeck(dir = 1) {
+    if (this.neckSnapped || this.headGone || this.bone.head.severed || this.headL || this.skeleton || this.boss) return false;
+    this.neckSnapped = dir; this.onSnap?.(this.p.neck.pos);
+    this.vit.legsDead = this.vit.armsDead = true;
+    if (this.alive) { this.hp = 0; this.die(); }
+    return true;
+  }
+  // Something drawn on the skin that isn't a hole. Kept with the wounds.
+  _mark(mesh, mat, pos, q, w, h, order = 1) {
+    const d = this._wrap(mesh, mat, pos, q, w, h, order);
+    if (!d) return null;
+    this.wounds.push({ decal: d, stain: null, born: this.time });
+    while (this.wounds.length > MAX_WOUNDS) this._dropWound(this.wounds.shift());
+    return d;
+  }
+  // A bruise coming up where something blunt landed; split: the skin has torn a little too.
+  bruiseAt(point, dir, r, bone = null, split = false) {
+    if (!Dummy.gore.wounds || this.skeleton) return;
+    const head = bone?.name === 'head', mesh = head ? this.headMesh : bone?.mesh;
+    if (!mesh?.visible || (head && this.headGone)) return;
+    wq.copy(mesh.quaternion).invert();
+    const lp = new THREE.Vector3().copy(point).sub(mesh.position).applyQuaternion(wq), ld = w1.copy(dir).applyQuaternion(wq), n = new THREE.Vector3();
+    if (head) { n.copy(lp).normalize().multiplyScalar(0.5).sub(ld).normalize(); lp.copy(n).multiplyScalar(0.115); }
+    else {
+      n.set(lp.x, 0, lp.z); if (n.lengthSq() < 1e-6) n.set(-ld.x, 0, -ld.z); if (n.lengthSq() < 1e-6) n.set(1, 0, 0); n.normalize();
+      const y = Math.max(-bone.len / 2, Math.min(bone.len / 2, lp.y)), rr = bone.rAt ? bone.rAt(y) : bone.r;
+      lp.set(n.x * rr, y, n.z * rr);
+    }
+    this.soaks.get(mesh)?.bruise(lp.x, lp.y, lp.z, r, this.time);
+    if (split) this._tear(mesh, lp, n, r * 1.5, head || bone.name.includes('Forearm'));
+  }
+  // bare: skin. Otherwise the cloth has worn through and you see the skin under it.
+  _tear(mesh, at, n, size, bare) {
+    for (const { decal: d } of this.wounds) if (d.parent === mesh && d.material.userData.tear && d.position.distanceTo(at) < size * 0.35) return;
+    const q = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, n).multiply(wq2.setFromAxisAngle(Z_AXIS, Math.random() * 6.28));
+    if (this._mark(mesh, tearMats[bare ? 0 : 1][Math.floor(Math.random() * 3)], at.clone().addScaledVector(n, 0.002), q, size, size * (0.8 + Math.random() * 0.3))) this.vit.leak(mesh, at.clone().multiplyScalar(mesh === this.headMesh || mesh === this.torsoMesh ? this.s : 1), n, 0.35);
+  }
+  // A dent in the skull. Returns 'burst' when it can't take any more.
+  crushHead(point, dir, depth, w) {
+    if (this.headGone || this.headPieces || this.headL || this.skeleton || !this.headMesh.visible || !Dummy.gore.wounds) return null;
+    if (this.armor) depth *= 0.4;
+    this.caved = (this.caved ?? 0) + depth * (w > 0.04 ? 1 : 0.6);
+    if (this.caved > 0.125) return 'burst';
+    const hm = this.headMesh;
+    wq.copy(hm.quaternion).invert();
+    const n = new THREE.Vector3().copy(point).sub(hm.position).applyQuaternion(wq).normalize().multiplyScalar(0.6).sub(w1.copy(dir).applyQuaternion(wq)).normalize();
+    if (!this.headOwn) {
+      this.headOwn = true; this.own ??= [];
+      // its own copy of everything on the head, with enough detail to bend
+      const take = m => { if (m) { m.geometry = m.geometry.clone(); this.own.push(m.geometry); } };
+      if (hm.geometry === headGeo) { hm.geometry = new THREE.SphereGeometry(0.115, 34, 26); this.own.push(hm.geometry); } else take(hm);
+      take(this.hairMesh); take(this.faceMesh); take(this.faceMesh?.children[0]);
+    }
+    const at = n.clone().multiplyScalar(0.115), inward = n.clone().negate();
+    for (const m of [hm, this.hairMesh, this.faceMesh, this.faceMesh?.children[0]]) if (m && pressIn(m.geometry, at, inward, depth, w)) reshade(m.geometry);
+    for (const { decal, stain } of this.wounds) for (const d of [decal, stain]) if (d?.parent === hm) {
+      pressIn(d.geometry, at, inward, depth, w, d.position, d.quaternion);
+      if (d.userData.hair) pressIn(d.userData.hair.geometry, at, inward, depth, w, d.position, d.quaternion);
+    }
+    const q = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, n);
+    // It bruises all round, and the stretched skin splits. A hammer goes deeper in the
+    // middle; a sledge leaves it open.
+    const low = at.clone().addScaledVector(n, -depth * 0.9);
+    this.soaks.get(hm)?.bruise(at.x, at.y, at.z, w * 1.55 + 0.012, this.time);
+    this._tear(hm, low, n, w * 2.3, true);
+    if (w < 0.035 || depth > 0.04) { const size = w < 0.035 ? 0.034 : 0.05; this._mark(hm, woundMat(w < 0.035 ? 3 : 2), low.clone().addScaledVector(n, 0.002), q, size, size * 0.8, 2); }
+    this.soak(hm, at.x, at.y, at.z, 0.018 + w * 0.35);
+    this.vit.leak(hm, at.clone().multiplyScalar(this.s), n, 0.9);
+    this.bruise = Math.min(3, this.bruise + 0.7); this.bleeding += 0.25;
+    return 'dent';
+  }
+  // The chest or belly caves in. Returns how many ribs went.
+  crushTorso(point, dir, depth, w, force) {
+    if (this.split || this.skeleton || !this.torsoMesh.visible) return 0;
+    if (this.armor) { depth *= 0.35; force *= 0.4; }
+    const m = this.torsoMesh, lp = this.vit.toTorso(point, new THREE.Vector3()), ld = w1.copy(dir).applyQuaternion(wq.copy(m.quaternion).invert());
+    const n = Math.abs(ld.z) >= Math.abs(ld.x) ? new THREE.Vector3(0, 0, -Math.sign(ld.z) || 1) : new THREE.Vector3(-Math.sign(ld.x) || 1, 0, 0);
+    const y = Math.max(-0.25, Math.min(0.24, lp.y)), xm = torsoHalfW(y) - 0.03;
+    const at = n.z ? new THREE.Vector3(Math.max(-xm, Math.min(xm, lp.x)), y, n.z * torsoHalfD(y)) : new THREE.Vector3(n.x * torsoHalfW(y), y, Math.max(-0.07, Math.min(0.07, lp.z)));
+    const cracked = this.vit.battered(at, force);
+    // only so far in any one place
+    let gone = 0;
+    for (const k of this.dents ??= []) gone += k.depth * Math.exp(-((k.at.distanceTo(at) / 0.07) ** 2));
+    depth = Math.min(depth * (cracked ? 1 : 0.35), 0.055 - gone);
+    if (depth > 0.002 && Dummy.gore.wounds) {
+      this.dents.push({ at, depth });
+      if (!this.torsoOwn) { this.torsoOwn = true; m.geometry = m.geometry.clone(); (this.own ??= []).push(m.geometry); }
+      const inward = n.clone().negate(), cut = this.vit.cut;
+      pressIn(m.geometry, at, inward, depth, w); reshade(m.geometry);
+      for (const { decal: d } of this.wounds) if (d.parent === m) pressIn(d.geometry, at, inward, depth, w, d.position, d.quaternion);
+      if (cut) cut.wall.geometry = cut.lining.geometry = m.geometry;
+      this.vit.bendCage();
+      if (!(cut && cut.edge(at) < 0.03)) this._tear(m, at.clone().addScaledVector(inward, depth * 0.9), n, w * 1.5, false);
+    }
+    if (cracked) { this.onSnap?.(point); this.soak(m, at.x, at.y, at.z, 0.035 + 0.01 * cracked); }
+    return cracked;
+  }
+  // a hand or foot pulped
+  crushEnd(bone) {
+    const e = bone?.extra;
+    if (!e || bone.pulped || this.skeleton || !Dummy.gore.wounds) return false;
+    bone.pulped = true;
+    const s = this.s;
+    if (bone.leg) e.scale.set(1.22 * s, 0.52 * s, 1.1 * s); else e.scale.set(0.42 * s, 1.16 * s, 1.34 * s);
+    this.soak(bone.mesh, 0, bone.len / 2 + 0.07 * s, 0, 0.13);
+    this.fx.spray(bone.b.pos, UP, 26, 2.6, 1.3); this.fx.gibs(bone.b.pos, 2, [0x8a0f0f, this.skin, BONE_COL], 0.5);
+    this.vit.leak(bone.mesh, new THREE.Vector3(0, bone.len / 2 + 0.05 * s, 0), UP, 1);
+    this.onSnap?.(bone.b.pos); this.vit.feel(0.7, bone); this.bleeding += 0.3;
+    this.vit.broken[bone.name[0] + (bone.leg ? 'Leg' : 'Arm')] = true;
+    if (this.alive) { Dummy.say(this, 'broken'); if (bone.leg) this.knockdown(2); }
+    return true;
+  }
+
+  // ---- sawing ----------------------------------------------------------------
+  // One bit of a saw stroke. y: how far along the limb (its own space), (nx, nz): the side
+  // the saw is on, travel: how far the teeth moved, in metres. Returns what they're
+  // going through ('flesh' or 'bone'), 'off' when it comes away, or null.
+  saw(bone, y, nx, nz, travel) {
+    const head = bone.name === 'head', mesh = head ? this.neckMesh : bone.mesh;
+    if (!mesh?.visible || !Dummy.gore.wounds || bone.severed && head || this.boss) return null;
+    let k = bone.kerf;
+    if (!k) {
+      const r = head ? this.neckR : bone.rAt ? bone.rAt(y) : bone.r, core = (head ? 0.36 : 0.30) * r, soak = this.soaks.get(mesh);
+      k = bone.kerf = { y, r, core, depth: 0, blood: 0, nx, nz, view: null };
+      if (soak && !this.skeleton && !(head && this.throatCut)) k.view = new Kerf(mesh, soak, mesh.material.defines?.BURN_KIND ?? 0, y, nx, nz, r, core, head ? 2 : /Forearm|Shin/.test(bone.name) ? 1 : 0);
+    }
+    const bony = Math.abs(1 - 2 * k.depth) < k.core / k.r;
+    // thicker takes longer, and bone takes much longer
+    k.depth += travel * (bony ? 0.125 : 0.30) * Math.min(1.4, 0.05 * this.s / k.r);
+    if (!Dummy.gore.sever) k.depth = Math.min(k.depth, 0.85);
+    k.view?.set(Math.min(1, k.depth));
+    const live = !bone.severed && !bone.b.detached;
+    if (live) {
+      this.vit.feel(travel * (bony ? 0.9 : 0.7), bone); this.vit.agony = Math.max(this.vit.agony, 3 * this.vit.tough);
+      this.bleeding += travel * 0.22; this.hp -= travel * (head ? 60 : 4); this.hurtT = 1.5; this.aggro = true; this.stun = Math.max(this.stun, 0.9);
+      if (this.alive && Math.random() < travel * 3) Dummy.say(this, 'agony');
+      if (this.alive && bone.leg && k.depth > 0.12) this.knockdown(1.5);
+      if (!k.artery && k.depth > 0.3) { k.artery = true; this.vit.leak(mesh, t1.set(nx * k.r * 0.8, k.y, nz * k.r * 0.8), t2.set(nx, 0, nz), 1, head ? 0.08 : 0.035, true); }
+      if (this.hp <= 0) this.die();
+    }
+    if ((k.blood += travel) > 0.18) { k.blood = 0; this.soak(mesh, nx * k.r, k.y, nz * k.r, 0.05 + 0.1 * Math.min(1, k.depth)); }
+    if (k.depth < 1) return bony ? 'bone' : 'flesh';
+    this.sawOff(bone, k.y);
+    return 'off';
+  }
+  // take a limb off exactly there
+  sawOff(bone, y) {
+    if (bone.kerf) { bone.kerf.view?.dispose(); bone.kerf = null; }
+    const t = bone.name === 'head' ? 0 : y / bone.len + 0.5;
+    if (bone.name !== 'head' && !this.skeleton && t > 0.08 && t < 0.92 && bone.len > 0.08 * this.s) bone = this._splitBone(bone, t);
+    this.sever(bone);
+    return bone;
   }
 
   // ---- throat --------------------------------------------------------------
@@ -1011,7 +1276,7 @@ export class Dummy {
         }
         if (k === 1 && this.bleedOut && this.alive) for (const s of ['l', 'r']) {
           const b = this.bone[s + 'Forearm'];
-          if (!b.severed && !this.bone[s + 'UpperArm'].severed) { this.soak(b.mesh, 0, b.len / 2 + 0.05 * this.s, 0, 0.1); this.soak(b.mesh, 0, b.len * 0.2, 0.03, 0.06); }
+          if (!b.severed && !b.lost && !this.bone[s + 'UpperArm'].severed && !b.broken) { this.soak(b.mesh, 0, b.len / 2 + 0.05 * this.s, 0, 0.1); this.soak(b.mesh, 0, b.len * 0.2, 0.03, 0.06); }
         }
       }
     }
@@ -1034,8 +1299,8 @@ export class Dummy {
     }
     for (const s of [-1, 1]) {
       const name = s < 0 ? 'lHand' : 'rHand', p = this.p[name], k = 0.16 * Math.max(0.15, 1 - t / 7.5);
-      p.ghost = !p.detached;
-      if (p.detached || p.pinned) continue;
+      p.ghost = !p.detached && !p.limp;
+      if (p.detached || p.pinned || p.limp) continue;
       this.throatAt(w1, s * 0.5).addScaledVector(t1.set(0, 0, 1).applyQuaternion(this.neckMesh.quaternion), 0.05 * this.s);
       w1.y -= 0.035 * this.s;
       const ex = (w1.x - p.pos.x) * k, ey = (w1.y - p.pos.y) * k, ez = (w1.z - p.pos.z) * k;
@@ -1368,6 +1633,7 @@ export class Dummy {
   skeletonize() {
     if (this.skeleton) return;
     for (const k of this.soaks.values()) k.clear();
+    for (const b of this.bones) { if (b.kerf) { b.kerf.view?.dispose(); b.kerf = null; } if (b.shard) b.shard.visible = false; }
     this.skeleton = true; this.bleeding = 0; this.vit.close(); this.vit.leaks.length = 0; this.fireT = Math.min(this.fireT, 1.5);
     for (const w of this.wounds) this._dropWound(w);
     this.wounds.length = 0;
@@ -1393,6 +1659,8 @@ export class Dummy {
   sever(bone) {
     if (bone.severed || !Dummy.gore.sever) return;
     bone.severed = true;
+    for (let u = bone.upper; u; u = u.upper) u.lost = true;   // (broken first, so this is the far half of it)
+    if (bone.kerf) { bone.kerf.view?.dispose(); bone.kerf = null; }
     const a = bone.a, b = bone.b, w = this.world;
     const stub = new Particle(a.pos.x, a.pos.y, a.pos.z, 0.045, 1);
     stub.prev.copy(a.prev); stub.body = this; stub.detached = true; stub.name = 'stub'; stub.noSelf = true;
@@ -1408,7 +1676,7 @@ export class Dummy {
     // the raw ends: one on the body, pointing away from whatever it's still joined to, one on the piece
     const P = this.p, above = this.bones.find(o => o.b === a), hip = bone.name.endsWith('Thigh');
     const look = bone.name === 'head' ? 2 : /Forearm|Shin/.test(bone.name) ? 1 : 0;
-    const r = bone.name === 'head' ? 0.075 * this.s : bone.r * 1.12;
+    const r = bone.name === 'head' ? 0.075 * this.s : bone.upper && bone.rAt ? bone.rAt(-bone.len / 2) * 1.03 : bone.r * 1.12;
     this.addStump(a, r, look, () => above ? above.a.pos : bone.name === 'head' ? (this.split === 'waist' ? P.chest : P.pelvis).pos
       : hip ? (this.split === 'waist' ? P.pelvis : P[a.name[0] + 'Sh']).pos : P[a.name[0] === 'l' ? 'rSh' : 'lSh'].pos);
     this.addStump(stub, r, look, () => bone.b.pos);
@@ -1503,6 +1771,10 @@ export class Dummy {
         this.headMesh.position.addScaledVector(t2, 0.024 * g).addScaledVector(t3, -0.018 * g);
         this.headMesh.quaternion.multiply(wq2.setFromAxisAngle(X_AXIS, -0.42 * g / this.s));
       } else this.neckMesh.quaternion.copy(this.headMesh.quaternion);   // faces the way the head does
+      if (this.neckSnapped && !hb.severed) {
+        this.twist = (this.twist ?? 0) + (1 - (this.twist ?? 0)) * 0.22;
+        this.headMesh.quaternion.multiply(wq2.setFromAxisAngle(UP, this.neckSnapped * 2.35 * this.twist));
+      }
     }
     const hb2 = this.bone.head;
     this.neckMesh.visible = !hb2.severed;
@@ -1549,7 +1821,7 @@ export class Dummy {
     if (look !== this.expr) { this.expr = look; 
       const hm = this.headMesh.material, bumps = this.skeleton ? skullFace.normalMap : expr === 'scorched' ? scorchedFace.normalMap : null;
       hm.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise));
-      if (expr === 'scorched' && this.headMesh.geometry === headGeo) {
+      if (expr === 'scorched' && this.headMesh.geometry !== EMPTY_GEO && this.headMesh.geometry !== scorchedGeo && !this.skeleton) {
         // the skin has shrunk onto the skull, and any wounds in it have burned away
         this.headMesh.geometry = scorchedGeo;
         this.wounds = this.wounds.filter(w => w.decal.parent !== this.headMesh || this._dropWound(w));
@@ -1573,6 +1845,8 @@ export class Dummy {
     this.world.removeBody(this);
     this.vit.dispose();
     for (const gt of this.guts) gt.dispose();
+    for (const g of this.own ?? []) g.dispose();
+    for (const b of this.bones) b.kerf?.view?.dispose();
     for (const w of this.wounds) this._dropWound(w);
     for (const k of this.soaks.values()) k.dispose();
     for (const b of this.bones) b.mesh?.material.dispose();

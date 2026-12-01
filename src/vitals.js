@@ -1,8 +1,8 @@
 // What keeps a body going, and what a wound does to it: organs that can be hit,
 // a limited amount of blood, breath, and pain that doesn't just go away.
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=38';
-import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats } from './insides.js?v=38';
+import { segSeg } from './physics.js?v=39';
+import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn } from './insides.js?v=39';
 
 const V3 = THREE.Vector3;
 const a = new V3(), b = new V3(), c = new V3(), dir = new V3(), out = new V3(), q = new THREE.Quaternion(), Z = new V3(0, 0, 1);
@@ -29,6 +29,8 @@ export class Vitals {
     this.beat = Math.random(); this.breath = Math.random() * 6;
     this.heartT = -1; this.vomitT = 0; this.vomits = 0; this.coughT = 3; this.groanT = 1.5; this.clutchT = 0; this.tries = 0; this.flareT = 4;
     this.legsDead = false; this.armsDead = false;
+    this.broken = {};          // 'lLeg', 'rArm'...
+    this.ribs = { l: 0, r: 0 }; this.breathT = 1;
     this.cut = null; this.organs = {}; this.paleAt = -1; this.lookT = 0;
   }
   // the dead don't feel much, and bosses shrug most of it off
@@ -36,12 +38,12 @@ export class Vitals {
   get level() { return Math.min(1, Math.max(this.pain, this.ache)); }
   get weak() { return sstep(this.blood, 0.85, 0.42); }
   // how much of their strength is left
-  get strength() { return (1 - 0.45 * this.level) * (1 - 0.6 * this.weak); }
+  get strength() { return (1 - 0.45 * this.level) * (1 - 0.6 * this.weak) * (0.45 + 0.55 * this.air); }
   // in no state to fight
-  get helpless() { return !this.d.boss && (this.armsDead || this.agony > 0 || this.level > 0.8 || this.blood < 0.5 || this.heartT >= 0 || this.vomitT > 0); }
+  get helpless() { return !this.d.boss && (this.armsDead || this.agony > 0 || this.level > 0.8 || this.air < 0.45 || this.blood < 0.5 || this.heartT >= 0 || this.vomitT > 0); }
   get cantStand() { return !this.d.boss && (this.legsDead || this.blood < 0.45 || this.heartT > 0.7 || Math.max(this.leg('l'), this.leg('r')) > 0.97); }
-  leg(s) { return Math.max(this.part[s + 'Thigh'] ?? 0, this.part[s + 'Shin'] ?? 0); }
-  arm(s) { return Math.max(this.part[s + 'UpperArm'] ?? 0, this.part[s + 'Forearm'] ?? 0); }
+  leg(s) { return this.broken[s + 'Leg'] ? 1 : Math.max(this.part[s + 'Thigh'] ?? 0, this.part[s + 'Shin'] ?? 0); }
+  arm(s) { return this.broken[s + 'Arm'] ? 1 : Math.max(this.part[s + 'UpperArm'] ?? 0, this.part[s + 'Forearm'] ?? 0); }
 
   // something hurt. amount: about 0.15 for a pistol round, 0.5 for something awful
   feel(amount, bone = null) {
@@ -50,7 +52,7 @@ export class Vitals {
     this.pain = Math.min(this.d.boss ? 0.5 : 1.35, this.pain + n);
     this.ache = Math.min(this.d.boss ? 0.35 : 0.95, this.ache + n * 0.7);
     this.agony = Math.max(this.agony, Math.min(9, this.tough * (0.8 + 9 * amount)));
-    if (bone && bone.name !== 'head') this.part[bone.name] = Math.min(1, (this.part[bone.name] ?? 0) + n * 1.35);
+    if (bone && bone.name !== 'head') { const k = bone.name.replace(/2/g, ''); this.part[k] = Math.min(1, (this.part[k] ?? 0) + n * 1.35); }
     else if (!bone) this.belly = Math.min(1, this.belly + n * 0.85);
     this.groanT = Math.min(this.groanT, 1.6 + Math.random() * 1.5);
   }
@@ -66,7 +68,11 @@ export class Vitals {
     this.feel(bone?.name === 'head' ? sev * 0.7 : sev, bone);
     const spot = bone && bone.name !== 'head' ? pos : pos.clone().multiplyScalar(d.s);
     this.leak(mesh, spot, n, kind === 'slash' ? 0.5 : 0.3 + 0.1 * Math.min(cluster, 4) + (big ? 0.2 : 0));
-    if (bone) { if (bone.name !== 'head') this.artery(bone, point, way, kind, mesh, pos, n); return; }
+    if (bone) { if (bone.name !== 'head') {
+      this.artery(bone, point, way, kind, mesh, pos, n);
+      // heavy rounds smash the bone; lighter ones sometimes do
+      if (kind === 'bullet' && Math.random() < (big ? 0.6 : 0.12)) d.breakBone(bone, pos.y / bone.len + 0.5, true);
+    } return; }
     if (d.split || d.skeleton || !d.torsoMesh.visible) return;
     this.toTorso(point, a); dir.copy(way).applyQuaternion(q).normalize();
     // how far in it reaches, and how wide a path it tears
@@ -143,7 +149,7 @@ export class Vitals {
         if (this.heartT < 0) { this.heartT = 0; this.pain = 1.3; this.ache = 0.95; }
         break;
       case 'aorta': if (n === 1) { this.loss = (this.loss ?? 0) + 0.1; this.feel(0.4); } break;
-      case 'lung': this.feel(0.25); this.loss = (this.loss ?? 0) + 0.008; if (n === 1) this.coughT = 0.7; break;
+      case 'lung': this.feel(0.25); this.loss = (this.loss ?? 0) + 0.008; if (n === 1) { this.coughT = 3.2; this.breathT = Math.min(this.breathT, 0.7); } break;
       case 'liver': this.feel(0.35); this.loss = (this.loss ?? 0) + 0.02; break;
       case 'kidney': this.feel(0.45); this.loss = (this.loss ?? 0) + 0.008; break;
       case 'stomach': this.feel(0.4); this.loss = (this.loss ?? 0) + 0.005; if (n === 1) { this.vomits = 2; this.nextVomit = 1.2 + Math.random(); } break;
@@ -182,6 +188,23 @@ export class Vitals {
   }
   drop(m) { for (const w of m.children) w.geometry.dispose(); m.removeFromParent(); }
 
+  // Something heavy landed on the trunk (p: where, in its own space). Up on the chest
+  // ribs go, and a broken rib can go into the lung behind it; lower down, things rupture.
+  battered(p, force) {
+    const d = this.d, side = p.x < 0 ? 'l' : 'r', lung = side === 'l' ? 'lungL' : 'lungR';
+    let cracked = 0;
+    if (p.y > -0.07) {
+      for (let k = force; k > 0 && this.ribs[side] < 8; k -= 0.5) if (Math.random() < k) { this.ribs[side]++; cracked++; }
+      this.feel(0.12 + 0.2 * cracked);
+      if (cracked && p.y > 0.0 && !this.gone.has(lung) && Math.random() < 0.05 * this.ribs[side] + 0.02 * cracked) { this.pierce(lung, p, a.set(0, p.y, 0).clone()); this.cough(14); }
+      if (cracked && Math.abs(p.x) < 0.05 && p.z > 0 && force > 1.2 && Math.random() < 0.3) this.pierce('heart', p, b.set(0, p.y, 0).clone());
+    } else {
+      this.feel(0.3 * force);
+      for (const n of ['liver', 'stomach', 'guts', 'kidneyL', 'kidneyR']) if (!this.gone.has(n) && Math.random() < 0.3 * force && c.fromArray(ANATOMY[n].at).distanceTo(p) < 0.14) this.pierce(n, p, a.set(0, p.y, 0).clone());
+    }
+    return cracked;
+  }
+
   // ---- holes ---------------------------------------------------------------
   // Tear the trunk open from A to B (both in the torso's space).
   open(A, B, r, most = 0.085) {
@@ -189,6 +212,7 @@ export class Vitals {
     if (!d.constructor.gore.guts || d.split || d.skeleton || !d.torsoMesh.visible || d.burnT > 5) return false;
     if (!this.cut) {
       this.cut = new Opening(d.torsoMesh, d.soaks.get(d.torsoMesh), d.constructor.cage);
+      this.bendCage();
       for (const name in ANATOMY) {
         if (this.gone.has(name) || (name === 'guts' && d.gutted) || (name === 'heart' && d.heartOut)) continue;
         const m = this.organs[name] = new THREE.Mesh(organShape(name), organMat(name));
@@ -230,6 +254,13 @@ export class Vitals {
       }
     }
     return best;
+  }
+  // a caved-in chest has a caved-in ribcage behind it
+  bendCage() {
+    if (!this.cut || !this.d.dents?.length) return;
+    if (!this.cage) { this.cage = this.cut.cage.geometry.clone(); this.cut.cage.geometry = this.cage; this.bent = 0; }
+    for (; this.bent < this.d.dents.length; this.bent++) { const k = this.d.dents[this.bent]; pressIn(this.cage, k.at, a.copy(k.at).setY(0).normalize().negate(), k.depth * 1.15, 0.055); }
+    this.cage.computeVertexNormals();
   }
   // is this spot (in the world) at one of the holes, close enough to reach in?
   atHole(p, room = 0.05) { return !!this.cut && this.d.torsoMesh.visible && this.cut.edge(this.toTorso(p, c)) < room / this.d.s; }
@@ -291,7 +322,7 @@ export class Vitals {
     this.cut?.group && (this.cut.group.visible = false);
     this.leaks = this.leaks.filter(k => k.mesh !== this.d.torsoMesh);
   }
-  dispose() { for (const n in this.organs) this.drop(this.organs[n]); this.cut?.dispose(); }
+  dispose() { for (const n in this.organs) this.drop(this.organs[n]); this.cut?.dispose(); this.cage?.dispose(); }
 
   // ---- every tick ------------------------------------------------------------
   update(h) {
@@ -330,12 +361,19 @@ export class Vitals {
     // ---- breath: each bad lung costs some, and blood in them comes up
     const bad = this.lungs();
     if (bad > 0.1 && !d.boss) {
-      this.air = Math.max(0, this.air - h * (bad > 1 ? 0.075 : 0.014) * bad * (d.mute ? 0.3 : 1));
+      // one good lung is just enough to live on, barely
+      this.air = Math.max(bad > 1 ? 0 : 0.5, this.air - h * (bad > 1 ? 0.075 : 0.05) * bad * (d.mute ? 0.3 : 1));
+      if ((this.breathT -= h) <= 0 && d.state !== 'out') { this.breathT = 5.5 + Math.random() * 5; d.constructor.say(d, 'breath'); this.gasp = 2.6; }
+      // fighting for each breath: the chest heaves and the shoulders go up with it
+      this.gasp = Math.max(0, (this.gasp ?? 0) - h);
+      const pull = Math.sin(this.breath * 1.15) * (0.05 + 0.10 * (1 - this.air) + (this.gasp > 0 ? 0.08 : 0));
+      if (!d.heldBy && d.state !== 'out' && pull > 0) for (const k of ['lSh', 'rSh', 'neck', 'chest']) { const p = d.p[k]; if (!p.pinned && !p.detached) p.push(a.set(0, pull, 0), h); }
+      if (this.gasp > 0) d.stun = Math.max(d.stun, 0.3);
       if (this.air <= 0.25 && d.state !== 'out') { d.state = 'out'; d.outT = 1e9; }
       if (this.air <= 0) { d.hp = 0; d.die(); return; }
       if ((this.coughT -= h) <= 0 && d.state !== 'out') { this.coughT = 2.2 + Math.random() * 3.5; this.cough(16 + 10 * bad); d.constructor.say(d, 'cough'); d.stun = Math.max(d.stun, 0.35); }
     }
-    if (this.vomits > 0 && (this.nextVomit -= h) <= 0) { this.vomits--; this.vomitT = 0.9; this.nextVomit = 5 + Math.random() * 4; d.constructor.say(d, 'cough'); }
+    if (this.vomits > 0 && (this.nextVomit -= h) <= 0) { this.vomits--; this.vomitT = 0.9; this.nextVomit = 5 + Math.random() * 4; d.constructor.say(d, 'retch'); }
     if (this.vomitT > 0) { this.vomitT -= h; if (d.state !== 'out') { this.mouth(a, dir); d.fx.jet(a, dir, 150 * h, 1.5 + Math.random(), 0.22); this.chin(h * 0.06); } }
 
     // ---- pain: the first shock takes a minute or so to fade, down to an ache that stays
@@ -356,7 +394,7 @@ export class Vitals {
     if ((this.groanT -= h) <= 0 && !d.mute && !d.choked) {
       if (lv > 0.12 || this.weak > 0.3) {
         this.groanT = (this.agony > 0 ? 1.8 + Math.random() * 1.5 : 3 + Math.random() * 5) / (0.6 + 0.7 * lv);
-        d.constructor.say(d, this.blood < 0.5 && Math.random() < 0.6 ? 'cold' : loss > 0.03 && Math.random() < 0.3 ? 'bleeding' : lv > 0.6 && Math.random() < 0.45 ? 'groanBad' : 'groan');
+        d.constructor.say(d, d.gutted && Math.random() < 0.25 ? 'holdIn' : this.blood < 0.5 && Math.random() < 0.5 ? 'cold' : loss > 0.03 && Math.random() < 0.3 ? 'bleeding' : lv > 0.6 && Math.random() < 0.45 ? 'groanBad' : 'groan');
       } else this.groanT = 2;
     }
     if (d.state === 'stand' && !d.heldBy) {

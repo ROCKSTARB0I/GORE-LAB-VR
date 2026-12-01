@@ -319,6 +319,37 @@ const RECIPES = {
     for (let i = 0; i < 5; i++) noise(d, r, { at: 0.004 + r() * 0.03, decay: 0.002, gain: 0.35 + r() * 0.3, type: 'bp', q: 2, f0: 2500 + r() * 2000 });
     return finish(d, 2.4, 0.95);
   },
+  snap: r => {     // a bone breaking: a sharp crack, splinters, and a thump in the meat
+    const d = new Float32Array(SR * 0.4);
+    noise(d, r, { decay: 0.004, gain: 1, type: 'hp', f0: 1500 + r() * 900 });
+    noise(d, r, { decay: 0.022, gain: 0.8, type: 'bp', q: 3, f0: 950 + r() * 500, f1: 420 });
+    for (let i = 0; i < 9; i++) noise(d, r, { at: 0.006 + r() * 0.07, decay: 0.0015 + r() * 0.003, gain: 0.25 + r() * 0.45, type: 'bp', q: 2.5, f0: 1700 + r() * 2600 });
+    tone(d, r, { f0: 150, f1: 65, decay: 0.05, gain: 0.7 });
+    noise(d, r, { at: 0.02, decay: 0.09, gain: 0.35, f0: 900, f1: 300, am: 0.8, amRate: 48 });
+    return finish(d, 2.6, 0.95);
+  },
+  hammer: r => {   // steel on skull: a hard, dull knock with a little ring to it
+    const d = new Float32Array(SR * 0.4);
+    noise(d, r, { decay: 0.003, gain: 0.9, type: 'hp', f0: 2200 });
+    noise(d, r, { decay: 0.028, gain: 0.9, type: 'bp', q: 5, f0: 720 + r() * 160 });
+    tone(d, r, { f0: 120, f1: 50, decay: 0.07, gain: 1 });
+    tone(d, r, { f0: 3100 + r() * 300, f1: 3050, decay: 0.05, gain: 0.07 });
+    noise(d, r, { at: 0.008, decay: 0.05, gain: 0.4, f0: 1100, f1: 300, am: 0.8, amRate: 55 });
+    return finish(d, 2.4, 0.95);
+  },
+  sawFlesh: r => { // teeth tearing through meat
+    const d = new Float32Array(SR * 0.24);
+    noise(d, r, { attack: 0.03, decay: 0.09, gain: 0.8, type: 'bp', q: 0.8, f0: 1300 + r() * 300, f1: 700, am: 0.85, amRate: 62 + r() * 20 });
+    noise(d, r, { attack: 0.02, decay: 0.10, gain: 0.6, f0: 520, f1: 260, am: 0.9, amRate: 38 });
+    return finish(d, 1.6, 0.7);
+  },
+  sawBone: r => {  // ...and grating through bone
+    const d = new Float32Array(SR * 0.24);
+    noise(d, r, { attack: 0.015, decay: 0.12, gain: 0.9, type: 'bp', q: 2.2, f0: 2300 + r() * 400, f1: 1900, am: 0.95, amRate: 88 + r() * 24 });
+    noise(d, r, { attack: 0.015, decay: 0.11, gain: 0.7, type: 'bp', q: 4, f0: 820 + r() * 120, am: 0.9, amRate: 84 });
+    tone(d, r, { f0: 190, f1: 180, decay: 0.09, gain: 0.2 });
+    return finish(d, 1.9, 0.8);
+  },
   bash: r => {     // bat, sledge or axe-back into a body
     const d = new Float32Array(SR * 0.35);
     noise(d, r, { decay: 0.05, gain: 0.6, type: 'bp', q: 6, f0: 650 + r() * 150 });   // the wood knocks
@@ -427,7 +458,7 @@ const LOOPS = {
   },
 };
 
-const VARIANTS = { minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
+const VARIANTS = { minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, snap: 5, hammer: 4, sawFlesh: 5, sawBone: 5, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
 const cache = {};
 // all variations of one sound as AudioBuffers (built on first use)
 export function buffers(ac, name) {
