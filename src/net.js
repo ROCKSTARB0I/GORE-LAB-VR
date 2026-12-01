@@ -1,7 +1,7 @@
 // Multiplayer over PeerJS (WebRTC, peer to peer). One player hosts: their peer
 // id is gorelab-<CODE> and everyone else connects to them. Game messages go
 // through the host (a star); voice goes directly between every pair of players.
-import { audioCtx, sfx } from './audio.js?v=40';
+import { audioCtx, sfx } from './audio.js?v=41';
 
 const PREFIX = 'gorelab-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -18,7 +18,7 @@ export const net = {
   players: new Map(),        // everyone else: id -> { id, name, color, pose }
   muted: false, micOk: false, selfLevel: 0,
   // filled in by the game
-  getMap: () => '', onMap: null, onPose: null, onPlayers: null, onDmg: null, onFx: null, onKill: null, onStatus: null,
+  getMap: () => '', onMap: null, onPose: null, onPlayers: null, onDmg: null, onLimb: null, onFx: null, onKill: null, onStatus: null,
 };
 
 function status(s) { net.status = s; net.onStatus?.(s); }
@@ -148,6 +148,7 @@ function clientData(m) {
 function deliver(m) {
   if (m.t === 'pose') { const p = net.players.get(m.from); if (p) { p.pose = m.p; net.onPose?.(p); } }
   else if (m.t === 'dmg') { if (m.to === net.id) net.onDmg?.(m); }
+  else if (m.t === 'limb') { if (m.from !== net.id) net.onLimb?.(m); }
   else if (m.t === 'fx') net.onFx?.(m);
   else if (m.t === 'kill') net.onKill?.(m);
   else if (m.t === 'map') net.onMap?.(m.map);

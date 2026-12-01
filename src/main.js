@@ -1,12 +1,13 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=40';
-import { Dummy, faceTex } from './ragdoll.js?v=40';
-import { Gore } from './gore.js?v=40';
-import { bakeInsides, BodyBlood, Soak } from './insides.js?v=40';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=40';
-import { sfx, music } from './audio.js?v=40';
-import { Explosions } from './explode.js?v=40';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=40';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=41';
+import { Dummy, faceTex } from './ragdoll.js?v=41';
+import { Gore } from './gore.js?v=41';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat } from './insides.js?v=41';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=41';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=41';
+import { sfx, music } from './audio.js?v=41';
+import { Explosions } from './explode.js?v=41';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=41';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -477,8 +478,8 @@ world.boxes.push(TABLE);
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
-try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height']) if (k in o) S[k] = o[k]; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
-function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume })); } catch { /* ignore */ } }
+try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
+function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false })); } catch { /* ignore */ } }
 function setTrack(i) { S.track = i; music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
 function setVolume(v) { music.setVolume(v); saveSettings(); drawMenu(); drawMainMenu(); }
 function setHeight(v) { S.height = Math.round(Math.max(-0.8, Math.min(0.8, v)) * 100) / 100; saveSettings(); drawMenu(); drawMainMenu(); }
@@ -606,7 +607,11 @@ function blast(c, R = 5, rocket = false, enemy = false) {
           P.vy = Math.max(P.vy, 0) + 3 + 6.5 * f; P.onGround = false;
           P.vx += dx / flat * 5.5 * f * Math.min(1, flat / 0.6); P.vz += dz / flat * 5.5 * f * Math.min(1, flat / 0.6);
         }
-      } else damagePlayer(70 * f);
+      } else {
+        damagePlayer(70 * f);
+        // and it can break (or take) whatever was closest to it
+        if (f > 0.35 && !P.dead) { const l = closestLimb(c); if (l) hurtLimb(l, 200 * f, 'blast'); if (f > 0.7) hurtLimb(Math.random() < 0.5 ? 'll' : 'rl', 130 * f, 'blast'); }
+      }
     }
   }
   // other players caught in it (not by enemies' bombs: they aren't in each other's worlds yet)
@@ -616,6 +621,10 @@ function blast(c, R = 5, rocket = false, enemy = false) {
     if (d >= R) continue;
     const f = 1 - d / R, flat = Math.hypot(dx, dz) || 1;
     hurtPlayer(rp, rocket ? 10 : 70 * f, tv.set(dx / flat * 5.5 * f, 3 + 6.5 * f, dz / flat * 5.5 * f));
+    if (!rocket && f > 0.35) {
+      const near = LIMBS.map(limb => [limb, limbPoint(rp.body, limb, tv2).distanceTo(c)]).filter(x => !rp.body.inj?.[x[0]].off).sort((x, y) => x[1] - y[1])[0];
+      if (near) hurtPlayer(rp, 0, null, near[0], 200 * f, 'blast');
+    }
   }
   const h = world.dt;
   for (const p of world.particles) {
@@ -732,6 +741,7 @@ const GUNS = {
   crossbow: { extra: true, name: 'Crossbow', len: 0.6, cool: 1.0, bolt: true, kick: 0.2, sound: 'crossbow', muzzle: [0, 0.07, -0.52] },
   flamethrower: { extra: true, twoHand: true, name: 'Flamethrower', len: 0.75, flame: true, muzzle: [0, 0.02, -0.74] },
   axe: { extra: true, name: 'Fire axe', len: 0.85, melee: true, blade: 0.78, dmg: 6 },
+  arm: { extra: true, name: 'Severed arm', len: 0.4, melee: true, blade: 0.35, dmg: 0.6, blunt: true, tiltDesk: 0.2 },
   sledge: { extra: true, name: 'Sledgehammer', len: 0.95, melee: true, blade: 0.85, dmg: 3, blunt: true, heavy: true },
 };
 const DEFAULT_TOOLS = Object.keys(GUNS).filter(k => !GUNS[k].extra);
@@ -744,7 +754,7 @@ const GRIPS = {
   knife: [[0, 0, -0.03], HANDLE], machete: [[0, 0, -0.04], HANDLE], katana: [[0, 0, -0.07], HANDLE], bat: [[0, 0, -0.02], HANDLE],
   chainsaw: [[0, -0.03, 0.06], -0.2],
   sniper: [[0, -0.04, 0.02], -0.25], minigun: [[0, 0.075, 0.08], HANDLE + 0.2], launcher: [[0, -0.04, 0.02], -0.22], crossbow: [[0, -0.04, 0.05], -0.25],
-  flamethrower: [[0, -0.04, 0.02], -0.22], hammer: [[0, 0, -0.01], HANDLE], handsaw: [[0, 0, -0.012], -0.15], axe: [[0, 0, -0.05], HANDLE], sledge: [[0, 0, -0.08], HANDLE],
+  flamethrower: [[0, -0.04, 0.02], -0.22], arm: [[0, 0, -0.02], HANDLE], hammer: [[0, 0, -0.01], HANDLE], handsaw: [[0, 0, -0.012], -0.15], axe: [[0, 0, -0.05], HANDLE], sledge: [[0, 0, -0.08], HANDLE],
 };
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
@@ -886,6 +896,14 @@ function buildToolMesh(kind) {
       box(g, M.wood, 0.034, 0.03, 0.8, 0, 0, -0.38); for (let i = 0; i < 5; i++) box(g, M.rubber, 0.036, 0.032, 0.012, 0, 0, 0.0 - i * 0.03);
       box(g, M.red, 0.008, 0.14, 0.09, 0, 0.065, -0.77); box(g, M.steel, 0.006, 0.17, 0.03, 0, 0.07, -0.73);         // head, edge
       box(g, M.red, 0.02, 0.1, 0.03, 0, -0.06, -0.78, 0.4); break;                                                       // pick
+    case 'arm': {
+      // somebody's forearm: raw end in your fist, their hand at the far end
+      const skin = skinMat.clone(); skin.color.lerp(new THREE.Color(0xb8b4ac), 0.35);
+      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.029, 0.25, 16), skin); fore.rotation.x = Math.PI / 2; fore.position.z = -0.075;
+      const raw = new THREE.Mesh(stumpGeos[1], stumpMats[1]); raw.scale.setScalar(0.043); raw.rotation.x = Math.PI / 2; raw.position.z = 0.045;
+      const hand = buildHand('right', skin, 'realism', 0x1c1c1e, true); hand.position.set(-0.012, 0.03, -0.32); hand.userData.pose(0.35, 0.45);
+      g.add(fore, raw, hand); break;
+    }
     case 'hammer': return buildHammer();
     case 'handsaw': return buildSaw();
     case 'sledge':
@@ -1117,7 +1135,7 @@ function clearAll() {
   mines.length = rockets.length = 0;
   gore.clear(); booms.clear();
   for (const h of [...vrHands, desk]) bloody(h, -1);
-  washPlayer();
+  washPlayer(); healMe();
 }
 
 // ------------------------------------------------------------ hands
@@ -1229,6 +1247,7 @@ const vrHands = [0, 1].map(i => {
 const desk = makeHand(null);
 desk.jab = 0;
 desk.side = 'right';
+desk.side = 'right';
 desk.glove = buildHand('right', desk.skin); desk.glove.visible = false; scene.add(desk.glove);
 const hands = () => inVR ? vrHands : [desk];
 
@@ -1333,8 +1352,9 @@ function joint(S, H, L1, L2, bend, out) {
 function updateAvatar() {
   const on = started && SHOP.body && owns('body') && !freecam;
   avatar.g.visible = on;
+  avatar.inj = injuries.limb;
   if (!on) return;
-  poseBody(avatar, headPos(), bodyYaw(), side => inVR ? vrHands.find(h => h.active && (h.side === 'left') === (side < 0)) : (side > 0 ? desk : null), P.y, P.onGround);
+  poseBody(avatar, headPos(), bodyYaw(), side => inVR ? vrHands.find(h => h.active && (h.side === 'left') === (side < 0)) : ((side > 0) === (desk.side !== 'left') ? desk : null), P.y, P.onGround);
 }
 // Lay a body out under a head, arms reaching to the hands. hand(side) gives the
 // hand for that side (-1 left, 1 right) as { glove, side }, or null to hang the arm.
@@ -1352,23 +1372,35 @@ function poseBody(avatar, head, yaw, handFor, floorY, grounded) {
   const walking = avatar.speed > 0.25 && grounded;
   avatar.phase += walking ? moved * 6.5 : 0;
   const stride = walking ? Math.min(0.28, avatar.speed * 0.12) : 0;
+  const inj = avatar.inj, side2 = ['l', 'r'];
+  avatar.elbows ??= [new V3(), new V3()]; avatar.shoulders ??= [new V3(), new V3()];
   for (let i = 0; i < 2; i++) {
     const side = i ? 1 : -1;
     const swing = Math.sin(avatar.phase + i * Math.PI);
     const hip = av.b.copy(neck).addScaledVector(UP, -0.64).addScaledVector(right, side * 0.09);
     const foot = av.c.set(hip.x, floorY + 0.08 + Math.max(0, swing) * stride * 0.5, hip.z).addScaledVector(fwd, 0.04 + swing * stride);
     const knee = joint(hip, foot, 0.44, 0.44, fwd, av.e);
+    if (inj?.[side2[i] + 'l'].broken) knee.addScaledVector(fwd, -0.13).addScaledVector(right, side * 0.07);   // bent the wrong way
     placeLimb(avatar.legs[i][0], hip, knee); placeLimb(avatar.legs[i][1], knee, foot);
     avatar.feet[i].position.copy(foot).addScaledVector(fwd, 0.06).setY(floorY + 0.04); avatar.feet[i].quaternion.copy(holQ);
     // arms to the hands (a free arm hangs at your side)
     const sh = av.b.copy(neck).addScaledVector(UP, -0.05).addScaledVector(right, side * 0.165);
+    const popped = inj?.[side2[i] + 'a'].out;
+    if (popped) sh.addScaledVector(UP, -0.06).addScaledVector(right, side * 0.035).addScaledVector(fwd, 0.04);   // out of its socket, and lower
     const hand = handFor(side);
     // the forearm runs right into the heel of the hand (the wrist point in the hand's own frame)
     const ws = hand?.side === 'left' ? 1 : -1;
     const H = hand ? av.c.copy(hand.glove.position).add(tv.set(-ws * 0.012, -0.03, 0.125).applyQuaternion(hand.glove.quaternion))
       : av.c.copy(sh).addScaledVector(UP, -0.55).addScaledVector(right, side * 0.05);
     const elbow = joint(sh, H, 0.3, 0.29, tv.copy(UP).multiplyScalar(-0.6).addScaledVector(right, side * 0.5).addScaledVector(fwd, -0.3), av.e);
+    const arm = inj?.[side2[i] + 'a'], off = !!arm?.off;
+    if (arm?.broken > 0 || arm?.broken === true) elbow.addScaledVector(UP, 0.11).addScaledVector(right, -side * 0.09);
+    avatar.shoulders[i].copy(sh); avatar.elbows[i].copy(elbow);
     placeLimb(avatar.arms[i][0], sh, elbow);
+    avatar.arms[i][1].visible = !off;
+    avatar.stumps ??= [0, 1].map(() => { const m = new THREE.Mesh(stumpGeos[0], stumpMats[0]); m.scale.setScalar(0.043); avatar.g.add(m); return m; });
+    avatar.stumps[i].visible = off;
+    if (off) { avatar.stumps[i].position.copy(elbow); avatar.stumps[i].quaternion.setFromUnitVectors(UP, tv2.subVectors(elbow, sh).normalize()); }
     const fore = avatar.arms[i][1], wrist = avatar.wrists[i];
     if (hand) {
       // The forearm belongs to the hand model: its wrist end is fixed in the
@@ -1377,7 +1409,7 @@ function poseBody(avatar, head, yaw, handFor, floorY, grounded) {
       if (fore.parent !== g) { g.add(fore); g.add(wrist); }
       g.updateMatrixWorld(true);
       const wl = av.b.set(-ws * 0.012, -0.03, 0.125), el = g.worldToLocal(av.f.copy(elbow));
-      placeLimb(fore, wl, el); wrist.position.copy(wl); wrist.visible = true;
+      placeLimb(fore, wl, el); wrist.position.copy(wl); wrist.visible = !off;
     } else {
       if (fore.parent !== avatar.g) { avatar.g.add(fore); avatar.g.add(wrist); }
       placeLimb(fore, elbow, H); wrist.visible = false;
@@ -1534,9 +1566,9 @@ function handPose(h) {
 }
 function myPose() {
   const head = headPos(); camera.getWorldQuaternion(poseQ);
-  const L = inVR ? vrHands.find(h => h.side === 'left') : null, R = inVR ? vrHands.find(h => h.side === 'right') : desk;
+  const L = inVR ? vrHands.find(h => h.side === 'left') : desk.side === 'left' ? desk : null, R = inVR ? vrHands.find(h => h.side === 'right') : desk.side === 'left' ? null : desk;
   return { h: [r3(head.x), r3(head.y), r3(head.z), r3(poseQ.x), r3(poseQ.y), r3(poseQ.z), r3(poseQ.w)], y: r3(P.y), g: P.onGround ? 1 : 0,
-    d: P.dead || freecam ? 1 : 0, L: handPose(L), R: handPose(R) };
+    d: P.dead || freecam ? 1 : 0, i: injuries.code, L: handPose(L), R: handPose(R) };
 }
 const rq = new THREE.Quaternion(), rv = new V3(), rFwd = new V3();
 function updateRemotes(dt) {
@@ -1582,6 +1614,7 @@ function updateRemotes(dt) {
     });
     for (const h of rp.hands) h.was = h.on;
     // the body hangs under the head, facing where they look
+    rp.body.inj = Injuries.read(p.i);
     rFwd.set(0, 0, -1).applyQuaternion(rq.fromArray(p.h, 3));
     poseBody(rp.body, rp.eye, Math.atan2(-rFwd.x, -rFwd.z), side => rp.hands[side < 0 ? 0 : 1].on ? rp.hands[side < 0 ? 0 : 1] : null, rp.y, rp.grounded);
     rp.body.g.visible = true;
@@ -1597,6 +1630,24 @@ function rayPlayer(rp, a, b) {
   tryCap(rp.head.position, rp.head.position, 0.13, 'head');
   tryCap(rp.body.neckBase, rp.body.hips.position, 0.2, 'body');
   tryCap(rp.body.hips.position, rpA.copy(rp.body.hips.position).setY(rp.y + 0.1), 0.15, 'legs');
+  const limb = limbNear(rp, a, b, 0.012);
+  if (limb && (!best || limb.s < best.s || best.part === 'legs')) best = { s: best?.part === 'legs' ? Math.min(best.s, limb.s) : limb.s, part: 'limb', limb: limb.limb };
+  return best;
+}
+// The arm or leg of another player a line passes through, if any.
+const lnA = new V3(), lnB = new V3();
+function limbNear(rp, a, b, room = 0.03) {
+  if (!rp.have || rp.dead) return null;
+  let best = null;
+  rp.body.arms.forEach((pair, i) => {
+    const limb = (i ? 'r' : 'l') + 'a';
+    if (rp.body.inj?.[limb].off) return;
+    pair.forEach((m, k) => { limbEnds(m, lnA, lnB); const r = (k ? 0.036 : 0.048) + room, d = segSeg(a, b, lnA, lnB); if (d < r * r && (!best || segSeg.s < best.s)) best = { limb, s: segSeg.s, t: segSeg.t }; });
+  });
+  if (!best) rp.body.legs.forEach((pair, i) => pair.forEach((m, k) => {
+    limbEnds(m, lnA, lnB); const r = (k ? 0.052 : 0.066) + room, d = segSeg(a, b, lnA, lnB);
+    if (d < r * r && (!best || segSeg.s < best.s)) best = { limb: (i ? 'r' : 'l') + 'l', s: segSeg.s, t: segSeg.t };
+  }));
   return best;
 }
 // how close a point is to a player, and to which part
@@ -1608,9 +1659,12 @@ function nearPlayer(rp, p) {
   return null;
 }
 // friendly fire: tell them how much it hurt (and which way to throw them)
-function hurtPlayer(rp, n, knock = null) {
-  if (!net.on || rp.dead || n <= 0) return;
-  send({ t: 'dmg', to: rp.info.id, n: Math.round(n * 10) / 10, by: net.name, k: knock ? [r3(knock.x), r3(knock.y), r3(knock.z)] : 0 });
+// On an arm or leg, force is how much pressure that puts it under (see injury.js).
+function hurtPlayer(rp, n, knock = null, limb = null, force = 0, kind = 'blunt') {
+  if (!net.on || rp.dead || (n <= 0 && !(limb && force > 0))) return;
+  const m = { t: 'dmg', to: rp.info.id, n: Math.round(n * 10) / 10, by: net.name, k: knock ? [r3(knock.x), r3(knock.y), r3(knock.z)] : 0 };
+  if (limb) { m.l = limb; m.f = Math.round(force); m.c = kind; }
+  send(m);
 }
 
 function pulse(h, intensity, ms) { h.src?.gamepad?.hapticActuators?.[0]?.pulse?.(intensity, ms); }
@@ -1621,7 +1675,7 @@ function headPos() { return camera.getWorldPosition(headV); }
 
 // distance from point to tool / particle for grabbing
 function grab(h) {
-  if (h.held) return;
+  if (h.held || h.lost || h.limp) return;
   // reach for a holster first
   for (const hs of holsters) {
     if (!hs.tool || (inVR && holsterPos(hs, tv).distanceTo(h.pos) > 0.27)) continue;
@@ -1659,6 +1713,12 @@ function grab(h) {
     if (tv.copy(dm.p.neck.pos).lerp(dm.p.head.pos, 0.4).distanceTo(h.pos) < 0.13 * dm.s) { best = { type: 'particle', p: dm.p.neck }; break; }
   }
   if (inside) best = inside;
+  // your own bad arm
+  const own = !inside && (!best || best.type === 'particle') ? grabSelf(h) : null;
+  if (own) { h.held = own; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); if (own.how === 'stump') { sfx.squish(h.pos); note('Holding the stump', 1.6); } return; }
+  // another player's arm
+  const other = !inside && (!best || best.type === 'particle') ? grabPlayer(h) : null;
+  if (other) { h.held = other; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); return; }
   if (!best) {
     // distance grab: whatever is nearest the pointing ray
     tv.copy(NEG_Z).applyQuaternion(h.quat);
@@ -1727,6 +1787,7 @@ function drop(h) {
   const held = h.held;
   if (!held) return;
   h.held = null;
+  if (held.type === 'player' || held.type === 'self') return;
   if (held.type === 'particle' && held.p.body instanceof Dummy && !LOOSE.has(held.p.name)) { held.p.body.heldBy = null; held.p.body.choked = false; }
   if (held.type === 'tool' && held.tool.embed) {
     // let go of a blade that's in someone: it stays in them
@@ -1838,6 +1899,11 @@ function placeGlove(h) {
     const along = Math.max(0.14, Math.min(t.def.len - 0.04, gv.subVectors(h.pos, t.mesh.position).dot(gy)));
     gv.set(-0.016 * s, 0.03, -0.04).applyQuaternion(g.quaternion);
     g.position.copy(t.mesh.position).addScaledVector(gy, along).addScaledVector(gx, s * 0.035).add(gv);
+  } else if (held?.type === 'self' && held.how === 'stump') {
+    // clamped over the raw end
+    myArm(held.limb);
+    gy.subVectors(myElbow, myShoulder).normalize();
+    g.quaternion.copy(h.quat); g.position.copy(myElbow).addScaledVector(gy, 0.03).lerp(h.pos, 0.2);
   } else { g.position.copy(h.pos); g.quaternion.copy(h.quat); }
 }
 let spawnDotOn = false;
@@ -1870,12 +1936,14 @@ function updateHand(h, dt) {
       tv.set(0.22 - (1.1 - sw) * 0.2, -0.2, -0.5 - u * 0.4);
       h.quat.multiply(tq.setFromAxisAngle(UP, h.jab > 0 ? sw : 0));
     }
+    if (h.side === 'left') tv.x = -tv.x;
     h.pos.copy(tv).applyQuaternion(camera.getWorldQuaternion(tq)).add(h.aimFrom);
     if (h.slit) throatMove(h, dt);
     if (h.held?.tool?.def.handsaw) sawMove(h, dt);
     h.glove.visible = started && !inVR;
     h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0;
   }
+  hurtHand(h, dt);
   // finger pose: wrap round whatever is held, otherwise follow trigger / grip
   const k = Math.min(1, dt * 18);
   if (h.held?.type === 'tool') h.glove.userData.pose(h.held.tool.def.melee ? 0.95 : 0.35 + h.trigV * 0.45, 0.95, k);
@@ -1927,6 +1995,10 @@ function updateHand(h, dt) {
       const want = t.def.auto ? h.trigger : (h.trigger && !h.wasTrigger);
       if (want && t.cool <= 0) fire(h, t);
     }
+  } else if (held?.type === 'self') {
+    if (!paused) holdSelf(h, held, dt);
+  } else if (held?.type === 'player') {
+    if (!paused) holdPlayer(h, held, dt);
   } else if (held?.type === 'particle') {
     held.p.pos.copy(h.pos); held.p.prev.copy(h.pos);
     // Snap whatever you're holding. Desktop: click. VR: squeeze the trigger and wrench it.
@@ -1974,7 +2046,7 @@ function wrenchHeld(h, d, p) {
 // Pinch the skin: just the trigger in VR, or click with empty hands on desktop.
 const pinchRay = new THREE.Raycaster(), pinchAt = new V3();
 function startPinch(h) {
-  if (h.held) return false;
+  if (h.held || h.lost || h.limp) return false;
   let got = null;
   if (h.ctrl) { for (const d of dummies) if ((got = d.pinch(tv.set(0, 0, -0.07).applyQuaternion(h.quat).add(h.pos), 0.065))) break; }
   else {
@@ -2025,7 +2097,7 @@ function hitscan(o, d) {
   for (const b of barrels) if (segSeg(o, rayEnd, b.a.pos, b.b.pos) < 0.28 * 0.28) take(segSeg.s * L - 0.2, 'barrel', { barrel: b });
   for (const b of balls) if (segSeg(o, rayEnd, b.p.pos, b.p.pos) < 0.14 * 0.14) take(segSeg.s * L, 'ball', { ball: b });
   for (const g of grenades) if (segSeg(o, rayEnd, g.p.pos, g.p.pos) < 0.09 * 0.09) take(segSeg.s * L, 'grenade', { grenade: g });
-  for (const rp of remotes.values()) { const r = rayPlayer(rp, o, rayEnd); if (r) take(r.s * L, 'player', { player: rp, part: r.part }); }
+  for (const rp of remotes.values()) { const r = rayPlayer(rp, o, rayEnd); if (r) take(r.s * L, 'player', { player: rp, part: r.part, limb: r.limb }); }
   return best;
 }
 
@@ -2054,7 +2126,7 @@ function fire(h, t) {
     g.fuse = 1.6; g.impact = true; return;
   }
   if (def.bolt) { spawnBolt(fromV, dirV); return; }
-  const hitsPer = new Map(), clusters = new Map(), ffire = new Map(), ends = [];
+  const hitsPer = new Map(), clusters = new Map(), ffire = new Map(), limbFire = new Map(), ends = [];
   let fleshAt = null, wallAt = null, metalAt = null;   // one impact sound of each kind per shot
   for (let i = 0; i < def.pellets; i++) {
     const sp = def.spread * steady;
@@ -2101,7 +2173,10 @@ function fire(h, t) {
     else if (r.kind === 'player') {
       // friendly fire: same damage a dummy would take, double on the head
       gore.spray(hitPt, dirV, 9, 6, 0.35); fleshAt ??= hitPt.clone();
-      ffire.set(r.player, (ffire.get(r.player) || 0) + def.dmg * 14 * (r.part === 'head' ? 2 : r.part === 'legs' ? 0.7 : 1));
+      if (r.part === 'limb') {
+        const key = r.player.info.id + r.limb, was = limbFire.get(key) ?? { rp: r.player, limb: r.limb, n: 0, f: 0 };
+        was.n += def.dmg * 8; was.f += def.dmg * (def.gib ? 22 : 13); limbFire.set(key, was);
+      } else ffire.set(r.player, (ffire.get(r.player) || 0) + def.dmg * 14 * (r.part === 'head' ? 2 : r.part === 'legs' ? 0.7 : 1));
     }
     else if (r.kind === 'panel') press(r.index);
     else if (r.kind === 'barrel') { gore.sparks(hitPt, 6); metalAt ??= hitPt.clone(); if (--r.barrel.hp <= 0) explode(r.barrel); }
@@ -2110,6 +2185,7 @@ function fire(h, t) {
   }
   for (const c of clusters.values()) c.d.addWound(c.bone, c.pt.multiplyScalar(1 / c.n), c.dir, 'bullet', true, c.n);
   for (const [rp, n] of ffire) hurtPlayer(rp, n, tv.copy(dirV).multiplyScalar(def.push * 0.3));
+  for (const x of limbFire.values()) hurtPlayer(x.rp, x.n, null, x.limb, x.f, 'shot');
   if (fleshAt) { sfx.impact('flesh', fleshAt); if (fleshAt.distanceTo(h.pos) < 1.4) backSpatter(fleshAt, h, 12); }
   if (wallAt) sfx.impact('wall', wallAt, 0.8);
   if (metalAt) sfx.impact('metal', metalAt, 0.8);
@@ -2123,6 +2199,18 @@ function fire(h, t) {
 const throats = new Set();   // whose throat the knife is at this frame
 const bladeA = new V3(), bladeDir = new V3(), tipVel = new V3(), gutV = new V3();
 const qInv = new THREE.Quaternion();
+// The arm or leg a blade has gone through since last frame, all along its length.
+const slA = new V3(), slB = new V3();
+function sweptLimb(rp, h, base) {
+  const n = Math.max(1, Math.min(12, Math.ceil(h.tip.distanceTo(h.prevTip) / 0.06)));
+  for (let i = 1; i <= n; i++) {
+    const k = 1 - i / n;
+    slA.copy(base).addScaledVector(slB.subVectors(h.prevTip, h.tip), k);
+    const got = limbNear(rp, slA, slB.lerpVectors(h.prevTip, h.tip, i / n), 0.035);
+    if (got) return got;
+  }
+  return null;
+}
 // ---- cutting a throat (the knife only). In VR you do it for real: lay the edge
 // against the front of the neck and draw it across, fast or slow.
 const TH_LO = new V3(0, -0.018, 0), TH_HI = new V3(0, 0.042, 0), dA = new V3(), dB = new V3(), dP = new V3(), dQ = new V3(), dAx = new V3(), dC = new V3();
@@ -2221,7 +2309,15 @@ function melee(h, t, dt) {
   if (speed > 2.8 && speed < 80) for (const rp of remotes.values()) {
     if (rp.hitCd > 0 || !rp.have || rp.dead) continue;
     let part = null;
+    const arm = sweptLimb(rp, h, bladeA);
     if (segSeg(bladeA, h.tip, rp.head.position, rp.head.position) < 0.15 * 0.15) part = 'head';
+    else if (arm) {
+      rp.hitCd = 0.4;
+      hurtPlayer(rp, (def.blunt ? 8 + def.dmg : 10 + def.dmg) , null, arm.limb, (LIMB_FORCE[t.kind] ?? 40) * Math.max(0.6, Math.min(1.5, speed / 6)), def.blunt ? 'blunt' : 'cut');
+      gore.spray(h.tip, tv2.copy(tipVel).normalize(), def.blunt ? 5 : 14, 3, 0.6);
+      def.blunt ? sfx.bash(h.tip) : sfx.cut(h.tip); bloody(h, 0.15); pulse(h, 1, 70);
+      continue;
+    }
     else if (segSeg(bladeA, h.tip, rp.body.neckBase, rp.body.hips.position) < 0.22 * 0.22) part = 'body';
     if (!part) continue;
     rp.hitCd = 0.4;
@@ -2299,9 +2395,11 @@ function melee(h, t, dt) {
 // Hammers and bats. What they land on caves in: skulls dent and then burst, ribs
 // crack, limbs snap, hands and feet are pulped. The claw of the hammer goes in.
 //              [how deep a dent, how wide, how hard on ribs, speed to break a limb, chance]
-const BLUNT = { heavy: [0.050, 0.060, 1.7, 3, 0.95], hammer: [0.034, 0.030, 0.95, 3.8, 0.65], bat: [0.024, 0.046, 0.75, 4.8, 0.6] };
+// how much pressure a solid swing puts on another player's (or your own) arm or leg
+const LIMB_FORCE = { knife: 26, machete: 68, katana: 84, axe: 100, hammer: 78, bat: 62, sledge: 125, arm: 10, handsaw: 20, chainsaw: 90 };
+const BLUNT = { arm: [0.004, 0.04, 0.1, 99, 0], heavy: [0.050, 0.060, 1.7, 3, 0.95], hammer: [0.034, 0.030, 0.95, 3.8, 0.65], bat: [0.024, 0.046, 0.75, 4.8, 0.6] };
 function bluntHit(h, t, d, hit, dir, speed) {
-  const def = t.def, head = hit?.name === 'head', ham = t.kind === 'hammer', [deep, wide, force, snapAt, odds] = BLUNT[def.heavy ? 'heavy' : ham ? 'hammer' : 'bat'];
+  const def = t.def, head = hit?.name === 'head', ham = t.kind === 'hammer', [deep, wide, force, snapAt, odds] = BLUNT[def.heavy ? 'heavy' : ham ? 'hammer' : t.kind === 'arm' ? 'arm' : 'bat'];
   const A = head ? hit.b.pos : hit ? hit.a.pos : d.p.pelvis.pos, B = hit ? hit.b.pos : d.p.neck.pos;
   segSeg(bladeA, h.tip, A, B);
   const along = segSeg.t, at = bladeA.clone().lerp(h.tip, segSeg.s), k = Math.max(0.6, Math.min(1.5, speed / 6));
@@ -2356,7 +2454,7 @@ function handSaw(h, t, dt) {
       if (g < best) { best = g; cur = t.cutting = { d, bone: b, last: null, rasp: 0, run: 0 }; }
     }
   }
-  if (!cur) { sawTrunk(h, t, dt); return; }
+  if (!cur) { if (!sawPlayer(h, t, dt)) sawTrunk(h, t, dt); return; }
   const { d, bone } = cur, mesh = limbOf(d, bone);
   gap(d, bone); swP.lerpVectors(swA, swB, segSeg.s);
   // the blade as the limb sees it, so it doesn't matter which one is moving
@@ -2391,6 +2489,27 @@ function handSaw(h, t, dt) {
     sfx.snap(swP, 0.7); sfx.splat(swP); sfx.squish(swP); pulse(h, 1, 180);
     gore.spray(swP, UP, 26, 3, 1); backSpatter(swP, h, 20); bloody(h, 0.3); h.drip = 8;
   }
+}
+// another player's arm: the same back-and-forth work, until they pull away or it's through
+function sawPlayer(h, t, dt) {
+  for (const rp of remotes.values()) {
+    const arm = limbNear(rp, swA, swB, 0.02);
+    if (!arm || !isArm(arm.limb)) continue;
+    const st = t.onPlayer?.rp === rp ? t.onPlayer : t.onPlayer = { rp, last: null, run: 0, rasp: 0 };
+    if (st.last) {
+      const go = Math.abs(swE.subVectors(swA, st.last).dot(bladeDir)), speed = go / Math.max(dt, 1e-4);
+      swP.lerpVectors(swA, swB, arm.s);
+      if (speed > 0.12 && speed < 9) {
+        gore.jet(swP, swE.copy(bladeDir).addScaledVector(UP, 0.4).clone(), go * 110, 1.5, 0.5);
+        if ((st.rasp += go) > 0.085) { st.rasp = 0; sfx.rasp(!!rp.body.inj?.[arm.limb].broken, swP, speed); pulse(h, 0.5, 30); }
+        if ((st.run += go) > 0.2) { hurtPlayer(rp, 1.5, null, arm.limb, st.run * 85, 'cut'); st.run = 0; }
+      }
+    }
+    st.last = (st.last ?? new V3()).copy(swA);
+    return true;
+  }
+  t.onPlayer = null;
+  return false;
 }
 // across the chest or belly it just opens them up, deeper every few strokes
 function sawTrunk(h, t, dt) {
@@ -2466,6 +2585,15 @@ function saw(h, t, dt) {
   if ((h.sawBuzz = (h.sawBuzz ?? 0) - dt) <= 0) { h.sawBuzz = 0.08; pulse(h, 0.45, 60); }
   bladeA.copy(t.a.pos).lerp(t.b.pos, t.def.blade);
   bladeDir.subVectors(t.b.pos, t.a.pos).normalize();
+  for (const rp of remotes.values()) {
+    const arm = limbNear(rp, bladeA, t.b.pos, 0.02);
+    if (!arm) continue;
+    sawCutting = true;
+    if (rp.hitCd > 0) continue;
+    rp.hitCd = 0.12;
+    hurtPlayer(rp, 2.5, null, arm.limb, 19, 'cut');
+    gore.spray(tv3.copy(bladeA).lerp(t.b.pos, arm.s), UP, 12, 4, 0.9); bloody(h, 0.05);
+  }
   for (const d of dummies) {
     let hit = null, torso = false;
     for (const b of d.bones) {
@@ -2586,10 +2714,18 @@ function updateStuck(t) {
 // fists (and open hands) shove particles around
 function pushHands() {
   for (const h of hands()) {
-    if (!h.active || h.held) continue;
+    if (!h.active || h.held || h.lost || h.limp) continue;
     const speed = h.vel.length();
     if (speed > 2.2 && h.punchCd <= 0) for (const rp of remotes.values()) {
-      const part = rp.hitCd > 0 ? null : nearPlayer(rp, h.pos);
+      if (rp.hitCd > 0) continue;
+      const arm = limbNear(rp, h.prevPos, h.pos, 0.06);
+      const part = nearPlayer(rp, h.pos);
+      if (arm && part !== 'head') {
+        h.punchCd = 0.3; rp.hitCd = 0.3;
+        hurtPlayer(rp, speed, null, arm.limb, speed * 5, 'blunt');
+        sfx.punch(speed, false, h.pos); pulse(h, 1, 70);
+        continue;
+      }
       if (!part) continue;
       h.punchCd = 0.3; rp.hitCd = 0.3;
       hurtPlayer(rp, speed * (part === 'head' ? 3 : 2), tv.copy(h.vel).multiplyScalar(0.4));
@@ -2666,13 +2802,34 @@ function banner(text, sub = '', secs = 2.5) {
   const g = bannerCanvas.getContext('2d');
   g.clearRect(0, 0, 1024, 320);
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-  g.font = 'bold 150px Helvetica, Arial, sans-serif'; g.lineWidth = 18; g.strokeStyle = '#14171c'; g.fillStyle = '#e8792b';
+  // long ones are shrunk to fit
+  const fit = (str, px) => { g.font = `bold ${px}px Helvetica, Arial, sans-serif`; const w = g.measureText(str).width; if (w > 980) g.font = `bold ${Math.floor(px * 980 / w)}px Helvetica, Arial, sans-serif`; };
+  fit(text, 150); g.lineWidth = 18; g.strokeStyle = '#14171c'; g.fillStyle = '#e8792b';
   g.strokeText(text, 512, 120); g.fillText(text, 512, 120);
   if (sub) {
-    g.font = 'bold 54px Helvetica, Arial, sans-serif'; g.lineWidth = 10; g.fillStyle = '#f2f4f7';
+    fit(sub, 54); g.lineWidth = 10; g.fillStyle = '#f2f4f7';
     g.strokeText(sub, 512, 255); g.fillText(sub, 512, 255);
   }
   bannerTex.needsUpdate = true; bannerT = secs; bannerMesh.visible = true;
+}
+
+// a small line along the bottom of your view, for what's happened to your arms and legs
+const noteCanvas = document.createElement('canvas'); noteCanvas.width = 768; noteCanvas.height = 72;
+const noteTex = new THREE.CanvasTexture(noteCanvas); noteTex.colorSpace = THREE.SRGBColorSpace;
+const noteMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.06), new THREE.MeshBasicMaterial({ map: noteTex, transparent: true, depthTest: false, depthWrite: false }));
+noteMesh.renderOrder = 999; noteMesh.visible = false; noteMesh.layers.set(EYES_ONLY); camera.add(noteMesh);
+let noteT = 0;
+function note(text, secs = 3) {
+  const g = noteCanvas.getContext('2d');
+  g.clearRect(0, 0, 768, 72);
+  let px = 34; g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
+  const w0 = g.measureText(text).width;
+  if (w0 > 710) { px = Math.floor(px * 710 / w0); g.font = `bold ${px}px Helvetica, Arial, sans-serif`; }
+  const w = g.measureText(text).width + 44;
+  g.fillStyle = 'rgba(12,14,18,.72)'; g.beginPath(); g.roundRect(384 - w / 2, 6, w, 60, 16); g.fill();
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f2f4f7'; g.fillText(text, 384, 37);
+  noteTex.needsUpdate = true; noteT = secs; noteMesh.visible = true;
+  noteMesh.position.set(0, inVR ? -0.46 : -0.72, -1.25);
 }
 
 // health + wave readout: floats over each wrist in VR, DOM bar on desktop
@@ -2708,12 +2865,307 @@ function drawHud() {
   $('waveInfo').textContent = info + (SV.on || !SV.best ? '' : 'Best wave ' + SV.best);
 }
 
-function damagePlayer(n) {
+// limb: it landed on an arm or leg, and that never kills
+function damagePlayer(n, limb = false) {
   if (!started || P.dead || S.god || freecam) return;
-  P.hp -= n; P.lastHit = performance.now() / 1000; P.flash = Math.min(0.75, 0.3 + n / 40);
+  P.hp = limb ? Math.min(P.hp, Math.max(1, P.hp - n)) : P.hp - n; P.lastHit = performance.now() / 1000; P.flash = Math.min(0.75, 0.3 + n / 40);
   sfx.hurt(); pulseAll(0.8, 90);
   if (P.hp <= 0) playerDie();
 }
+// An enemy's swing: often it lands on an arm you've got up, or a leg.
+function enemyHit(d, wpn, n) {
+  const r = Math.random(), limb = r < (wpn ? 0.45 : 0.3) ? closestLimb(d.p.chest.pos, true) : r < 0.6 ? (Math.random() < 0.5 ? 'll' : 'rl') : null;
+  if (!limb || S.maim === false) { damagePlayer(n); return; }
+  damagePlayer(n * 0.5, true);
+  hurtLimb(limb, wpn ? (LIMB_FORCE[wpn.kind] ?? 30) * 0.8 : n * 2.3, wpn && !wpn.def.blunt ? 'cut' : 'blunt');
+}
+
+// ---- your arms and legs (the rules are in injury.js) -------------------------
+const injuries = new Injuries(), limbName = l => ({ la: 'left arm', ra: 'right arm', ll: 'left leg', rl: 'right leg' })[l];
+const handLimb = h => h.side === 'left' ? 'la' : 'ra';
+const handFor = limb => [...vrHands, desk].find(h => (inVR ? h !== desk : h === desk) && handLimb(h) === limb);
+// roughly the middle of a limb on a body, in the world
+function limbPoint(body, limb, out) {
+  const i = limb[0] === 'r' ? 1 : 0;
+  if (!isArm(limb)) return limbEnds(body.legs[i][1], out, lnB), out.lerp(lnB, 0.2);
+  return body.elbows ? out.copy(body.elbows[i]) : out.copy(body.torso.position);
+}
+// your own, whether or not you have the full body on
+const myShoulder = new V3(), myElbow = new V3();
+function myArm(limb) {
+  const i = limb === 'ra' ? 1 : 0, side = i ? 1 : -1;
+  if (avatar.g.visible && avatar.elbows) { myShoulder.copy(avatar.shoulders[i]); myElbow.copy(avatar.elbows[i]); return; }
+  const yaw = bodyYaw(), head = headPos(), h = handFor(limb);
+  myShoulder.set(head.x + Math.cos(yaw) * side * 0.17, head.y - 0.34, head.z - Math.sin(yaw) * side * 0.17);
+  if (h?.active) myElbow.copy(h.pos).sub(myShoulder); else myElbow.set(0, -1, 0);
+  if (myElbow.lengthSq() < 1e-4) myElbow.set(0, -1, 0);
+  myElbow.setLength(0.3).add(myShoulder);
+}
+function myLimbPoint(limb, out) {
+  if (isArm(limb)) { const h = handFor(limb); if (h?.active && !h.lost) return out.copy(h.pos); myArm(limb); return out.copy(myElbow); }
+  const yaw = bodyYaw(), head = headPos(), s = limb[0] === 'r' ? 0.1 : -0.1;
+  return out.set(head.x + Math.cos(yaw) * s, P.y + 0.5, head.z - Math.sin(yaw) * s);
+}
+const clV = new V3();
+function closestLimb(at, arms = false) {
+  let best = null, bd = Infinity;
+  for (const l of LIMBS) {
+    if (injuries.limb[l].off || (arms && !isArm(l))) continue;
+    const d = myLimbPoint(l, clV).distanceTo(at);
+    if (d < bd) { bd = d; best = l; }
+  }
+  return best;
+}
+// Put one of them under pressure. by: the other player doing it, if it's one.
+let squeezeT = 0;
+function hurtLimb(limb, force, kind, by = null) {
+  if (S.maim === false || !started || P.dead || S.god || freecam) return;
+  const k = injuries.limb[limb], before = k.strain, got = injuries.press(limb, force, kind, Dummy.gore.sever);
+  const h = isArm(limb) ? handFor(limb) : null, at = myLimbPoint(limb, new V3());
+  if (!got) {
+    // you can feel it coming, in time to pull away
+    if (k.off || k.rest > 0) return;
+    if (h) pulse(h, Math.min(1, 0.2 + k.strain / 110), 90); else pulseAll(0.4, 60);
+    for (const mark of [35, 50, 75]) if (before < mark && k.strain >= mark) sfx.snap(at, 0.12 + mark / 500);
+    if (by && kind === 'wrench' && performance.now() - squeezeT > 2600) { squeezeT = performance.now(); note(by + ' has your ' + limbName(limb) + '. Pull away!', 2); }
+    return;
+  }
+  P.flash = 0.75; pulseAll(1, 260);
+  if (got === 'break') {
+    if (h) drop(h);
+    sfx.snap(at); if (Dummy.gore.wounds) gore.spray(at, UP, 14, 2.5, 1);
+    note('Your ' + limbName(limb) + ' is broken' + (by ? ' (' + by + ')' : ''));
+  } else if (got === 'out') {
+    if (h) drop(h);
+    sfx.snap(at, 0.55); sfx.squish(at);
+    note('Your ' + limbName(limb) + ' is dislocated. ' + (inVR ? 'Grab it and yank' : 'Press J to pop it back'), 4);
+  } else {
+    if (h) drop(h);
+    myArm(limb);
+    sfx.wrench(at); sfx.splat(at);
+    gore.spray(myElbow, UP, 40, 3.4, 1.1); gore.gibs(myElbow, 3, undefined, 0.5);
+    const t = dropArm(limb, myElbow, at);
+    t.mine = limb;
+    note('Your ' + limbName(limb) + ' is off' + (by ? ' (' + by + ')' : '') + '. ' + (inVR ? 'Grip the stump to slow the bleeding' : 'Pick it up and press J'), 4.5);
+  }
+  if (net.on) send({ t: 'limb', l: limb, e: got });
+}
+// the arm itself, lying where it came off
+function dropArm(limb, from, to) {
+  const t = makeTool('arm', from.x, from.y, from.z);
+  t.a.pos.copy(from); t.b.pos.copy(to).sub(from);
+  if (t.b.pos.lengthSq() < 1e-4) t.b.pos.set(0, -1, 0);
+  t.b.pos.setLength(t.def.len).add(from);
+  for (const p of [t.a, t.b]) { p.prev.copy(p.pos); p.push(tv.set((Math.random() - 0.5) * 1.6, 1.4, (Math.random() - 0.5) * 1.6), world.dt); }
+  if (limb === 'la') t.mesh.scale.x = -1;
+  gore.emitter(t.a, 5, 25);
+  return t;
+}
+function healMe() {
+  const had = LIMBS.some(l => injuries.limb[l].off || injuries.limb[l].broken > 0 || injuries.limb[l].out > 0);
+  injuries.heal();
+  for (const t of [...tools]) if (t.mine) { t.mine = null; removeTool(t); }
+  for (const h of [...vrHands, desk]) { h.lost = h.limp = false; if (h.held?.type === 'self') h.held = null; }
+  deskArm();
+  if (had && net.on) send({ t: 'limb', l: 'la', e: 'heal' });
+}
+function reattach(limb, t) {
+  injuries.attach(limb);
+  t.mine = null; removeTool(t);
+  const h = handFor(limb); if (h) h.lost = false;
+  deskArm();
+  sfx.squish(myElbow); sfx.snap(myElbow, 0.4); pulseAll(1, 200);
+  gore.spray(myElbow, UP, 16, 2, 1);
+  note("Your arm's back on, but it's weak for now");
+  if (net.on) send({ t: 'limb', l: limb, e: 'heal' });
+}
+// Back in its socket with a clunk.
+function popArm(limb) {
+  if (!injuries.popIn(limb)) return false;
+  const h = handFor(limb), at = myLimbPoint(limb, new V3());
+  if (h) { h.limp = false; h.hang = null; }
+  for (const x of [...vrHands, desk]) if (x.held?.type === 'self' && x.held.limb === limb) x.held = null;
+  sfx.snap(at, 0.9); sfx.thud(at); pulseAll(1, 220); P.flash = Math.max(P.flash, 0.35);
+  note('Your ' + limbName(limb) + ' is back in its socket');
+  deskArm();
+  if (net.on) send({ t: 'limb', l: limb, e: 'in' });
+  return true;
+}
+// Your good hand on your own bad arm. On a stump it slows the bleeding, a broken arm
+// is steadier for it, and an arm that's out of its socket goes back with a yank.
+function grabSelf(h) {
+  if (!h.ctrl && !h.selfTest) return null;
+  const limb = handLimb(h) === 'la' ? 'ra' : 'la', k = injuries.limb[limb], o = handFor(limb);
+  if (k.off) { myArm(limb); return Math.sqrt(segSeg(h.pos, h.pos, myShoulder, myElbow)) < 0.14 && h.pos.distanceTo(myElbow) < 0.2 ? { type: 'self', limb, how: 'stump' } : null; }
+  if (!(k.out > 0 || k.broken > 0) || !o?.active) return null;
+  if (o.held && k.out <= 0) return null;   // (two hands on a weapon does the same job)
+  myArm(limb);
+  const near = Math.min(Math.sqrt(segSeg(h.pos, h.pos, myElbow, o.pos)), Math.sqrt(segSeg(h.pos, h.pos, myShoulder, myElbow)));
+  return near < 0.12 ? { type: 'self', limb, how: k.out > 0 ? 'out' : 'broken', off: new V3().subVectors(o.pos, h.pos), cd: 0.25 } : null;
+}
+const hsV = new V3();
+function holdSelf(h, held, dt) {
+  const k = injuries.limb[held.limb];
+  if (held.how === 'stump') {
+    myArm(held.limb);
+    if (!k.off || h.pos.distanceTo(myElbow) > 0.32) { h.held = null; return; }
+    if (k.bleed > 0) {
+      k.bleed = Math.max(0, k.bleed - dt * 4);
+      h.drip = Math.min(8, (h.drip ?? 0) + dt * 3); bloody(h, dt * 0.12);
+      if (Math.random() < dt * 2) pulse(h, 0.25, 40);   // you can feel it pumping
+    }
+    return;
+  }
+  if (k.off || (held.how === 'out' ? k.out <= 0 : k.broken <= 0)) { h.held = null; return; }
+  if (held.how === 'broken') { const o = handFor(held.limb); if (!o || o.held || h.pos.distanceTo(o.pos) > 0.5) h.held = null; return; }
+  // Out of its socket: it goes wherever you lift it, and a sharp pull does it. How fast
+  // the hand moves compared with you, so walking about doesn't count.
+  held.cd -= dt;
+  const me = headPos();
+  hsV.subVectors(h.pos, me);
+  if (held.was && dt > 0) { const sp = hsV.distanceTo(held.was) / dt; held.sp = (held.sp ?? 0) + (Math.min(sp, 12) - (held.sp ?? 0)) * 0.5; }
+  held.was = (held.was ?? new V3()).copy(hsV);
+  if (held.cd <= 0) pulse(h, Math.min(0.8, (held.sp ?? 0) * 0.3), 25);
+  if (held.cd <= 0 && held.sp > 1.5) popArm(held.limb);
+}
+// Desktop has one hand: it's your left if you can't use your right.
+function deskArm() {
+  const want = injuries.useless('ra') && !injuries.useless('la') ? 'left' : 'right';
+  if (desk.side === want) return;
+  drop(desk); desk.side = want; applyHands();
+}
+// Called with the hand already where the controller (or the view) puts it.
+function hurtHand(h, dt) {
+  const k = injuries.limb[handLimb(h)];
+  h.lost = k.off; h.limp = k.out > 0 && !k.off;
+  if (k.off) { if (h.held) drop(h); h.glove.visible = false; if (h.ray) h.ray.visible = paused; return; }
+  if (h.limp) {
+    // It just hangs there, swinging, unless your other hand has hold of it.
+    if (h.held) drop(h);
+    if (h.ray) h.ray.visible = paused;
+    const g = [...vrHands, desk].find(x => x.held?.type === 'self' && x.held.limb === handLimb(h) && x.held.how === 'out');
+    const i = handLimb(h) === 'ra' ? 1 : -1, yaw = bodyYaw(), head = headPos();
+    hlA.set(head.x + Math.cos(yaw) * i * 0.21, head.y - 0.38, head.z - Math.sin(yaw) * i * 0.21);
+    if (g) { hlB.copy(g.pos).add(g.held.off).sub(hlA); if (hlB.length() > 0.6) hlB.setLength(0.6); hlB.add(hlA); } else hlB.copy(hlA).setY(hlA.y - 0.53);
+    h.hang ??= { p: h.pos.clone(), v: new V3() };
+    const step = Math.min(dt, 0.033), s = h.hang;
+    if (s.p.distanceTo(hlB) > 1.5) { s.p.copy(hlB); s.v.set(0, 0, 0); }   // (after a teleport or a turn)
+    s.v.addScaledVector(hlC.subVectors(hlB, s.p), (g ? 300 : 70) * step).multiplyScalar(Math.exp(-(g ? 22 : 5) * step));
+    s.p.addScaledVector(s.v, step);
+    hlC.subVectors(s.p, hlA);
+    if (hlC.length() > 0.62) s.p.copy(hlA).add(hlC.setLength(0.62));
+    h.pos.copy(s.p);
+    h.quat.setFromUnitVectors(NEG_Z, hlC.normalize()).premultiply(injQ.setFromAxisAngle(hlC, i * 0.9));
+    return;
+  }
+  h.hang = null;
+  if (k.broken <= 0) { k.slip = 0; return; }
+  const t = h.held?.type === 'tool' ? h.held.tool : null, now = performance.now() / 1000;
+  const braced = t?.support || [...vrHands, desk].some(x => x.held?.type === 'self' && x.held.limb === handLimb(h));
+  const weak = Math.min(1, k.broken / 10) * (braced ? 0.15 : 1);   // a good hand on it nearly makes up for it
+  // it droops, and it shakes
+  h.quat.multiply(injQ.setFromEuler(injE.set(-(t ? 0.13 : h.held ? 0.25 : 0.7) * weak + Math.sin(now * 13) * 0.03 * weak + Math.sin(now * 1.7) * 0.06 * weak, Math.sin(now * 11 + 1) * 0.03 * weak + Math.sin(now * 1.3) * 0.05 * weak, 0)));
+  h.pos.y -= 0.03 * weak; h.pos.x += Math.sin(now * 27) * 0.003 * weak; h.pos.z += Math.cos(now * 31) * 0.003 * weak;
+  // and it can't keep hold of anything heavy
+  if (t && !t.support && (t.def.twoHand || t.def.heavy || t.def.len > 0.7)) {
+    k.slip += dt * weak;
+    pulse(h, Math.min(1, k.slip * 0.6), 30);
+    if (k.slip > 1.6) { k.slip = 0; drop(h); }
+  } else k.slip = 0;
+}
+const injQ = new THREE.Quaternion(), injE = new THREE.Euler(), hlA = new V3(), hlB = new V3(), hlC = new V3();
+// once a frame
+const selfStumps = [0, 1].map(() => { const m = new THREE.Mesh(stumpGeos[0], stumpMats[0]); m.scale.setScalar(0.043); m.visible = false; scene.add(m); return m; });
+let stumpBeat = 0;
+function updateInjuries(dt) {
+  if (!paused) {
+    for (const l of injuries.update(dt)) {
+      if (isArm(l)) {
+        for (const t of [...tools]) if (t.mine === l && !injuries.limb[l].off) { t.mine = null; removeTool(t); }
+        const h = handFor(l); if (h) h.lost = false;
+      }
+      note('Your ' + limbName(l) + ' is better', 2);
+    }
+    deskArm();
+  }
+  // you don't get better while you're bleeding and nobody's holding it
+  if (!paused && ['la', 'ra'].some(l => injuries.limb[l].bleed > 0 && ![...vrHands, desk].some(x => x.held?.type === 'self' && x.held.limb === l))) P.lastHit = Math.max(P.lastHit, performance.now() / 1000 - 3);
+  stumpBeat += dt * 1.6;
+  const squeeze = stumpBeat % 1 < 0.4 ? Math.sin((stumpBeat % 1) / 0.4 * Math.PI) : 0;
+  for (const [i, l] of ['la', 'ra'].entries()) {
+    const k = injuries.limb[l], m = selfStumps[i], show = k.off && started && !freecam && !P.dead;
+    m.visible = show && !avatar.g.visible;
+    if (show) {
+      myArm(l);
+      m.position.copy(myElbow); m.quaternion.setFromUnitVectors(UP, tv2.subVectors(myElbow, myShoulder).normalize());
+      if (k.bleed > 0 && !paused && ![...vrHands, desk].some(x => x.held?.type === 'self' && x.held.limb === l)) gore.jet(tv.copy(myElbow).addScaledVector(tv2, 0.06), tv3.copy(tv2).addScaledVector(UP, 0.2), (12 + 130 * squeeze) * dt * Math.min(1, k.bleed / 6), 0.8 + 2 * squeeze, 0.12);
+      // your own arm, held back where it came from
+      for (const t of tools) if (t.mine === l && t.held && inVR && t.a.pos.distanceTo(myElbow) < 0.13) { reattach(l, t); break; }
+    }
+    // bone showing through a broken forearm
+    const h = handFor(l);
+    if (h) {
+      const bad = k.broken > 0 && !k.off && Dummy.gore.wounds;
+      if (bad && h.shard?.parent !== h.glove) {
+        h.shard?.removeFromParent();
+        h.shard = new THREE.Mesh(shardGeo, rawBoneMat);
+        h.shard.position.set(h.side === 'left' ? 0.030 : -0.030, -0.012, 0.165); h.shard.rotation.set(0.9, 0, h.side === 'left' ? -0.8 : 0.8); h.shard.scale.setScalar(0.8);
+        h.glove.add(h.shard);
+      }
+      if (h.shard) h.shard.visible = bad;
+    }
+  }
+}
+
+// ---- having hold of another player -------------------------------------------
+// Squeeze the trigger to put their arm under pressure, or wrench it. It only
+// lasts while you can keep hold: they can pull away.
+function grabPlayer(h) {
+  let best = null;
+  for (const rp of remotes.values()) {
+    const a = h.ctrl ? tv.copy(h.pos) : tv.copy(h.aimFrom), b = h.ctrl ? tv2.copy(h.pos) : tv2.copy(NEG_Z).applyQuaternion(h.quat).multiplyScalar(1.8).add(h.aimFrom);
+    const l = limbNear(rp, a, b, h.ctrl ? 0.075 : 0.05);
+    if (l && isArm(l.limb) && (!best || l.s < best.s)) best = { type: 'player', rp, limb: l.limb, s: l.s, load: 0, sent: 0, cd: 0 };
+  }
+  return best;
+}
+const gpA = new V3(), gpB = new V3();
+function holdPlayer(h, held, dt) {
+  const { rp, limb } = held;
+  if (!remotes.has(rp.info.id) || !rp.have || rp.dead || rp.body.inj?.[limb].off) { h.held = null; return; }
+  let gap = Infinity;
+  for (const m of rp.body.arms[limb === 'ra' ? 1 : 0]) { limbEnds(m, gpA, gpB); gap = Math.min(gap, Math.sqrt(segSeg(h.ctrl ? h.pos : h.aimFrom, h.ctrl ? h.pos : h.aimFrom, gpA, gpB))); }
+  if (gap > (h.ctrl ? 0.4 : 2.2)) { h.held = null; pulse(h, 0.3, 40); return; }   // they got away
+  held.cd -= dt;
+  if (h.ctrl) {
+    if (gap > 0.14) held.load += (gap - 0.14) * 260 * dt;                     // pulling on it
+    if (h.trigger) held.load += 62 * dt;                                       // squeezing
+    if (h.trigger && held.cd <= 0 && h.vel.length() > 2.2) { held.cd = 0.9; held.load += 115; }
+  } else if (h.trigger) {
+    held.load += 62 * dt;
+    if (!h.wasTrigger && held.cd <= 0) { held.cd = 0.5; held.load += 30; }
+  }
+  if (held.load > 0) pulse(h, Math.min(1, 0.2 + held.load / 60), 30);
+  if ((held.sent -= dt) <= 0 && held.load > 1) { held.sent = 0.12; hurtPlayer(rp, 0, null, limb, held.load, 'wrench'); held.load = 0; }
+}
+const limbEvents = new Map();   // who -> when they last said one came off
+net.onLimb = m => {
+  const rp = remotes.get(m.from);
+  if (!rp?.have || !LIMBS.includes(m.l) || !started) return;
+  const now = performance.now(), at = limbPoint(rp.body, m.l, new V3());
+  if (m.e === 'out' || m.e === 'in') { sfx.snap(at, 0.6); return; }
+  if (m.e === 'break') { sfx.snap(at); if (Dummy.gore.wounds) gore.spray(at, UP, 12, 2.4, 1); return; }
+  if (m.e !== 'off' || !isArm(m.l) || now - (limbEvents.get(m.from) ?? -1e9) < 700) return;
+  limbEvents.set(m.from, now);
+  sfx.wrench(at); sfx.splat(at);
+  gore.spray(at, UP, 40, 3.4, 1.1);
+  limbEnds(rp.body.arms[m.l === 'ra' ? 1 : 0][1], gpA, gpB);
+  const t = dropArm(m.l, at, gpA.distanceTo(at) > gpB.distanceTo(at) ? gpA : gpB);
+  // it's in your hand, if you're the one who had hold of it
+  const h = hands().find(x => x.held?.type === 'player' && x.held.rp === rp && x.held.limb === m.l);
+  if (h) { h.held = { type: 'tool', tool: t }; t.held = h; t.a.pinned = t.b.pinned = true; h.hasTip = false; pulse(h, 1, 200); bloody(h, 0.5); h.drip = 8; backSpatter(at, h, 20); }
+};
+
 function playerDie() {
   P.hp = 0; P.dead = true; P.deadT = 3.5;
   for (const h of [...vrHands, desk]) drop(h);
@@ -2742,13 +3194,14 @@ function updatePlayer(dt) {
       const reach = d.state === 'stand' ? 1.25 + (wpn ? wpn.def.len * 0.5 : 0) : d.state === 'crawl' ? 0.85 : 0;
       if (reach && d.stun < 0.4 && !d.vit.helpless && Math.hypot(d.p.chest.pos.x - head.x, d.p.chest.pos.z - head.z) < reach) {
         d.atkT = (d.atkT ?? 0.6) - sdt;
-        if (d.atkT <= 0) { d.atkT = 0.9 * (1 + 3.5 * d.vit.level); damagePlayer(d.state === 'crawl' ? 5 : wpn ? MELEE_HIT[wpn.kind] ?? 15 : d.dmg ?? 10); Dummy.say(d, 'attack'); if (wpn?.kind === 'chainsaw') sfx.slice(); else if (wpn) sfx.thud(); }
+        if (d.atkT <= 0) { d.atkT = 0.9 * (1 + 3.5 * d.vit.level); enemyHit(d, wpn, d.state === 'crawl' ? 5 : wpn ? MELEE_HIT[wpn.kind] ?? 15 : d.dmg ?? 10); Dummy.say(d, 'attack'); if (wpn?.kind === 'chainsaw') sfx.slice(); else if (wpn) sfx.thud(); }
       } else d.atkT = 0.6;
     }
   }
   const op = Math.max(P.flash, P.dead ? 0.8 : 0, !P.dead && P.hp < 30 ? 0.14 + 0.08 * Math.sin(now * 6) : 0);
   hurtMesh.visible = op > 0.01; hurtMesh.material.opacity = op;
   if (bannerT > 0) { bannerT -= dt; bannerMesh.material.opacity = Math.min(1, bannerT * 2); if (bannerT <= 0) bannerMesh.visible = false; }
+  if (noteT > 0) { noteT -= dt; noteMesh.material.opacity = Math.min(1, noteT * 2.5); if (noteT <= 0) noteMesh.visible = false; }
   drawHud();
 }
 
@@ -2871,7 +3324,9 @@ const GORE_ROWS = [
   { label: () => 'LIMBS & HEADS COME OFF:  ' + onOff(S.goreSet.sever), act: () => setGore({ sever: !S.goreSet.sever }) },
   { label: () => 'WOUNDS & HOLES:  ' + onOff(S.goreSet.wounds), act: () => setGore({ wounds: !S.goreSet.wounds }) },
   { label: () => 'GUTS & ORGANS:  ' + onOff(S.goreSet.guts), act: () => setGore({ guts: !S.goreSet.guts }) },
-  null, null, null,
+  { label: () => 'YOU CAN BREAK BONES & LOSE ARMS:  ' + onOff(S.maim !== false), act: () => { S.maim = S.maim === false; if (S.maim === false) healMe(); saveSettings(); } },
+  { label: () => 'HEAL MY ARMS AND LEGS', act: () => { healMe(); sfx.spawn(); } },
+  null,
 ];
 applyGore();
 
@@ -2884,7 +3339,7 @@ const CHEAT_ROWS = [
 ];
 // lost it? a fresh spawn gun straight into an empty hand, or at your feet
 function giveSpawnGun() {
-  const h = (inVR ? vrHands : [desk]).find(x => x.active && !x.held);
+  const h = (inVR ? vrHands : [desk]).find(x => x.active && !x.held && !x.lost && !x.limp);
   const head = headPos();
   camera.getWorldDirection(tv); tv.y = 0; tv.normalize();
   const t = makeTool('spawngun', head.x + tv.x * 0.6, Math.max(0.3, head.y - 0.6), head.z + tv.z * 0.6);
@@ -2940,6 +3395,17 @@ const HELP = [
     'Wrench a broken limb or neck again and it rips right off.',
     'Grab them by the jaw and wrench: off it comes.',
     'VR: hold them with both hands and pull them apart.',
+  ]],
+  ['YOUR ARMS AND LEGS', [
+    'Pressure puts arms out, breaks bones, then takes an arm off.',
+    "Arm and leg injuries can't kill you. Bones mend by themselves.",
+    'Dislocated: grip it with your good hand and yank (desktop: J).',
+    'Broken: brace it, or your weapon, with your good hand.',
+    'Arm off: grip the stump to slow the bleeding.',
+    'Hold your arm to the stump (desktop: J), or heal in GORE.',
+    'Multiplayer: grip a player by the arm, then squeeze the trigger',
+    'or wrench it. Been grabbed? Pull your arm away!',
+    'You can turn this off in the GORE menu.',
   ]],
   ['GUNSHOTS', [
     'Each hit to the same spot goes deeper: skin, muscle, bone.',
@@ -3060,6 +3526,7 @@ function updateMainMenu() {
   if (inVR) {
     vrHands.forEach((h, i) => {
       if (!h.active) { UI.dots[i].visible = false; return; }
+      if (h.limp) { h.ctrl.getWorldPosition(h.pos); h.ctrl.getWorldQuaternion(h.quat); }   // a limp arm doesn't stop you using the menu
       const hit = point(i, h.pos, tv.copy(NEG_Z).applyQuaternion(h.quat));
       if (h.trigger && !h.menuWas) menuActivate(hit);
       h.menuWas = h.trigger;
@@ -3183,7 +3650,7 @@ function updateBolts(sdt) {
     if (r.t <= step) {
       hitPt.copy(b.pos).addScaledVector(tv2, r.t);
       if (r.kind === 'player') {
-        hurtPlayer(r.player, r.part === 'head' ? 80 : 45, tv.copy(tv2).multiplyScalar(1.5));
+        r.part === 'limb' ? hurtPlayer(r.player, 22, null, r.limb, 60, 'shot') : hurtPlayer(r.player, r.part === 'head' ? 80 : 45, tv.copy(tv2).multiplyScalar(1.5));
         gore.spray(hitPt, tv2, 10, 3, 0.5); sfx.stab(hitPt);
         b.mesh.removeFromParent(); bolts.splice(i, 1); continue;
       }
@@ -3214,7 +3681,7 @@ function updateBolts(sdt) {
 
 // ------------------------------------------------------------ enemy behaviour
 // Hostile enemies pick up weapons left lying about and use them on you.
-const MELEE_HIT = { knife: 14, machete: 20, katana: 26, bat: 16, chainsaw: 32, axe: 26, sledge: 30, hammer: 22, handsaw: 14 };
+const MELEE_HIT = { knife: 14, machete: 20, katana: 26, bat: 16, chainsaw: 32, axe: 26, sledge: 30, hammer: 22, handsaw: 14, arm: 6 };
 const onTable = t => t.a.pos.x > TABLE.min.x - 0.1 && t.a.pos.x < TABLE.max.x + 0.1 && t.a.pos.z > TABLE.min.z - 0.1 && t.a.pos.z < TABLE.max.z + 0.1 && t.a.pos.y > 0.7;
 function freeTool(t) { return !t.held && !t.stuck && !t.holster && !t.embed && !t.npc && t.kind !== 'spawngun' && !onTable(t); }
 function dropWeapon(d) {
@@ -3322,7 +3789,7 @@ const keys = {};
 let yaw = 0, pitch = 0, locked = false, noLock = false, dragging = false, freecam = false, teleported = false;
 
 function jump() {
-  if (paused || P.dead || !P.onGround) return;
+  if (paused || P.dead || !P.onGround || injuries.pace < 1) return;   // not on a broken leg
   P.vy = 5; P.onGround = false;
 }
 // gravity for the player, plus crates and tables you can stand on or bump into
@@ -3337,6 +3804,7 @@ function playerPhysics(dt) {
     if (m === x1) rig.position.x -= x1; else if (m === x2) rig.position.x += x2; else if (m === z1) rig.position.z -= z1; else rig.position.z += z2;
   }
   P.vy += world.gravity * dt; P.y += P.vy * dt;
+  if (P.y <= ground && P.vy < -14) { const f = 70 + (-P.vy - 14) * 16; hurtLimb('ll', f, 'blunt'); hurtLimb('rl', f * (0.5 + Math.random() * 0.6), 'blunt'); }   // a very long way down
   if (P.y <= ground) { P.y = ground; P.vy = 0; P.onGround = true; } else P.onGround = false;
   // sideways shove from a blast: carries in the air, scrubs off on the ground
   if (P.vx || P.vz) {
@@ -3367,7 +3835,7 @@ function desktopMove(dt) {
     rig.position.x += Math.cos(yaw) * s * 7 * dt; rig.position.z -= Math.sin(yaw) * s * 7 * dt;
     rig.position.y += ((keys.Space ? 1 : 0) - (keys.ShiftLeft ? 1 : 0)) * 5 * dt;
   } else {
-    const sp = (keys.ShiftLeft ? 5.5 : 3.2) * dt;
+    const sp = (keys.ShiftLeft ? 5.5 : 3.2) * dt * injuries.pace;
     rig.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp;
     rig.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp;
     playerPhysics(dt);
@@ -3390,8 +3858,8 @@ function vrMove(dt) {
     } else if (left) {
       if (Math.hypot(ax, ay) > 0.15) {
         camera.getWorldDirection(tv); tv.y = 0; tv.normalize();
-        rig.position.x += (tv.x * -ay - tv.z * ax) * 2.6 * dt;
-        rig.position.z += (tv.z * -ay + tv.x * ax) * 2.6 * dt;
+        rig.position.x += (tv.x * -ay - tv.z * ax) * 2.6 * dt * injuries.pace;
+        rig.position.z += (tv.z * -ay + tv.x * ax) * 2.6 * dt * injuries.pace;
       }
     } else if (Math.abs(ax) > 0.6 && !h.snapped) {
       h.snapped = true;
@@ -3421,6 +3889,7 @@ addEventListener('keydown', e => {
   if (!started || inVR || e.repeat) return;
   if (e.code === 'BracketLeft') setHeight(S.height - 0.05);
   if (e.code === 'BracketRight') setHeight(S.height + 0.05);
+  if (e.code === 'KeyJ' && !paused && !LIMBS.some(l => popArm(l))) { const t = desk.held?.tool; if (t?.mine && injuries.limb[t.mine].off) { myArm(t.mine); reattach(t.mine, t); } }
   const map = paused ? {} : { Digit1: 0, Digit2: 2, Digit5: 1, KeyC: 3, KeyH: 4, KeyT: 5, KeyG: 6, KeyR: 7, KeyV: 8, KeyI: 9 };
   if (e.code in map) { panelCd = 0; press(map[e.code]); }
   if (e.code === 'KeyM') { paused ? closeMenu() : openMenu(); return; }
@@ -3495,9 +3964,16 @@ net.onStatus = st => {
   $('mpStatus').textContent = st;
   if (started && !net.on) { for (const id of [...remotes.keys()]) removeRemote(id); banner('DISCONNECTED', st, 3); drawMainMenu(); }
 };
-net.onDmg = m => {
-  if (P.dead) return;
-  damagePlayer(m.n);
+let dmgCount = 0, dmgSince = 0;
+net.onDmg = raw => {
+  if (P.dead || !remotes.has(raw.from)) return;
+  // nobody can land more than this many hits a second, so a broken client can't flood you
+  const now = performance.now();
+  if (now - dmgSince > 1000) { dmgSince = now; dmgCount = 0; }
+  if (++dmgCount > 40) return;
+  const m = readHit(raw);
+  if (m.n > 0) damagePlayer(m.n, !!m.limb);
+  if (m.limb && m.force > 0) hurtLimb(m.limb, m.force, m.kind, m.by);
   if (m.k && !P.dead && !freecam && !S.god) { P.vx += m.k[0]; P.vz += m.k[2]; if (m.k[1] > 0) { P.vy = Math.max(P.vy, 0) + m.k[1]; P.onGround = false; } }
   if (P.dead) {
     send({ t: 'kill', killer: m.by, victim: net.name });
@@ -3585,6 +4061,7 @@ function frame(time) {
     spawnDotOn = false; sawLevel = 0; sawCutting = false; flameOn = false;
     for (const h of hands()) updateHand(h, dt);
     updateAvatar();
+    updateInjuries(dt);
     updateSkin(dt);
     if (net.on) {
       sendPose(myPose(), time / 1000);
@@ -3599,7 +4076,7 @@ function frame(time) {
     $('spawnHud').hidden = !(spawnDotOn && !inVR);
     // touching a panel button with a hand presses it
     if (inVR) for (const h of vrHands) {
-      const i = h.active && Math.abs(h.pos.x - PANEL.x) < 0.1 ? panelIndex(h.pos.y, h.pos.z) : -1;
+      const i = h.active && !h.lost && !h.limp && Math.abs(h.pos.x - PANEL.x) < 0.1 ? panelIndex(h.pos.y, h.pos.z) : -1;
       if (i !== -1 && i !== h.touching) press(i);
       h.touching = i;
     }
@@ -3665,5 +4142,5 @@ function frame(time) {
 renderer.setAnimationLoop(frame);
 
 // for poking at things from the console
-window.lab = { booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };
