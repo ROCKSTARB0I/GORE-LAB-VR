@@ -1021,6 +1021,31 @@ export class GutTube {
 // ---------------------------------------------------------------- blood soaking into a body part
 // Not a sticker: the cloth or skin itself is coloured near each wound, so it
 // wraps round arms and legs. Spots are kept in the part's own space (metres).
+// Holes torn right through a body (see Opening): each is a capsule from A to B, and w is its radius.
+const HOLES = 6, HOLE_GLSL = /* glsl */`
+uniform vec4 uHoleA[${HOLES}];
+uniform vec3 uHoleB[${HOLES}];
+float holeR = 0.0;
+// how far p is from the nearest hole's edge (below 0 inside it)
+float holeAt(vec3 p, float size) {
+  float d = 1.0;
+  for (int i = 0; i < ${HOLES}; i++) {
+    float r = uHoleA[i].w;
+    if (r > 0.0) {
+      vec3 q = p - uHoleA[i].xyz, e = uHoleB[i] - uHoleA[i].xyz; float l = dot(e, e);
+      float k = length(q - e * (l > 1e-7 ? clamp(dot(q, e) / l, 0.0, 1.0) : 0.0)) - r * size;
+      if (k < d) { d = k; holeR = r; }
+    }
+  }
+  return d;
+}`;
+const NOISE_GLSL = /* glsl */`
+float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float sN(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(sH(i), sH(i + vec3(1, 0, 0)), f.x), mix(sH(i + vec3(0, 1, 0)), sH(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(sH(i + vec3(0, 0, 1)), sH(i + vec3(1, 0, 1)), f.x), mix(sH(i + vec3(0, 1, 1)), sH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
 const SPOTS = 8, tmpM = new THREE.Vector3(), sclM = new THREE.Matrix4();
 // Fire works on the same surfaces: skin (kind 1) reddens, blisters, splits open and
 // chars to a cracked crust; cloth (kind 0) scorches and burns into holes with
@@ -1042,6 +1067,7 @@ export class Soak {
     mat.onBeforeCompile = sh => {
       sh.uniforms.uSoakDown = this.down; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
       sh.uniforms.uSpots = { value: this.spots }; sh.uniforms.uSoakInv = { value: this.inv }; sh.uniforms.uSoakOn = this.on;
+      if (this.cut) { sh.uniforms.uHoleA = { value: this.cut.a }; sh.uniforms.uHoleB = { value: this.cut.b }; }
       sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + sh.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = `uniform vec4 uSpots[${SPOTS}];
@@ -1063,6 +1089,9 @@ vec2 sV(vec3 p) {
   }
   return vec2(b - a, id);
 }
+#ifdef HOLES
+${HOLE_GLSL}
+#endif
 ` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (uBurn > 0.001) {
   // bumps for the crust and the split flesh
@@ -1135,10 +1164,23 @@ if (uSoakOn > 0.5) {
 #else
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.001, 0.003), vec3(0.24, 0.004, 0.008), sn), soak * 0.93);
 #endif
-}`);
+}
+#ifdef HOLES
+{
+  // torn right through: gone inside the hole, and raw, fatty and soaked round its edge
+  vec3 hq = vSoak + 50.0;
+  float hn = 0.5 * sN(hq * 30.0) + 0.3 * sN(hq * 85.0) + 0.2 * sN(hq * 230.0), hd = holeAt(vSoak, 1.0);
+  hd += (hn - 0.5) * min(0.052, holeR * 1.15);
+  if (hd < 0.0) discard;
+  vec3 raw = mix(vec3(0.62, 0.36, 0.12), vec3(0.30, 0.012, 0.016), smoothstep(0.0, 0.0045, hd + 0.008 * (sN(hq * 60.0) - 0.55)));
+  raw = mix(raw, vec3(0.13, 0.002, 0.004), smoothstep(0.004, 0.012, hd));
+  diffuseColor.rgb = mix(raw, diffuseColor.rgb, smoothstep(0.010, 0.026, hd + 0.012 * hn));
+}
+#endif`);
     };
-    mat.defines = { ...mat.defines, BURN_KIND: kind };
-    mat.customProgramCacheKey = () => 'soak' + kind;
+    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}) };
+    const key = 'soak' + kind + (this.cut ? 'h' : '');
+    mat.customProgramCacheKey = () => key;
     mat.needsUpdate = true;
   }
   // a wound at (x, y, z) in the part's own space, spreading to r metres
@@ -1162,7 +1204,7 @@ if (uSoakOn > 0.5) {
     for (let i = 0; i < this.size.length; i++) other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10);
   }
   update(time) {
-    if (!this.on.value && this.burn.value <= 0) return;
+    if (!this.on.value && this.burn.value <= 0 && !this.cut) return;
     for (let i = 0; i < this.size.length; i++) {
       const k = Math.min(1, Math.max(0, (time - this.born[i]) / 7));
       this.spots[i].w = this.size[i] * (0.35 + 0.65 * Math.sqrt(k));
@@ -1182,17 +1224,22 @@ if (uSoakOn > 0.5) {
 // it. geo: the part's shape. pos/quat: where the wound is in the part's space
 // (its +z faces out). w, h: size in metres. Points come out in the wound's own
 // space. Returns null if that spot isn't on the surface.
-const wP = new THREE.Vector3(), wQ = new THREE.Quaternion();
+const wP = new THREE.Vector3(), wQ = new THREE.Quaternion(), wM = new THREE.Matrix4();
 let vx = new Float32Array(0), vn_ = new Float32Array(0), vu = new Float32Array(0);
 export function wrapWound(geo, pos, quat, w, h) {
   const P = geo.attributes.position, N = geo.attributes.normal, I = geo.index, count = P.count;
   if (vx.length < count * 3) { vx = new Float32Array(count * 3); vn_ = new Float32Array(count * 3); vu = new Float32Array(count * 2); }
   wQ.copy(quat).invert();
-  for (let i = 0; i < count; i++) {
-    wP.fromBufferAttribute(P, i).sub(pos).applyQuaternion(wQ).toArray(vx, i * 3);
-    wP.fromBufferAttribute(N, i).applyQuaternion(wQ).toArray(vn_, i * 3);
+  {
+    // (this runs for every wound, so it's done on the plain numbers)
+    const m = wM.makeRotationFromQuaternion(wQ).elements, p = P.array, n = N.array, px = pos.x, py = pos.y, pz = pos.z;
+    for (let k = 0, e = count * 3; k < e; k += 3) {
+      const x = p[k] - px, y = p[k + 1] - py, z = p[k + 2] - pz, a = n[k], b = n[k + 1], c = n[k + 2];
+      vx[k] = m[0] * x + m[4] * y + m[8] * z; vx[k + 1] = m[1] * x + m[5] * y + m[9] * z; vx[k + 2] = m[2] * x + m[6] * y + m[10] * z;
+      vn_[k] = m[0] * a + m[4] * b + m[8] * c; vn_[k + 1] = m[1] * a + m[5] * b + m[9] * c; vn_[k + 2] = m[2] * a + m[6] * b + m[10] * c;
+    }
   }
-  const tris = I ? I.count : count, at = I ? k => I.getX(k) : k => k;
+  const tris = I ? I.count : count, ia = I?.array, at = I ? k => ia[k] : k => k;
   // where the surface really is, straight under the middle of the wound
   let z0 = null;
   for (let k = 0; k < tris; k += 3) {
@@ -1212,7 +1259,12 @@ export function wrapWound(geo, pos, quat, w, h) {
   }
   const depth = Math.max(w, h) * 0.75 + 0.004, pos2 = [], nor = [], uv = [];
   for (let k = 0; k < tris; k += 3) {
-    const ids = [at(k), at(k + 1), at(k + 2)];
+    const i0 = at(k), i1 = at(k + 1), i2 = at(k + 2);
+    // most of them are nowhere near it
+    if (vn_[i0 * 3 + 2] + vn_[i1 * 3 + 2] + vn_[i2 * 3 + 2] < 0.15) continue;
+    const u0 = vu[i0 * 2], u1 = vu[i1 * 2], u2 = vu[i2 * 2], w0 = vu[i0 * 2 + 1], w1 = vu[i1 * 2 + 1], w2 = vu[i2 * 2 + 1];
+    if ((u0 < -0.5 && u1 < -0.5 && u2 < -0.5) || (u0 > 0.5 && u1 > 0.5 && u2 > 0.5) || (w0 < -0.5 && w1 < -0.5 && w2 < -0.5) || (w0 > 0.5 && w1 > 0.5 && w2 > 0.5)) continue;
+    const ids = [i0, i1, i2];
     let uLo = 9, uHi = -9, vLo = 9, vHi = -9, zHi = -9, nz = 0;
     for (const i of ids) {
       uLo = Math.min(uLo, vu[i * 2]); uHi = Math.max(uHi, vu[i * 2]); vLo = Math.min(vLo, vu[i * 2 + 1]); vHi = Math.max(vHi, vu[i * 2 + 1]);
@@ -1354,4 +1406,113 @@ export class BodyBlood {
       this.real.get(mesh)?.geo.dispose(); this.real.delete(mesh); this.parts.delete(mesh);
     }
   }
+}
+
+// ---------------------------------------------------------------- what's really in there
+// Where everything sits in the trunk, in the torso's own space (metres, at normal
+// size; +x is the dummy's right hand side). r = half-sizes.
+export const ANATOMY = {
+  heart: { kind: 'heart', at: [-0.022, 0.10, 0.030], r: [0.040, 0.048, 0.038] },
+  lungR: { kind: 'lung', at: [0.082, 0.125, -0.004], r: [0.050, 0.098, 0.062], turn: Math.PI },
+  lungL: { kind: 'lung', at: [-0.092, 0.125, -0.010], r: [0.046, 0.096, 0.060], turn: 0 },
+  liver: { kind: 'liver', at: [0.045, -0.010, 0.026], r: [0.088, 0.040, 0.056], turn: Math.PI },
+  stomach: { kind: 'stomach', at: [-0.066, -0.022, 0.034], r: [0.056, 0.044, 0.038] },
+  kidneyR: { kind: 'kidney', at: [0.060, -0.078, -0.048], r: [0.022, 0.038, 0.020] },
+  kidneyL: { kind: 'kidney', at: [-0.060, -0.070, -0.048], r: [0.022, 0.038, 0.020], turn: Math.PI },
+  guts: { kind: 'guts', at: [0, -0.165, 0.022], r: [0.125, 0.088, 0.062] },
+};
+// a belly full of intestine, packed back and forth in two layers
+const coilGeo = (() => {
+  const pts = [];
+  for (let layer = 0; layer < 2; layer++) for (let row = 0; row < 5; row++) for (let k = 0; k < 6; k++) {
+    const flip = (row + layer) % 2 ? -1 : 1, j = layer ? 4 - row : row, x = flip * (k / 5 - 0.5) * 2;
+    pts.push(new THREE.Vector3(x * (0.108 - 0.012 * Math.abs(j - 2)), 0.066 - j * 0.033 + 0.012 * Math.sin(k * 2.3 + j), (layer ? -0.022 : 0.026) + 0.012 * Math.cos(k * 1.9 + j * 1.3) - 0.018 * x * x));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), L = curve.getLength(), g = new THREE.TubeGeometry(curve, 260, 0.0175, 8), uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i) * L);
+  return g;
+})();
+const organReal = {};
+export function organShape(name) {
+  const o = ANATOMY[name];
+  if (o.kind === 'guts') return coilGeo;
+  return organReal[name] ??= organGeos[o.kind].clone().rotateY(o.turn ?? 0).scale(...o.r);
+}
+export const organMat = name => ANATOMY[name].kind === 'guts' ? gutMat : organMats[ANATOMY[name].kind];
+
+// The layers behind the skin: a wall of muscle, the bones, and the lining of the
+// far side. All are cut away by the same holes, the deeper ones a little less.
+const LAYER = [
+  /* muscle */ `
+  float hd = holeAt(vSoak, 0.84) + (n - 0.5) * min(0.045, holeR * 1.0) + 0.016 * (sN(hq * vec3(30.0, 120.0, 30.0) + 7.0) - 0.45);
+  if (hd < 0.0) discard;
+  // torn along its strands, which run a little differently from place to place
+  vec3 fq = hq + 0.05 * vec3(0.0, sN(hq * 12.0), 0.0);
+  float fib = 0.6 * sN(fq * vec3(26.0, 420.0, 40.0)) + 0.4 * sN(fq * vec3(9.0, 130.0, 14.0));
+  c = mix(vec3(0.085, 0.003, 0.005), vec3(0.50, 0.060, 0.048), smoothstep(0.22, 0.78, fib));
+  c = mix(c, vec3(0.70, 0.40, 0.33), smoothstep(0.72, 0.8, sN(hq * vec3(9.0, 60.0, 12.0))) * 0.5);
+  c = mix(vec3(0.60, 0.22, 0.17), c, smoothstep(0.0, 0.0025, hd));
+  c = mix(c, vec3(0.13, 0.001, 0.003), smoothstep(0.45, 0.7, 0.7 * sN(hq * 26.0) + 0.3 * n) * 0.85);`,
+  /* lining */ `
+  if (holeAt(vSoak, 0.78) + (n - 0.5) * min(0.045, holeR * 1.0) < 0.0) discard;
+  c = mix(vec3(0.045, 0.002, 0.003), vec3(0.17, 0.020, 0.020), sN(hq * 26.0));
+  c = mix(c, vec3(0.22, 0.05, 0.045), smoothstep(0.35, 0.9, sin(vSoak.y * 155.0 + 9.0 * abs(vSoak.x))) * step(-0.08, vSoak.y) * 0.6);
+  c = mix(c, vec3(0.30, 0.02, 0.03), smoothstep(0.04, 0.0, abs(sN(hq * 17.0) - 0.5)) * 0.6);`,
+  /* bone */ `
+  float hd = holeAt(vSoak, 0.68) + (n - 0.5) * min(0.03, holeR * 0.8);
+  if (hd < 0.0) discard;
+  c = mix(vec3(0.62, 0.50, 0.36), vec3(0.80, 0.72, 0.56), n);
+  c = mix(vec3(0.34, 0.02, 0.02), c, smoothstep(0.001, 0.005, hd));   // marrow where it's snapped
+  c = mix(c, vec3(0.30, 0.012, 0.016), smoothstep(0.24, 0.56, 0.7 * sN(hq * 34.0) + 0.3 * n) * 0.9);`,
+];
+function layerMat(k, soak) {
+  const m = new THREE.MeshPhongMaterial({ specular: 0x5e5050, shininess: 55, side: [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide][k] });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uSoakInv = { value: soak.inv }; sh.uniforms.uHoleA = { value: soak.cut.a }; sh.uniforms.uHoleB = { value: soak.cut.b };
+    sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + sh.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vSoak;\n' + NOISE_GLSL + HOLE_GLSL + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+vec3 hq = vSoak + 50.0, c; float n = 0.5 * sN(hq * 30.0) + 0.3 * sN(hq * 85.0) + 0.2 * sN(hq * 230.0);
+${LAYER[k]}
+diffuseColor.rgb = c;`);
+  };
+  m.customProgramCacheKey = () => 'layer' + k;
+  return m;
+}
+const oA = new THREE.Vector3(), oB = new THREE.Vector3(), oC = new THREE.Vector3();
+// The holes in one body, and everything you can see through them.
+export class Opening {
+  constructor(torso, soak, bones) {
+    this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector3());
+    this.n = 0; this.max = [];
+    soak.cut = this; soak.attach(torso.material, 0); soak.mats = [...new Set(soak.mats)];
+    this.mats = [0, 1, 2].map(k => layerMat(k, soak));
+    this.group = new THREE.Group(); torso.add(this.group);
+    const wall = new THREE.Mesh(torso.geometry, this.mats[0]), lining = new THREE.Mesh(torso.geometry, this.mats[1]), cage = new THREE.Mesh(bones, this.mats[2]);
+    wall.scale.set(0.975, 0.99, 0.945); lining.scale.set(0.965, 0.985, 0.93); cage.scale.set(0.96, 0.95, 0.93);
+    this.group.add(wall, lining, cage);
+  }
+  // a new hole, or one that's already there torn wider
+  add(a, b, r, most = 0.085) {
+    for (let i = 0; i < this.n; i++) {
+      if (this.dist(i, a) < 0.35 * r && this.dist(i, b) < 0.35 * r) { this.a[i].w = Math.min(Math.max(this.max[i], most), Math.max(this.a[i].w, r) + 0.005); return i; }
+    }
+    // out of room: the closest one grows to take it in
+    if (this.n === HOLES) {
+      let best = 0; for (let i = 1; i < HOLES; i++) if (this.dist(i, a) < this.dist(best, a)) best = i;
+      if (this.dist(best, a) < 0.06) this.a[best].w = Math.min(this.max[best], this.a[best].w + 0.006);
+      return best;
+    }
+    const i = this.n++;
+    this.a[i].set(a.x, a.y, a.z, r); this.b[i].copy(b); this.max[i] = most;
+    return i;
+  }
+  // from p (in the torso's space) to the edge of hole i
+  dist(i, p) {
+    oA.set(this.a[i].x, this.a[i].y, this.a[i].z); oB.subVectors(this.b[i], oA); oC.subVectors(p, oA);
+    const l = oB.lengthSq(), t = l > 1e-7 ? Math.max(0, Math.min(1, oC.dot(oB) / l)) : 0;
+    return oC.addScaledVector(oB, -t).length() - this.a[i].w;
+  }
+  edge(p) { let d = 9; for (let i = 0; i < this.n; i++) d = Math.min(d, this.dist(i, p)); return d; }
+  dispose() { this.group.removeFromParent(); for (const m of this.mats) m.dispose(); }
 }

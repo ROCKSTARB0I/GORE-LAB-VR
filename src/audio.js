@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=37';
+import { buffers, warm } from './sfxgen.js?v=38';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -258,7 +258,7 @@ export const music = {
 // ---------------------------------------------------------------- voices
 // Each event can play any recorded clip listed in voice/manifest.json (see
 // voice/VOICE_LINES.md). Events with nothing recorded get a synthesized cry.
-const VOICE_EVENTS = {"hurt": ["hurt_01", "hurt_02", "hurt_03", "hurt_04", "hurt_05", "hurt_06"], "hurtBad": ["hurt_bad_01", "hurt_bad_02", "hurt_bad_03", "hurt_bad_04"], "stabbed": ["stabbed_01", "stabbed_02", "stabbed_03"], "dismember": ["dismember_02", "dismember_03", "dismember_04"], "dismemberArm": ["dismember_01", "dismember_02", "dismember_03", "dismember_04"], "gutted": ["gutted_01", "gutted_02", "gutted_03"], "heart": ["heart_01", "heart_02"], "die": ["die_01", "die_02", "die_03", "die_04"], "burn": ["burn_start_01", "burn_start_02", "burn_start_03"], "burning": ["burning_01", "burning_02", "burning_03"], "burnDie": ["burn_die_01", "burn_die_02"], "throat": ["choke_01"], "choke": ["choke_01", "choke_02", "choke_03"], "passout": ["passout_01", "passout_02"], "wake": ["wake_01", "wake_02"], "grabbed": ["grabbed_01", "grabbed_02", "grabbed_03"], "attack": ["attack_01", "attack_02", "attack_03"], "taunt": ["taunt_01", "taunt_02"], "bomber": ["bomber_01", "bomber_02"]};
+const VOICE_EVENTS = {"hurt": ["hurt_01", "hurt_02", "hurt_03", "hurt_04", "hurt_05", "hurt_06"], "hurtBad": ["hurt_bad_01", "hurt_bad_02", "hurt_bad_03", "hurt_bad_04"], "stabbed": ["stabbed_01", "stabbed_02", "stabbed_03"], "dismember": ["dismember_02", "dismember_03", "dismember_04"], "dismemberArm": ["dismember_01", "dismember_02", "dismember_03", "dismember_04"], "gutted": ["gutted_01", "gutted_02", "gutted_03"], "heart": ["heart_01", "heart_02"], "die": ["die_01", "die_02", "die_03", "die_04"], "burn": ["burn_start_01", "burn_start_02", "burn_start_03"], "burning": ["burning_01", "burning_02", "burning_03"], "burnDie": ["burn_die_01", "burn_die_02"], "groan": ["hurt_05", "passout_02", "stabbed_03", "hurt_01", "hurt_05"], "groanBad": ["hurt_bad_01", "hurt_bad_04", "stabbed_03", "passout_02", "hurt_05"], "bleeding": ["hurt_bad_02", "stabbed_03"], "cold": ["die_04", "passout_02"], "cough": ["choke_01", "choke_03"], "legs": ["dismember_02"], "throat": ["choke_01"], "choke": ["choke_01", "choke_02", "choke_03"], "passout": ["passout_01", "passout_02"], "wake": ["wake_01", "wake_02"], "grabbed": ["grabbed_01", "grabbed_02", "grabbed_03"], "attack": ["attack_01", "attack_02", "attack_03"], "taunt": ["taunt_01", "taunt_02"], "bomber": ["bomber_01", "bomber_02"]};
 const voiceBufs = {};
 let voicesLoaded = false, voicesPlaying = 0;
 const listener = { x: 0, y: 1.6, z: 0, yaw: 0 };
@@ -339,6 +339,8 @@ sfx.voice = (ev, pos, type, scale = 1) => {
       low.type = 'peaking'; low.frequency.value = 420; low.Q.value = 0.8; low.gain.value = 7;
       top.type = 'highshelf'; top.frequency.value = 3500; top.gain.value = -6; g.gain.value = 2.4;
       src.connect(low).connect(top).connect(g).connect(out);
+    } else if (ev === 'groan' || ev === 'cold') {
+      const g = ac.createGain(); g.gain.value = 0.7; src.connect(g).connect(out);
     } else src.connect(out);
     src.start();
     line.end = ac.currentTime + src.buffer.duration / rate;
@@ -351,7 +353,9 @@ sfx.voice = (ev, pos, type, scale = 1) => {
     case 'dismember': case 'dismemberArm': case 'burn': case 'burning': cry(out, 340 * p, 560 * p, 0.9, 0.45, 25); break;
     case 'die': case 'heart': cry(out, 220 * p, 80 * p, 0.8, 0.35); breath(out, 0.9, 0.15, 500); break;
     case 'burnDie': cry(out, 420 * p, 120 * p, 1.1, 0.4, 20); break;
-    case 'throat': case 'choke': for (let i = 0; i < 4; i++) setTimeout(() => breath(out, 0.12, 0.35, 350), i * 140); break;
+    case 'groan': case 'groanBad': case 'bleeding': case 'cold': cry(out, 130 * p, 95 * p, 0.8, 0.22, 4); break;
+    case 'legs': cry(out, 300 * p, 420 * p, 0.8, 0.4, 15); break;
+    case 'cough': case 'throat': case 'choke': for (let i = 0; i < 4; i++) setTimeout(() => breath(out, 0.12, 0.35, 350), i * 140); break;
     case 'passout': breath(out, 1.2, 0.25, 400); break;
     case 'wake': cry(out, 120 * p, 170 * p, 0.6, 0.25); break;
     case 'bomber': cry(out, 240 * p, 300 * p, 0.5, 0.4, 6); break;

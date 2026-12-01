@@ -1,11 +1,11 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=37';
-import { Dummy, faceTex } from './ragdoll.js?v=37';
-import { Gore } from './gore.js?v=37';
-import { bakeInsides, BodyBlood, Soak } from './insides.js?v=37';
-import { sfx, music } from './audio.js?v=37';
-import { Explosions } from './explode.js?v=37';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=37';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=38';
+import { Dummy, faceTex } from './ragdoll.js?v=38';
+import { Gore } from './gore.js?v=38';
+import { bakeInsides, BodyBlood, Soak } from './insides.js?v=38';
+import { sfx, music } from './audio.js?v=38';
+import { Explosions } from './explode.js?v=38';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=38';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -535,6 +535,7 @@ function spawnDummy(x, z, type = 'dummy') {
   x ??= (Math.random() - 0.5) * 10; z ??= -4.2 - Math.random() * 3;
   const head = headPos();
   const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), typeof type === 'object' ? type : DUMMY_TYPES[type]);
+  d.onTear = tearSound;
   d.onDeath = () => { addKill(); if (SV.on) SV.kills++; };
   const o = typeof type === 'object' ? type : DUMMY_TYPES[type];
   d.noPickup = !!o?.noPickup; d.mute = !!o?.mute;
@@ -632,6 +633,7 @@ function blast(c, R = 5, rocket = false, enemy = false) {
       gore.spray(d.p.chest.pos, UP, 30, 5, 1.2);
       gore.gibs(d.p.chest.pos, 5, [0x8a0f0f, 0x7a1414, 0xa01818, d.skin, 0xe8dcc0]);
     }
+    if (dist < R * 0.8) d.vit.blown(c); else d.vit.feel(0.5, { name: 'head' });
     if (d.hp <= 0) d.die();
   }
   for (const b of [...barrels]) if (b.a.pos.distanceTo(c) < 3.5) setTimeout(() => explode(b), 120 + Math.random() * 200);
@@ -1621,7 +1623,7 @@ function grab(h) {
     pulse(h, 0.6, 50); sfx.tick();
     return;
   }
-  let best = null, bd = 0.2;
+  let best = null, bd = 0.2, inside = null;
   for (const t of tools) {
     if (t.holster) continue;
     const d = Math.sqrt(segSeg(h.pos, h.pos, t.a.pos, t.b.pos));
@@ -1637,11 +1639,19 @@ function grab(h) {
     const d = p.pos.distanceTo(h.pos) - p.r;
     if (d < bd - 0.06) { bd = d + 0.06; best = { type: 'particle', p }; }
   }
+  // reaching into a hole in someone beats even that
+  if (!best || best.type !== 'tool') for (const dm of dummies) {
+    const o = h.ctrl ? null : (tv.copy(NEG_Z).applyQuaternion(h.quat).multiplyScalar(1.9).add(h.aimFrom), h.aimFrom);
+    const name = o ? dm.vit.organBehind(o, tv) : dm.vit.organAt(h.pos);
+    const p = name && (name === 'heart' ? dm.ripHeart() ?? dm.vit.pull(name) : dm.vit.pull(name));
+    if (p) { sfx.squish(p.pos); sfx.splat(p.pos); backSpatter(p.pos, h, 10); bloody(h, 0.4); h.drip = 8; inside = { type: 'particle', p, dist: 0.8 }; break; }
+  }
   // a hand round the throat beats anything else nearby
   for (const dm of dummies) {
     if (dm.bone.head.severed || dm.headGone || dm.skeleton || dm.p.neck.pinned) continue;
     if (tv.copy(dm.p.neck.pos).lerp(dm.p.head.pos, 0.4).distanceTo(h.pos) < 0.13 * dm.s) { best = { type: 'particle', p: dm.p.neck }; break; }
   }
+  if (inside) best = inside;
   if (!best) {
     // distance grab: whatever is nearest the pointing ray
     tv.copy(NEG_Z).applyQuaternion(h.quat);
@@ -1690,7 +1700,7 @@ function grab(h) {
     best.p.pinned = true; h.holdDist = Math.max(0.6, Math.min(1.6, best.dist ?? 0.9));
     const b = best.p.body;
     if (b instanceof Dummy && (b.bleeding || b.hp < 60)) bloody(h, 0.3);
-    if (b instanceof Dummy) {
+    if (b instanceof Dummy && best.p.name !== 'organ' && best.p.name !== 'gut') {
       b.heldBy = h; b.choked = best.p.name === 'neck' || best.p.name === 'head';
       if (b.alive) Dummy.say(b, b.choked ? 'choke' : 'grabbed');
     }
@@ -1701,7 +1711,7 @@ function drop(h) {
   const held = h.held;
   if (!held) return;
   h.held = null;
-  if (held.type === 'particle' && held.p.body instanceof Dummy) { held.p.body.heldBy = null; held.p.body.choked = false; }
+  if (held.type === 'particle' && held.p.body instanceof Dummy && held.p.name !== 'organ' && held.p.name !== 'gut') { held.p.body.heldBy = null; held.p.body.choked = false; }
   if (held.type === 'tool' && held.tool.embed) {
     // let go of a blade that's in someone: it stays in them
     const t = held.tool, e = t.embed, m = e.mesh;
@@ -1896,6 +1906,11 @@ function updateHand(h, dt) {
     }
   } else if (held?.type === 'particle') {
     held.p.pos.copy(h.pos); held.p.prev.copy(h.pos);
+    // squeeze an organ until it bursts
+    if (held.p.name === 'organ' && h.trigger && !h.wasTrigger && held.p.body.crushOrgan(held.p)) {
+      h.held = null; sfx.squish(h.pos); sfx.splat(h.pos); pulse(h, 1, 140); bloody(h, 0.5); h.drip = 8;
+      backSpatter(h.pos, h, 26);
+    }
   }
   placeGlove(h);
   h.wasTrigger = h.trigger;
@@ -2194,13 +2209,13 @@ function melee(h, t, dt) {
         d.hit(hit, def.dmg, tv2.copy(tv).multiplyScalar(Math.min(def.heavy ? 22 : 12, speed * (def.heavy ? 3 : 1.6))), at);
         if (def.heavy && hit?.name === 'head' && speed > 4) d.explodeHead();
         if (hit?.name === 'head') d.bruise = Math.min(3, d.bruise + 0.5);
-        d.hp -= 20; if (d.hp <= 0) d.die();
+        d.hp -= 20; d.vit.feel(def.heavy ? 0.5 : 0.28, hit); if (d.hp <= 0) d.die();
         if (speed > 3.6) d.knockdown(2.5 + Math.random());
         sfx.bash(at, Math.min(1.2, 0.5 + speed * 0.1));
       } else {
         gore.spray(at, tv, 16, 4, 0.6); backSpatter(at, h, 9);
-        d.addWound(hit, at, tv, 'slash');
-        if (touch) { if (d.disembowel(gutV) && hit) d.addWound(null, gutV, tv, 'slash'); }
+        d.addWound(hit, at, tv, 'slash', def.dmg >= 4);
+        if (touch) { if (d.disembowel(gutV) && hit) d.addWound(null, gutV, tv, 'slash', def.dmg >= 4); }
         else if (!hit) d.disembowel(at);
         d.hit(hit, hit ? def.dmg : 3, tv2.copy(tv).multiplyScalar(2.5), at);
         sfx.cut(at);
@@ -2361,6 +2376,7 @@ function pushHands() {
       if (p.pinned) continue;
       const isDummy = p.body instanceof Dummy;
       if (!isDummy && !p.grab) continue;
+      if (isDummy && speed < 2.2 && !p.detached && p.body.vit.cut && p.body.vit.atHole(h.pos)) continue;   // reaching in, not pushing
       const dx = p.pos.x - h.pos.x, dy = p.pos.y - h.pos.y, dz = p.pos.z - h.pos.z;
       const rr = p.r + 0.07, d2 = dx * dx + dy * dy + dz * dz;
       if (d2 >= rr * rr || d2 < 1e-10) continue;
@@ -2388,6 +2404,7 @@ function pushHands() {
         const dm = p.body, head = p.name === 'head';
         h.punchCd = 0.25;
         dm.hp -= speed * (head ? 7 : 3.5); dm.stun = 1.2; dm.aggro = true;
+        dm.vit.feel(0.04 + speed * 0.025, dm.bones.find(b => b.b === p) ?? null);
         if (head) dm.bruise = Math.min(3, dm.bruise + 0.34);   // three good punches per stage of bruising
         if (speed > 4.2) dm.knockdown(2 + Math.random());
         if (speed > 3.2) { gore.spray(p.pos, tv.copy(h.vel).normalize(), head ? 10 : 4, 3, 0.7); bloody(h, 0.2); }
@@ -2493,9 +2510,9 @@ function updatePlayer(dt) {
       if (!d.alive || !(S.hostile || d.aggro)) continue;
       const wpn = d.weapon && GUNS[d.weapon.kind].melee ? d.weapon : null;
       const reach = d.state === 'stand' ? 1.25 + (wpn ? wpn.def.len * 0.5 : 0) : d.state === 'crawl' ? 0.85 : 0;
-      if (reach && d.stun < 0.4 && Math.hypot(d.p.chest.pos.x - head.x, d.p.chest.pos.z - head.z) < reach) {
+      if (reach && d.stun < 0.4 && !d.vit.helpless && Math.hypot(d.p.chest.pos.x - head.x, d.p.chest.pos.z - head.z) < reach) {
         d.atkT = (d.atkT ?? 0.6) - sdt;
-        if (d.atkT <= 0) { d.atkT = 0.9; damagePlayer(d.state === 'crawl' ? 5 : wpn ? MELEE_HIT[wpn.kind] ?? 15 : d.dmg ?? 10); Dummy.say(d, 'attack'); if (wpn?.kind === 'chainsaw') sfx.slice(); else if (wpn) sfx.thud(); }
+        if (d.atkT <= 0) { d.atkT = 0.9 * (1 + 3.5 * d.vit.level); damagePlayer(d.state === 'crawl' ? 5 : wpn ? MELEE_HIT[wpn.kind] ?? 15 : d.dmg ?? 10); Dummy.say(d, 'attack'); if (wpn?.kind === 'chainsaw') sfx.slice(); else if (wpn) sfx.thud(); }
       } else d.atkT = 0.6;
     }
   }
@@ -2667,6 +2684,8 @@ const HELP = [
     'Swing to slash. Thrust to stab: the blade stays stuck in.',
     'Grip a stuck blade to pull it out.',
     'Slash the belly and the guts spill out.',
+    'Torn open? Reach in and grip an organ to pull it out.',
+    'Trigger (or click) while holding one to crush it.',
     'Knife only: draw it across the front of a throat to slit it.',
     'Desktop: aim at the neck up close and click.',
     'Katana: a hard downward stroke splits them in half.',
@@ -2678,7 +2697,8 @@ const HELP = [
     'Each hit to the same spot goes deeper: skin, muscle, bone.',
     'Pistol, SMG and rifle take pieces off a head.',
     'Revolver and shotgun take the whole head.',
-    'Wounded dummies hold the wound and slowly bleed out.',
+    'What you hit matters: heart, lungs, liver, spine, arteries...',
+    'Pain lasts. They limp, fall, groan and slowly bleed out.',
     'Barrels, grenades, mines and rockets set each other off.',
   ]],
   ['SPAWN GUN', [
@@ -2717,7 +2737,8 @@ function drawMainMenu() {
     g.fillStyle = '#1c2026'; g.fillRect(40, top + 6, W - 80, UI.rowH * 9 - 12);
     g.fillStyle = '#e8792b'; g.font = 'bold 50px Helvetica, Arial, sans-serif'; g.fillText(title, W / 2, top + 50);
     g.fillStyle = '#f2f4f7'; g.font = '32px Helvetica, Arial, sans-serif';
-    lines.forEach((ln, i) => g.fillText(ln, W / 2, top + 118 + i * 60));
+    const gap = Math.min(60, (UI.rowH * 9 - 150) / lines.length);
+    lines.forEach((ln, i) => g.fillText(ln, W / 2, top + 118 + i * gap));
   }
   uiRows().forEach((r, i) => {
     if (!r) return;
@@ -2819,9 +2840,11 @@ function bodyFalls(dt) {
 }
 
 // ------------------------------------------------------------ voices
-const ALWAYS = new Set(['throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
+const ALWAYS = new Set(['legs', 'throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
 // One voice per dummy: a big line (death, losing a limb...) cuts off whatever he was
 // saying; anything else waits until he's finished talking.
+// the splat of something tearing loose
+const tearSound = at => { sfx.squish(at); sfx.cut(at); };
 Dummy.onSay = (d, ev) => {
   if (d.mute) return;   // zombies don't talk
   const now = performance.now() / 1000, talking = d.line && d.line.end > sfx.now();
@@ -2968,7 +2991,7 @@ function updateArmed(d, sdt, head, dist) {
   if (d.weapon) {
     holdWeapon(d, head);
     const t = d.weapon;
-    if (!t || t.def.melee || !d.alive || d.state !== 'stand' || dist > 18 || dist < 1) return;
+    if (!t || t.def.melee || !d.alive || d.state !== 'stand' || d.vit.helpless || dist > 18 || dist < 1) return;
     if (t.flashT > 0 && (t.flashT -= sdt) <= 0 && t.flash) t.flash.visible = false;
     if ((d.wShootT = (d.wShootT ?? 1.5) - sdt) <= 0) {
       const def = t.def;
@@ -3008,7 +3031,7 @@ function updateEnemies(sdt) {
     updateArmed(d, sdt, head, Math.hypot(d.p.chest.pos.x - head.x, d.p.chest.pos.z - head.z));
     const dist = Math.hypot(d.p.chest.pos.x - head.x, d.p.chest.pos.z - head.z);
     if (d.gunner && d.item && d.alive && d.state === 'stand' && !d.heldBy && (S.hostile || d.aggro) && dist < 16 && dist > 1.2) {
-      if ((d.shootT -= sdt) <= 0) {
+      if (!d.vit.helpless && (d.shootT -= sdt / (1 + d.vit.level)) <= 0) {
         d.shootT = 1.3 + Math.random() * 1.3;
         const from = tv2.copy(NEG_Z).applyQuaternion(d.item.mesh.quaternion).multiplyScalar(0.2 * d.s).add(d.item.mesh.position);
         const to = tv3.copy(head).add(tv.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.5));
@@ -3358,6 +3381,16 @@ function frame(time) {
   }
   if (mirror && started) renderMirror();
   renderer.render(scene, camera);
+}
+// Get the see-through-hole materials ready now, so the first hole doesn't stall the headset.
+{
+  const was = Dummy.gore.guts; Dummy.gore.guts = true;
+  const d = new Dummy(world, scene, gore, 0, 0, 0, {}), at = new V3(0, 0, 0.105);
+  d.vit.open(at, at, 0.03);
+  renderer.compile(scene, camera);
+  d.group.removeFromParent(); world.removeBody(d); d.gone = true;   // (its materials are kept on purpose)
+  gore.emitters.length = 0; Dummy.gore.guts = was;
+  window.warmed = d;
 }
 renderer.setAnimationLoop(frame);
 
