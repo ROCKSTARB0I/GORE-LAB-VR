@@ -1,13 +1,13 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=42';
-import { Dummy, faceTex } from './ragdoll.js?v=42';
-import { Gore } from './gore.js?v=42';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=42';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=42';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=42';
-import { sfx, music } from './audio.js?v=42';
-import { Explosions } from './explode.js?v=42';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=42';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=43';
+import { Dummy, faceTex } from './ragdoll.js?v=43';
+import { Gore } from './gore.js?v=43';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=43';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=43';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=43';
+import { sfx, music } from './audio.js?v=43';
+import { Explosions } from './explode.js?v=43';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=43';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -3010,6 +3010,16 @@ function dropArm(limb, from, to) {
   gore.emitter(t.a, 5, 25);
   return t;
 }
+// For trying out an injury (in CHEATS): it's just there, with nothing done to cause it.
+function testArm(lost) {
+  if (S.maim === false || !started || P.dead || freecam || (lost && !Dummy.gore.sever)) { sfx.beep(); return; }
+  healMe();
+  const h = handFor('la');
+  if (h) drop(h);
+  if (!lost) { injuries.catch('la', 0.6, false); note('Your left arm is limp. Close the menu to try it'); return; }
+  const at = myLimbPoint('la', new V3());
+  injuries.catch('la', 1, true); limbOff('la', at, null);
+}
 function healMe() {
   const had = LIMBS.some(l => injuries.limb[l].off || injuries.limb[l].broken > 0 || injuries.limb[l].out > 0 || injuries.limb[l].cut > 0);
   injuries.heal();
@@ -3434,7 +3444,10 @@ const CHEAT_ROWS = [
   { label: () => '◀  BACK TO MENU', act: () => { UI.cheat = false; } },
   { label: () => 'INFINITE KILLS:  ' + (S.kills === Infinity ? 'ON' : 'OFF'), act: () => { S.kills = S.kills === Infinity ? 0 : Infinity; saveKills(); drawPanel(); } },
   { label: () => 'To undo it, hit RESET KILLS on the wall panel.', act: () => {} },
-  null, null, null, null, null, null, null, null,
+  { label: () => 'TEST LIMP ARM (left)', locked: () => S.maim === false, act: () => testArm(false) },
+  { label: () => 'TEST LOST ARM (left)', locked: () => S.maim === false || !Dummy.gore.sever, act: () => testArm(true) },
+  { label: () => 'HEAL MY ARMS AND LEGS', act: () => { healMe(); sfx.spawn(); } },
+  null, null, null, null, null,
 ];
 // lost it? a fresh spawn gun straight into an empty hand, or at your feet
 function giveSpawnGun() {
