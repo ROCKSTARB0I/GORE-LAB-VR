@@ -1,13 +1,13 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=43';
-import { Dummy, faceTex } from './ragdoll.js?v=43';
-import { Gore } from './gore.js?v=43';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=43';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=43';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=43';
-import { sfx, music } from './audio.js?v=43';
-import { Explosions } from './explode.js?v=43';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=43';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=44';
+import { Dummy, faceTex } from './ragdoll.js?v=44';
+import { Gore } from './gore.js?v=44';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=44';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=44';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=44';
+import { sfx, music } from './audio.js?v=44';
+import { Explosions } from './explode.js?v=44';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=44';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -1715,7 +1715,7 @@ function grab(h) {
   if (inside) best = inside;
   // your own bad arm
   const own = !inside && (!best || best.type === 'particle') ? grabSelf(h) : null;
-  if (own) { h.held = own; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); if (own.how === 'stump') { sfx.squish(h.pos); note('Holding the stump', 1.6); } return; }
+  if (own) { h.held = own; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); if (own.how === 'stump' || own.how === 'cut') { sfx.squish(h.pos); note(own.how === 'cut' ? 'Pressing on the cut' : 'Holding the stump', 1.6); } return; }
   // another player's arm
   const other = !inside && (!best || best.type === 'particle') ? grabPlayer(h) : null;
   if (other) { h.held = other; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); return; }
@@ -2983,7 +2983,12 @@ function sawAccident(h, t, a, b, dt) {
     t.caught = limb; t.clear = 0;
     if (t.def.handsaw) { t.skip = 1.6; t.caught = null; }   // it skips off, and you flinch
     // a running chain gives you a moment to pull away first
-    else if (fresh) { t.grace = 0.3; pulseAll(1, 160); sfx.cut(acP); note('Careful! Your ' + limbName(limb) + ' is in the saw', 1.6); return; }
+    else if (fresh) {
+      t.grace = isArm(limb) ? 0.7 : 0.3; pulseAll(1, 160); sfx.cut(acP);
+      if (isArm(limb)) { const o = handFor(limb); o.snag = { t, by: h, u: segSeg.s, off: new V3().subVectors(o.pos, acP) }; note('Your ' + limbName(limb) + ' is caught! Yank it out or let go of the trigger', 2.2); }
+      else note('Careful! Your ' + limbName(limb) + ' is in the saw', 1.6);
+      return;
+    }
     else if ((t.grace -= dt) > 0) return;
     caughtLimb(limb, t.def.handsaw ? 0.24 + Math.random() * 0.16 : Math.min(dt, 0.05) * 1.1, !t.def.handsaw && Dummy.gore.sever, acP, dt, !!t.def.handsaw);
     return;
@@ -3024,7 +3029,7 @@ function healMe() {
   const had = LIMBS.some(l => injuries.limb[l].off || injuries.limb[l].broken > 0 || injuries.limb[l].out > 0 || injuries.limb[l].cut > 0);
   injuries.heal();
   for (const t of [...tools]) if (t.mine) { t.mine = null; removeTool(t); }
-  for (const h of [...vrHands, desk]) { h.lost = h.limp = false; if (h.held?.type === 'self') h.held = null; }
+  for (const h of [...vrHands, desk]) { h.lost = h.limp = false; h.snag = null; if (h.held?.type === 'self') h.held = null; }
   deskArm();
   if (had && net.on) send({ t: 'limb', l: 'la', e: 'heal' });
 }
@@ -3056,11 +3061,11 @@ function grabSelf(h) {
   if (!h.ctrl && !h.selfTest) return null;
   const limb = handLimb(h) === 'la' ? 'ra' : 'la', k = injuries.limb[limb], o = handFor(limb);
   if (k.off) { myArm(limb); return Math.sqrt(segSeg(h.pos, h.pos, myShoulder, myElbow)) < 0.14 && h.pos.distanceTo(myElbow) < 0.2 ? { type: 'self', limb, how: 'stump' } : null; }
-  if (!(k.out > 0 || k.broken > 0) || !o?.active) return null;
+  if (!(k.out > 0 || k.broken > 0 || k.cut > 0) || !o?.active) return null;
   if (o.held && k.out <= 0) return null;   // (two hands on a weapon does the same job)
   myArm(limb);
   const near = Math.min(Math.sqrt(segSeg(h.pos, h.pos, myElbow, o.pos)), Math.sqrt(segSeg(h.pos, h.pos, myShoulder, myElbow)));
-  return near < 0.12 ? { type: 'self', limb, how: k.out > 0 ? 'out' : 'broken', off: new V3().subVectors(o.pos, h.pos), cd: 0.25 } : null;
+  return near < 0.12 ? { type: 'self', limb, how: k.out > 0 ? 'out' : k.cut > 0 ? 'cut' : 'broken', off: new V3().subVectors(o.pos, h.pos), cd: 0.25 } : null;
 }
 const hsV = new V3();
 function holdSelf(h, held, dt) {
@@ -3075,7 +3080,20 @@ function holdSelf(h, held, dt) {
     }
     return;
   }
-  if (k.off || (held.how === 'out' ? k.out <= 0 : k.broken <= 0)) { h.held = null; return; }
+  if (k.off || (held.how === 'out' ? k.out <= 0 : held.how === 'cut' ? k.cut <= 0 : k.broken <= 0)) { h.held = null; return; }
+  if (held.how === 'cut') {
+    // pressing on it: less blood, and it mends three times as fast
+    const o = handFor(held.limb);
+    if (!o || h.pos.distanceTo(o.pos) > 0.5) { h.held = null; return; }
+    k.heal = Math.max(0.01, k.heal - dt * 2);
+    if (k.bleed > 0) {
+      k.bleed = Math.max(0, k.bleed - dt * 3);
+      h.drip = Math.min(8, (h.drip ?? 0) + dt * 2); bloody(h, dt * 0.08);
+      if (Math.random() < dt * 2) pulse(h, 0.2, 40);
+      if (k.bleed === 0) note('The bleeding has stopped', 1.8);
+    }
+    return;
+  }
   if (held.how === 'broken') { const o = handFor(held.limb); if (!o || o.held || h.pos.distanceTo(o.pos) > 0.5) h.held = null; return; }
   // Out of its socket: it goes wherever you lift it, and a sharp pull does it. How fast
   // the hand moves compared with you, so walking about doesn't count.
@@ -3093,9 +3111,28 @@ function deskArm() {
   if (desk.side === want) return;
   drop(desk); desk.side = want; applyHands();
 }
+// An arm caught in a chainsaw gets dragged along with it. Pull hard enough and it comes
+// free. So does letting go of the trigger, or the saw running out of anything else to cut.
+const snP = new V3();
+function snagged(h, k) {
+  const s = h.snag, t = s.t;
+  if (k.off || paused || P.dead || S.god || S.maim === false || S.slips === false || t.held !== s.by || !s.by.trigger || !(t.biting > 0)) { h.snag = null; return; }
+  bladeEnd.copy(t.a.pos).lerp(t.b.pos, t.def.blade);
+  snP.lerpVectors(bladeEnd, t.b.pos, s.u).add(s.off);
+  const pull = h.pos.distanceTo(snP);
+  if (pull > 0.16) {
+    h.snag = null; t.skip = 1; t.caught = null;
+    sfx.squish(h.pos); pulse(h, 1, 120); note('You pulled free!', 1.6);
+    return;
+  }
+  h.pos.lerp(snP, 0.8);
+  pulse(h, 0.5 + pull * 3, 30);   // the harder you pull, the harder it pulls back
+}
+const bladeEnd = new V3();
 // Called with the hand already where the controller (or the view) puts it.
 function hurtHand(h, dt) {
   const k = injuries.limb[handLimb(h)];
+  if (h.snag) snagged(h, k);
   h.lost = k.off; h.limp = k.out > 0 && !k.off;
   if (k.off) { if (h.held) drop(h); h.glove.visible = false; if (h.ray) h.ray.visible = paused; return; }
   if (h.limp) {
@@ -3119,7 +3156,7 @@ function hurtHand(h, dt) {
   }
   h.hang = null;
   // Cut part of the way through, it hangs a little limp: the hand drops, and swings a bit behind every move.
-  const loose = injuries.loose(handLimb(h));
+  const loose = injuries.loose(handLimb(h)) * ([...vrHands, desk].some(x => x.held?.type === 'self' && x.held.limb === handLimb(h)) ? 0.3 : 1);   // (steadier with a hand on it)
   if (loose > 0.01) {
     const s = h.sway ??= { p: h.pos.clone(), v: new V3() }, step = Math.min(dt, 0.033);
     hlB.copy(h.pos).setY(h.pos.y - 0.035 * loose);
@@ -3212,7 +3249,7 @@ function updateInjuries(dt) {
       if (!(k.cut > 0) || k.off) { if (h.gashOn) clearGash(h); }
       else {
         if (h.gashOn !== h.glove || k.cut - h.gashAt > 0.08 || k.cut < h.gashAt) layGash(h, k.cut);
-        if (k.bleed > 0 && !paused && h.glove.visible) gore.jet(tv.set(h.side === 'left' ? -0.012 : 0.012, -0.03, 0.158).applyMatrix4(h.glove.matrixWorld), tv3.set(0, -1, 0), (4 + 26 * squeeze) * k.cut * dt, 0.5 + 0.6 * squeeze, 0.5);
+        if (k.bleed > 0 && !paused && h.glove.visible && ![...vrHands, desk].some(x => x.held?.type === 'self' && x.held.limb === l)) gore.jet(tv.set(h.side === 'left' ? -0.012 : 0.012, -0.03, 0.158).applyMatrix4(h.glove.matrixWorld), tv3.set(0, -1, 0), (4 + 26 * squeeze) * k.cut * dt, 0.5 + 0.6 * squeeze, 0.5);
       }
       const bad = k.broken > 0 && !k.off && Dummy.gore.wounds;
       if (bad && h.shard?.parent !== h.glove) {
@@ -3510,7 +3547,8 @@ const HELP = [
   ]],
   ['YOUR ARMS AND LEGS', [
     'Pressure puts arms out, breaks bones, then takes an arm off.',
-    'Saws are dangerous: keep clear of the blade while it cuts.',
+    'Keep clear of saws. Caught? Yank free or release the trigger.',
+    'Cut: press on it with your good hand until it stops bleeding.',
     "Arm and leg injuries can't kill you. Bones mend by themselves.",
     'Dislocated: grip it with your good hand and yank (desktop: J).',
     'Broken: brace it, or your weapon, with your good hand.',
