@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=46';
+import { buffers, warm } from './sfxgen.js?v=47';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -72,6 +72,34 @@ function play(name, pos, vol = 1, rate = 1, jitter = 0.05) {
 }
 const GUN_SOUND = { pistol: 'pistol', revolver: 'revolver', smg: 'smg', rifle: 'rifle', shotgun: 'shotgun', sniper: 'sniper', minigun: 'minigun', launcher: 'launcher', rocket: 'rocket', crossbow: 'crossbow' };
 let sawLoops = null, flameLoop = null;
+// ---- the chainsaw: a set of engine recordings in sfx/chainsaw/ (pull, start, idle,
+// rev up, full revs, under load, rev down, stop) crossfaded by what the saw is doing
+const CS = { buf: {}, meta: null, ready: false, loops: null, level: 0, idleAt: 0, revAt: 0, loading: false };
+function loadChainsaw() {
+  if (CS.loading || !ac) return;
+  CS.loading = true;
+  fetch('sfx/chainsaw/chainsaw.json').then(r => r.ok ? r.json() : null).then(async meta => {
+    if (!meta) return;
+    const names = ['pull1', 'pull2', 'pull3', 'pull_start1', 'pull_start2', 'idle', 'revup', 'rev', 'cut', 'revdown', 'stop'];
+    await Promise.all(names.map(async n => { try { const r = await fetch('sfx/chainsaw/' + n + '.m4a'); if (r.ok) CS.buf[n] = await ac.decodeAudioData(await r.arrayBuffer()); } catch { /* missing: skipped */ } }));
+    CS.meta = meta; CS.ready = !!(CS.buf.idle && CS.buf.rev);
+  }).catch(() => {});
+}
+const csMeta = n => CS.meta?.[n] ?? CS.meta?.loops?.[n] ?? CS.meta?.files?.[n] ?? null;
+function csLoop(n) {
+  const src = ac.createBufferSource(), g = ac.createGain(), m = csMeta(n);
+  src.buffer = CS.buf[n]; src.loop = true;
+  if (m?.loopEnd > m?.loopStart) { src.loopStart = m.loopStart; src.loopEnd = m.loopEnd; }
+  g.gain.value = 0; src.connect(g).connect(fxOut); src.start(0, m?.loopStart ?? 0);
+  return { src, g };
+}
+function csOne(n, vol = 1) {
+  const b = CS.buf[n];
+  if (!b) return 0;
+  const src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = b; g.gain.value = vol; src.connect(g).connect(fxOut); src.start();
+  return b.duration;
+}
 function loop(name) {
   const src = ac.createBufferSource(), g = ac.createGain();
   src.buffer = buffers(ac, name)[0]; src.loop = true; g.gain.value = 0;
@@ -80,7 +108,7 @@ function loop(name) {
 }
 
 export const sfx = {
-  init() { ctx(); loadVoices(); },
+  init() { ctx(); loadVoices(); loadChainsaw(); },
   // pos: where the gun is (other players and enemies); your own guns are right at your hands
   shot(kind, pos) { play(GUN_SOUND[kind] ?? 'pistol', pos, kind === 'minigun' ? 0.75 : 1, 1, kind === 'minigun' ? 0.08 : 0.04); },
   squish(pos) { play('squish', pos, 0.8); },
@@ -122,6 +150,22 @@ export const sfx = {
   },
   // level: 0 off, 1 idling in the hand, 2 revving; cutting = biting into something
   saw(level, cutting) {
+    if (CS.ready) {
+      CS.loops ??= { idle: csLoop('idle'), rev: csLoop('rev'), cut: CS.buf.cut ? csLoop('cut') : null, grind: loop('sawGrind') };
+      const t = ac.currentTime, L = CS.loops;
+      if (level !== CS.level) {
+        if (CS.level === 1 && level === 2) CS.revAt = t + csOne('revup', 0.95) * 0.72;
+        if (CS.level === 2 && level === 1) CS.idleAt = t + csOne('revdown', 0.95) * 0.8;
+        if (CS.level === 0 && level === 2) CS.revAt = t;
+        CS.level = level;
+      }
+      const idle = level === 1 && t >= CS.idleAt, rev = level === 2 && t >= CS.revAt, load = rev && cutting && !!L.cut;
+      L.idle.g.gain.setTargetAtTime(idle ? 0.5 : 0, t, idle ? 0.06 : 0.03);
+      L.rev.g.gain.setTargetAtTime(rev && !load ? 0.62 : 0, t, 0.05);
+      L.cut?.g.gain.setTargetAtTime(load ? 0.7 : 0, t, 0.06);
+      L.grind.g.gain.setTargetAtTime(cutting && level === 2 ? 0.22 : 0, t, 0.04);
+      return;
+    }
     if (!ac || (!sawLoops && !level)) return;
     sawLoops ??= { engine: loop('sawEngine'), grind: loop('sawGrind') };
     const t = ac.currentTime, { engine, grind } = sawLoops;
@@ -130,6 +174,15 @@ export const sfx = {
     engine.g.gain.setTargetAtTime(level === 2 ? 0.42 : level === 1 ? 0.16 : 0, t, 0.05);
     grind.g.gain.setTargetAtTime(cutting && level === 2 ? 0.45 : 0, t, 0.04);
   },
+  // a pull on the starter cord; starts = this one catches
+  sawPull(pos, starts) {
+    if (!CS.ready) return;
+    const n = starts ? 'pull_start' + (1 + Math.floor(Math.random() * 2)) : 'pull' + (1 + Math.floor(Math.random() * 3));
+    const d = csOne(n, 1);
+    if (starts) { CS.idleAt = ac.currentTime + Math.max(0, d - 0.3); CS.level = 1; }
+  },
+  sawReady() { return CS.ready; },
+  sawStop() { if (CS.ready) { csOne('stop', 0.9); CS.level = 0; } },
   beep() { tone('square', 660, 880, 0.08, 0.15); },
 };
 

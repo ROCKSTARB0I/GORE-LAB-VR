@@ -2,10 +2,12 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=46';
-import { Vitals } from './vitals.js?v=46';
-import { Peel } from './skin.js?v=46';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=46';
+import { Particle, HALF, segSeg } from './physics.js?v=47';
+import { Vitals } from './vitals.js?v=47';
+import { Peel } from './skin.js?v=47';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=47';
+import { ANATOMY } from './insides.js?v=47';
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=47';
 
 // rest pose, facing +Z
 const REST = {
@@ -808,7 +810,7 @@ export class Dummy {
         else if (opts.blunt) { /* see crushHead */ }
         else if (part.severed) this.explodeHead();
         else if (part.hp <= 0) this.sever(part);
-      } else if (part.hp <= 0 && !part.severed && !opts.blunt) this.sever(part);
+      } else if (part.hp <= 0 && !part.severed && !opts.blunt) { if (opts.at) this.cutLimbAt(part, opts.at); else this.sever(part); }
     }
     if (this.alive && this.hp > 0 && !opts.quiet) Dummy.say(this, dmg >= 2 || this.hp < this.maxHp * 0.35 ? 'hurtBad' : 'hurt');
     if (this.hp <= 0) this.die();
@@ -1417,6 +1419,11 @@ export class Dummy {
     return 'off';
   }
   // take a limb off exactly there
+  // a blade through a limb takes it off right where it went in, not at the joint
+  cutLimbAt(bone, at) {
+    const ab = w1.subVectors(bone.b.pos, bone.a.pos), t = Math.max(0, Math.min(1, w2.subVectors(at, bone.a.pos).dot(ab) / Math.max(1e-6, ab.lengthSq())));
+    return this.sawOff(bone, (t - 0.5) * (bone.len ?? ab.length()));
+  }
   sawOff(bone, y) {
     if (bone.kerf) { bone.kerf.view?.dispose(); bone.kerf = null; }
     const t = bone.name === 'head' ? 0 : y / bone.len + 0.5;
@@ -1538,7 +1545,7 @@ export class Dummy {
   // ---- head damage -------------------------------------------------------
   // First damage swaps the smooth head for its twelve pieces over a skull core.
   crackHead() {
-    if (this.headPieces) return;
+    if (this.headPieces || this.headCut) return;
     this.headPieces = [];
     for (let b = 0; b < 3; b++) for (let q = 0; q < 4; q++) {
       const m = new THREE.Mesh(pieceGeo[b][q], this.headMesh.material);
@@ -1552,6 +1559,7 @@ export class Dummy {
   // A small-calibre hit blows off the piece of head it struck, not the whole thing.
   breakHead(point, dir) {
     if (this.headGone) return;
+    if (this.headCut) return this.explodeHead();
     this.crackHead();
     wq.copy(this.headMesh.quaternion).invert();
     w1.copy(point).sub(this.headMesh.position).applyQuaternion(wq).normalize();
@@ -1837,6 +1845,225 @@ export class Dummy {
     return true;
   }
 
+  // ---- cut anywhere -------------------------------------------------------
+  // Once cut, the trunk is a set of pieces. Every piece keeps the torso's own
+  // space, so its stains, wounds and the pictures of its cut faces stay exactly
+  // where they were, and any piece can be cut again. Each is carried by three or
+  // more of the body's particles, held rigid.
+  trunkPieces() {
+    if (this.pieces) return this.pieces.length < 8 ? this.pieces : [];   // enough is enough
+    if (!this.torsoMesh.visible || this.skeleton || this.split) return [];
+    return [this.wholeTrunk ??= { mesh: this.torsoMesh, parts: TORSO.map(k => this.p[k]), whole: true }];
+  }
+  // Cut piece pc (from trunkPieces) along the plane through point c (world) facing n.
+  // Returns false if it barely touched it.
+  cutTrunk(pc, n, c) {
+    if (!Dummy.gore.sever || this.skeleton) return false;
+    const m = pc.mesh, s = this.s;
+    m.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(m.matrixWorld).invert();
+    const cL = c.clone().applyMatrix4(inv), nL = n.clone().applyQuaternion(m.getWorldQuaternion(wq).invert()).normalize();
+    const body = slice(m.geometry, nL, cL);
+    if (!body.front || !body.back || body.points.length < 6) return false;
+    // a sliver off the edge is a deep slash, not a piece
+    const share = body.front.attributes.position.count / (body.front.attributes.position.count + body.back.attributes.position.count);
+    if (share < 0.04 || share > 0.96) return false;
+    const kids = [], points = [...body.points];
+    for (const ch of [...m.children]) {
+      if (!ch.isMesh || !ch.geometry?.attributes?.position || ch.geometry === EMPTY_GEO || !ch.visible) continue;
+      ch.updateMatrix();
+      const r = slice(ch.geometry, nL, cL, ch.matrix);
+      kids.push([ch, r.front, r.back]);
+      if (ch.userData.cap) points.push(...r.points);   // an earlier cut face is part of the edge too
+    }
+    const capGeo = capFor(points, nL), rt = capGeo ? bakeCap('torso', capGeo) : null;
+    if (rt) (this.capRTs ??= []).push(rt);
+    const ahead = p => (p.pos.x - c.x) * n.x + (p.pos.y - c.y) * n.y + (p.pos.z - c.z) * n.z >= 0;
+    const live = pc.parts.filter(p => !p.gone);
+    const made = [true, false].map(front => this._piece(m, front ? body.front : body.back, live.filter(p => ahead(p) === front), kids, front, capGeo, rt, inv));
+    // nothing holds the two together now
+    const A = new Set(made[0].parts), B = new Set(made[1].parts);
+    for (const st of this.sticks) if ((A.has(st.a) && B.has(st.b)) || (B.has(st.a) && A.has(st.b))) st.dead = true;
+    this.world.sticks = this.world.sticks.filter(st => !st.dead); this.sticks = this.sticks.filter(st => !st.dead);
+    // the old one goes
+    const old = this.soaks.get(m);
+    if (pc.whole) {
+      m.visible = false; this.vit.close(); this.split = 'cut';
+      for (const k of this.torsoCaps) k.dead = true;
+      for (const k of this.peels) if (k.part.mesh === m) k.release();
+      this.pieces = [];
+      this.halves.push(() => { for (const q of this.pieces) this._placePiece(q); });
+    } else {
+      this.pieces.splice(this.pieces.indexOf(pc), 1);
+      this.world.bodies = this.world.bodies.filter(b => b !== pc.solid);
+      m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); old?.dispose(); this.soaks.delete(m);
+      for (const ch of m.children) if (!ch.userData.cap) ch.geometry?.dispose();
+    }
+    this.wounds = this.wounds.filter(w => w.decal.parent !== m || (this._dropWound(w), false));
+    this.pieces.push(...made);
+    // what the blade went through
+    const mid = capGeo ? capGeo.userData.middle.clone().multiplyScalar(s).applyQuaternion(m.quaternion).add(m.position) : c.clone();
+    const spill = [];
+    for (const k in ANATOMY) {
+      const o = ANATOMY[k];
+      if (this.vit.gone.has(k)) continue;
+      const d = (o.at[0] - cL.x) * nL.x + (o.at[1] - cL.y) * nL.y + (o.at[2] - cL.z) * nL.z;
+      if (Math.abs(d) > (o.r[0] + o.r[1] + o.r[2]) / 3) continue;
+      if (o.kind === 'guts') {
+        // loops of gut trail from both sides
+        const near = q => q.parts.reduce((a, b) => a.pos.distanceTo(mid) < b.pos.distanceTo(mid) ? a : b);
+        this._rope(mid, 6, near(made[0])); this._rope(mid, 5, near(made[1])); this._rope(mid, 4, null);
+      } else if (Math.random() < 0.75) { spill.push(o.kind); this.vit.gone.add(k); }
+    }
+    if (spill.length) this._spill(spill, mid);
+    for (const [q, way] of [[made[0], 1], [made[1], -1]]) for (const p of q.parts) if (!p.pinned) p.push(w1.copy(n).multiplyScalar(way * 1.1), this.world.dt);
+    this.fx.spray(mid, n, 45, 4.5, 1.2); this.fx.spray(mid, w1.copy(n).negate(), 45, 4.5, 1.2);
+    this.fx.gibs(mid, 5, [0x8a0f0f, 0x7a1414, this.skin, 0xe9cf7a]);
+    for (const q of made) this.fx.emitter(q.parts.reduce((a, b) => a.pos.distanceTo(mid) < b.pos.distanceTo(mid) ? a : b), 8, 45);
+    this.bleeding += 3;
+    if (pc.whole) {
+      // through the spine: that's it. A shoulder or a side taken off, they live a little while.
+      const sp = (y) => (0 - cL.x) * nL.x + (y - cL.y) * nL.y + (-0.05 - cL.z) * nL.z;
+      if (Math.sign(sp(-0.3)) !== Math.sign(sp(0.3)) || Math.abs(sp(0)) < 0.06) { this.hp = Math.min(this.hp, 0); this.die(); }
+      else { this.hp -= 60; this.hurtT = 2; this.vit.feel?.(1, { name: 'chest' }); if (this.hp <= 0) this.die(); else Dummy.say?.(this, 'dismember'); }
+    }
+    this.neckPiece = this.pieces.find(q => q.parts.includes(this.p.neck)) ?? null;
+    return true;
+  }
+  // one side of a cut: its own mesh, stains, clothes, wounds, cut faces and particles
+  _piece(m, geo, parts, kids, front, capGeo, rt, inv) {
+    const s = this.s, mesh = new THREE.Mesh(geo, m.material.clone());
+    mesh.scale.setScalar(s); mesh.position.copy(m.position); mesh.quaternion.copy(m.quaternion);
+    this.group.add(mesh);
+    const soak = new Soak(mesh, -1, 0), old = this.soaks.get(m);
+    if (old) { old.copyTo(soak, 0, 0, this.time); old.copyPeels(soak, 0, 0); }
+    this.soaks.set(mesh, soak);
+    for (const [ch, f, b] of kids) {
+      const g = front ? f : b;
+      if (!g) continue;
+      const k = new THREE.Mesh(g, ch.material); k.renderOrder = ch.renderOrder; k.userData.cap = !!ch.userData.cap;
+      mesh.add(k);
+      const w = this.wounds.find(x => x.decal === ch);
+      if (w) this.wounds.push({ decal: k, stain: null, born: w.born });
+    }
+    if (capGeo) { const cap = new THREE.Mesh(front ? flipCap(capGeo) : capGeo, capMaterial(rt)); cap.userData.cap = true; mesh.add(cap); }
+    // blood soaks into the skin and clothes all round the cut, and keeps spreading
+    if (capGeo) {
+      const edge = capGeo.userData.edge, k = Math.max(1, Math.floor(edge.length / 6));
+      for (let i = 0; i < edge.length; i += k) soak.add(edge[i].x, edge[i].y, edge[i].z, 0.075 + Math.random() * 0.04, this.time - Math.random() * 2);
+      const u = capGeo.userData.middle; soak.add(u.x, u.y, u.z, 0.13, this.time);
+    }
+    // at least three particles, spread out, to carry it
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, mid = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
+    parts = [...parts];
+    if (parts.length < 3) {
+      const ax = [0, 1, 2].sort((a, b) => size.getComponent(b) - size.getComponent(a)), e = (i, k) => new THREE.Vector3().setComponent(ax[i], size.getComponent(ax[i]) * k);
+      const r = Math.max(0.025, Math.min(0.06, size.getComponent(ax[2]) * 0.4)) * s;
+      for (const off of [e(0, 0.3), e(0, -0.3).add(e(1, 0.2)), e(1, -0.25)]) {
+        if (parts.length >= 3) break;
+        const at = off.add(mid).multiplyScalar(s).applyQuaternion(m.quaternion).add(m.position);
+        if (parts.some(p => p.pos.distanceTo(at) < 0.04 * s)) continue;
+        parts.push(this._extra('trunk', at, r, 0.9));
+      }
+      while (parts.length < 3) parts.push(this._extra('trunk', mid.clone().addScalar(0.02 * parts.length).multiplyScalar(s).applyQuaternion(m.quaternion).add(m.position), 0.03 * s, 0.9));
+    }
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) this._link(parts[i], parts[j]);
+    // the three that make the biggest triangle set its frame
+    let best = null, area = -1;
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) for (let k = j + 1; k < parts.length; k++) {
+      const a = w1.subVectors(parts[j].pos, parts[i].pos).cross(w2.subVectors(parts[k].pos, parts[i].pos)).lengthSq();
+      if (a > area) { area = a; best = [parts[i], parts[j], parts[k]]; }
+    }
+    const L = best.map(p => p.pos.clone().applyMatrix4(inv));
+    const f1 = L[1].clone().sub(L[0]).normalize(), f2 = L[2].clone().sub(L[0]), f3 = new THREE.Vector3();
+    f2.addScaledVector(f1, -f2.dot(f1)).normalize(); f3.crossVectors(f1, f2);
+    // a solid shape for it, between its two furthest particles
+    let pa = parts[0], pb = parts[1], far = -1;
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const d = parts[i].pos.distanceTo(parts[j].pos); if (d > far) { far = d; pa = parts[i]; pb = parts[j]; } }
+    const solid = { owner: this, center: pa, caps: [{ a: pa, b: pb, r: Math.max(0.05, Math.min(0.12, size.getComponent([0, 1, 2].sort((a, b) => size.getComponent(a) - size.getComponent(b))[1]) * 0.4)) * s, self: true }] };
+    this.world.bodies.push(solid);
+    return { mesh, parts, frame: best, l0: L[0], LbT: new THREE.Matrix4().makeBasis(f1, f2, f3).transpose(), solid };
+  }
+  _placePiece(q) {
+    const [a, b, c] = q.frame;
+    t1.subVectors(b.pos, a.pos).normalize(); t2.subVectors(c.pos, a.pos); t2.addScaledVector(t1, -t2.dot(t1)).normalize(); t3.crossVectors(t1, t2);
+    mb.makeBasis(t1, t2, t3).multiply(q.LbT);
+    q.mesh.quaternion.setFromRotationMatrix(mb);
+    q.mesh.position.copy(q.l0).multiplyScalar(this.s).applyQuaternion(q.mesh.quaternion).negate().add(a.pos);
+  }
+  // The head, cut along any plane: the side still on the neck stays, the other comes away.
+  canCutHead() { return (this.headCuts ?? 0) < 2 && !this.headPieces && !this.headL && !this.headGone && !this.skeleton && this.headMesh.visible && this.headMesh.geometry !== EMPTY_GEO && !this.bone.head.severed; }
+  cutHead(n, c) {
+    if (!Dummy.gore.sever || !this.canCutHead()) return false;
+    const m = this.headMesh, s = this.s;
+    m.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(m.matrixWorld).invert();
+    const cL = c.clone().applyMatrix4(inv), nL = n.clone().applyQuaternion(m.getWorldQuaternion(wq).invert()).normalize();
+    if (Math.abs(cL.dot(nL)) > 0.085) return false;   // just a slice off the edge: a wound, not a cut
+    const head = slice(m.geometry, nL, cL);
+    if (!head.front || !head.back || head.points.length < 6) return false;
+    const hs = head.front.attributes.position.count / (head.front.attributes.position.count + head.back.attributes.position.count);
+    if (hs < 0.08 || hs > 0.92) return false;
+    // what's on the head goes in two as well (nose inside the face mesh too)
+    const kids = [], points = [...head.points];
+    const cutKid = (ch, mat) => { const r = slice(ch.geometry, nL, cL, mat); kids.push([ch, r.front, r.back, mat]); if (ch.userData.cap) points.push(...r.points); };
+    for (const ch of [...m.children]) {
+      if (!ch.isMesh || !ch.visible || !ch.geometry?.attributes?.position || ch.geometry === EMPTY_GEO) continue;
+      ch.updateMatrix(); cutKid(ch, ch.matrix.clone());
+      for (const g of ch.children) if (g.isMesh && g.visible && g.geometry?.attributes?.position) { g.updateMatrix(); cutKid(g, ch.matrix.clone().multiply(g.matrix)); }
+    }
+    const capGeo = capFor(points, nL), rt = capGeo ? bakeCap('head', capGeo) : null;
+    if (rt) (this.capRTs ??= []).push(rt);
+    // the side with the neck on it stays
+    const neckSide = (0 - cL.x) * nL.x + (-0.1 - cL.y) * nL.y + (0 - cL.z) * nL.z >= 0;
+    const stayG = neckSide ? head.front : head.back, goG = neckSide ? head.back : head.front;
+    const bit = new THREE.Mesh(goG, m.material.clone()); bit.scale.setScalar(s); bit.position.copy(m.position); bit.quaternion.copy(m.quaternion);
+    this.group.add(bit);
+    // its own stains (the head's are worked out from where the head is)
+    const bitSoak = new Soak(bit, -1, 1), headSoak = this.soaks.get(m);
+    if (headSoak) headSoak.copyTo(bitSoak, 0, 0, this.time);
+    this.soaks.set(bit, bitSoak); this.ownMats = [...(this.ownMats ?? []), bit.material];
+    m.geometry = stayG;
+    for (const [ch, f, b] of kids) {
+      const stay = neckSide ? f : b, go = neckSide ? b : f, nested = ch.parent !== m;
+      if (go) { const k = new THREE.Mesh(go, ch.material); k.userData.cap = !!ch.userData.cap; k.renderOrder = ch.renderOrder; bit.add(k); }
+      if (nested) { ch.visible = false; if (stay) { const k = new THREE.Mesh(stay, ch.material); k.userData.cap = !!ch.userData.cap; m.add(k); } continue; }
+      if (stay) { ch.geometry = stay; ch.position.set(0, 0, 0); ch.quaternion.identity(); ch.scale.set(1, 1, 1); for (const g of [...ch.children]) if (g.isMesh) g.visible = false; }
+      else ch.visible = false;
+      const w = this.wounds.find(x => x.decal === ch);
+      if (w && go) this.wounds.push({ decal: bit.children[bit.children.length - 1], stain: null, born: w.born });
+    }
+    if (capGeo) {
+      const stayCap = new THREE.Mesh(neckSide ? flipCap(capGeo) : capGeo, capMaterial(rt)); stayCap.userData.cap = true; m.add(stayCap);
+      const goCap = new THREE.Mesh(neckSide ? capGeo : flipCap(capGeo), capMaterial(rt)); goCap.userData.cap = true; bit.add(goCap);
+    }
+    this.headCut = true; this.headCuts = (this.headCuts ?? 0) + 1;
+    if (capGeo) { const edge = capGeo.userData.edge, k = Math.max(1, Math.floor(edge.length / 5)); for (let i = 0; i < edge.length; i += k) { this.soak(m, edge[i].x, edge[i].y, edge[i].z, 0.06); bitSoak.add(edge[i].x, edge[i].y, edge[i].z, 0.06, this.time); } }
+    // three particles carry the piece that came off
+    goG.computeBoundingBox();
+    const bb = goG.boundingBox, mid = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
+    const ax = [0, 1, 2].sort((a, b) => size.getComponent(b) - size.getComponent(a)), e = (i, k) => new THREE.Vector3().setComponent(ax[i], size.getComponent(ax[i]) * k);
+    const r = Math.max(0.02, Math.min(0.05, size.getComponent(ax[2]) * 0.4)) * s;
+    const parts = [e(0, 0.28), e(0, -0.28).add(e(1, 0.18)), e(1, -0.22)].map(o => this._extra('headBit', o.add(mid).multiplyScalar(s).applyQuaternion(m.quaternion).add(m.position), r, 1));
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) this._link(parts[i], parts[j]);
+    const L = parts.map(p => p.pos.clone().applyMatrix4(inv));
+    const f1 = L[1].clone().sub(L[0]).normalize(), f2 = L[2].clone().sub(L[0]), f3 = new THREE.Vector3();
+    f2.addScaledVector(f1, -f2.dot(f1)).normalize(); f3.crossVectors(f1, f2);
+    const q = { mesh: bit, parts, frame: parts, l0: L[0], LbT: new THREE.Matrix4().makeBasis(f1, f2, f3).transpose() };
+    (this.headBits ??= []).push(q);
+    const at = capGeo ? capGeo.userData.middle.clone().multiplyScalar(s).applyQuaternion(m.quaternion).add(m.position) : c.clone();
+    const hv = w2.subVectors(this.p.head.pos, this.p.head.prev).divideScalar(this.world.dt);
+    for (const p of parts) p.setVelocity(w1.copy(n).multiplyScalar(neckSide ? -1.4 : 1.4).add(hv), this.world.dt);
+    this.fx.spray(at, n, 40, 4, 1.1); this.fx.spray(at, w1.copy(n).negate(), 30, 4, 1.1);
+    this.fx.gibs(at, 4, [0x8a0f0f, this.skin, BONE_COL, BRAIN_COL], 0.6);
+    this.fx.emitter(this.p.head, 6, 40); this.fx.emitter(parts[0], 5, 30);
+    this.bleeding += 2;
+    // through the brain is the end of them
+    if (Math.abs(cL.dot(nL)) < 0.07) { this.hp = 0; this.die(); }
+    return true;
+  }
+
   // ---- fire ----------------------------------------------------------------
   ignite() {
     if (this.skeleton) return;
@@ -1867,7 +2094,8 @@ export class Dummy {
     this.wounds.length = 0;
     for (const b of this.bones) if (b.mesh) { b.mesh.geometry = longBone((b.leg ? 0.022 : 0.017) * this.s, b.len ?? 0.3); b.mesh.material = burnBoneMat; if (b.extra) b.extra.visible = false; }
     this.neckMesh.geometry = longBone(0.02 * this.s, 0.1 * this.s); this.neckMesh.material = burnBoneMat;
-    if (this.headMesh.geometry !== EMPTY_GEO) this.headMesh.geometry = skullGeo;
+    if (this.headMesh.geometry !== EMPTY_GEO && !this.headCut) this.headMesh.geometry = skullGeo;
+    for (const q of this.pieces ?? []) q.mesh.material.color.setHex(0x1c130e);
     if (this.throatMesh) this.throatMesh.visible = false;
     for (const st of this.stumps) st.mesh.visible = false;
     for (const g of this.guts) g.mesh.visible = false;
@@ -1988,7 +2216,9 @@ export class Dummy {
     } else for (const update of this.halves) update();
     if (!this.headGone) {
       const hb = this.bone.head;
-      if (this.split === 'vertical') t1.subVectors(P.rSh.pos, P.neck.pos); else t1.subVectors(P.rSh.pos, P.lSh.pos);
+      if (this.split === 'vertical') t1.subVectors(P.rSh.pos, P.neck.pos);
+      else if (this.split === 'cut' && this.neckPiece) t1.set(1, 0, 0).applyQuaternion(this.neckPiece.mesh.quaternion);
+      else t1.subVectors(P.rSh.pos, P.lSh.pos);
       t2.subVectors(hb.b.pos, hb.a.pos).normalize();
       t3.crossVectors(t1, t2).normalize(); t1.crossVectors(t2, t3);
       this.headMesh.quaternion.setFromRotationMatrix(mb.makeBasis(t1, t2, t3));
@@ -2014,6 +2244,7 @@ export class Dummy {
     if (this.neckMesh.visible) {
       this.neckMesh.position.addVectors(P.neck.pos, P.head.pos).multiplyScalar(0.5).addScaledVector(t2, -0.03 * this.s);
     }
+    if (this.headBits) for (const q of this.headBits) this._placePiece(q);
     if (this.headL) {
       const hl = this.headL;
       t1.subVectors(hl.neck.pos, hl.sh.pos); t2.subVectors(hl.head.pos, hl.neck.pos).normalize();
@@ -2057,7 +2288,7 @@ export class Dummy {
     if (look !== this.expr) { this.expr = look; 
       const hm = this.headMesh.material, bumps = this.skeleton ? skullFace.normalMap : expr === 'scorched' ? scorchedFace.normalMap : null;
       hm.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise));
-      if (expr === 'scorched' && this.headMesh.geometry !== EMPTY_GEO && this.headMesh.geometry !== scorchedGeo && !this.skeleton) {
+      if (expr === 'scorched' && this.headMesh.geometry !== EMPTY_GEO && this.headMesh.geometry !== scorchedGeo && !this.skeleton && !this.headCut) {
         // the skin has shrunk onto the skull, and any wounds in it have burned away
         this.headMesh.geometry = scorchedGeo;
         this.wounds = this.wounds.filter(w => w.decal.parent !== this.headMesh || this._dropWound(w));
@@ -2088,6 +2319,9 @@ export class Dummy {
     for (const k of this.soaks.values()) k.dispose();
     for (const b of this.bones) b.mesh?.material.dispose();
     this.headMesh.material.dispose(); this.torsoMesh.material.dispose();
+    for (const q of this.pieces ?? []) { q.mesh.geometry.dispose(); q.mesh.material.dispose(); }
+    for (const rt of this.capRTs ?? []) rt.dispose();
+    for (const mt of this.ownMats ?? []) mt.dispose();
     this.hairMesh?.material.dispose();
   }
 }

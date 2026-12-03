@@ -1,14 +1,15 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=46';
-import { Dummy, faceTex } from './ragdoll.js?v=46';
-import { Gore } from './gore.js?v=46';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=46';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=46';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=46';
-import { hasWeapon, buildWeapon } from './weapons.js?v=46';
-import { sfx, music } from './audio.js?v=46';
-import { Explosions } from './explode.js?v=46';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=46';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=47';
+import { Dummy, faceTex } from './ragdoll.js?v=47';
+import { Gore } from './gore.js?v=47';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=47';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=47';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=47';
+import { hasWeapon, buildWeapon } from './weapons.js?v=47';
+import { setCutRenderer, warmCuts } from './cut.js?v=47';
+import { sfx, music } from './audio.js?v=47';
+import { Explosions } from './explode.js?v=47';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=47';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -22,6 +23,7 @@ renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 makeToolMats(renderer);
 bakeInsides(renderer);   // draw the textures for wounds, organs and cut faces
+setCutRenderer(renderer); warmCuts();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x20242b);
@@ -808,7 +810,7 @@ function buildToolMesh(kind) {
 }
 function makeTool(kind, x, y, z) {
   const def = GUNS[kind];
-  const t = { kind, def, mesh: buildToolMesh(kind), held: null, stuck: null, cool: 0, recoil: 0, flashT: 0 };
+  const t = { kind, def, mesh: buildToolMesh(kind), held: null, stuck: null, cool: 0, recoil: 0, flashT: 0, engine: def.saw ? 'off' : null };
   t.a = new Particle(x + def.len / 2, y, z, 0.04, 1); t.b = new Particle(x - def.len / 2, y, z, 0.035, 1);
   t.a.body = t.b.body = t;
   world.add(t.a); world.add(t.b); world.stick(t.a, t.b, { len: def.len, body: t });
@@ -1584,6 +1586,10 @@ function grab(h) {
     pulse(h, 0.6, 50); sfx.tick();
     return;
   }
+  // the chainsaw's starter cord, with your other hand
+  for (const t of tools) if (t.def.saw && t.held && t.held !== h && cordHandle(t, tv).distanceTo(h.pos) < 0.1) {
+    h.held = { type: 'cord', tool: t, out: 0, counted: false, t0: 0 }; pulse(h, 0.4, 30); sfx.tick(); return;
+  }
   let best = null, bd = 0.2, inside = null;
   for (const t of tools) {
     if (t.holster) continue;
@@ -1688,6 +1694,7 @@ function drop(h) {
   if (!held) return;
   h.held = null;
   if (held.type === 'player' || held.type === 'self') return;
+  if (held.type === 'cord') { cordLine.visible = cordGrip.visible = false; if (held.out > 0.05) sfx.sawCord?.(held.tool.a.pos, 0.6); return; }
   if (held.type === 'particle' && held.p.body instanceof Dummy && !LOOSE.has(held.p.name)) { held.p.body.heldBy = null; held.p.body.choked = false; }
   if (held.type === 'tool' && held.tool.embed) {
     // let go of a blade that's in someone: it stays in them
@@ -1895,6 +1902,8 @@ function updateHand(h, dt) {
       const want = t.def.auto ? h.trigger : (h.trigger && !h.wasTrigger);
       if (want && t.cool <= 0) fire(h, t);
     }
+  } else if (held?.type === 'cord') {
+    if (!paused) holdCord(h, held);
   } else if (held?.type === 'self') {
     if (!paused) holdSelf(h, held, dt);
   } else if (held?.type === 'player') {
@@ -2247,21 +2256,12 @@ function melee(h, t, dt) {
       const touch = !neck && !d.split && segSeg(bladeA, h.tip, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2;
       if (touch) gutV.copy(bladeA).lerp(h.tip, segSeg.s);
       if (!hit && !neck && !d.split && (touch || segSeg(h.prevTip, h.tip, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2)) torso = true;
+      // A hard katana stroke goes clean through whatever it sweeps (the trunk, a
+      // piece of one, the head) at whatever angle it was swung. Until it's through,
+      // the stroke is remembered; a limb in the way is taken off where it was hit.
+      const swept = def.halves && !stab && speed > 3.4 && !neck && strokeThrough(d, bladeA, h.tip, h, 'blade', dt);
+      if (swept && (!hit || hit.name === 'head')) continue;
       if (!hit && !torso && !touch) continue;
-      // A hard katana stroke goes clean through: straight down splits them left
-      // from right, level through the waist takes the top half off. Checked every
-      // frame the blade is in them, so catching an arm first doesn't stop it.
-      if (def.halves && !stab && !d.split && speed > 3.4) {
-        tv.copy(tipVel).normalize();
-        if (tv.y < -0.7 && (hit?.name === 'head' || touch || torso)) {
-          // remember how low this stroke has reached; it's resolved when the blade leaves them
-          const low = hit?.name === 'head' ? 0.75 * d.s : d.heightOf(touch ? gutV : h.tip);
-          d.stroke = { low: Math.min(d.stroke?.low ?? 9, low), last: performance.now() / 1000, hand: h };
-          continue;
-        }
-        const done = Math.abs(tv.y) < 0.5 && touch ? d.splitWaist(gutV) : false;
-        if (done) { d.sliceCd = 0.4; sfx.slice(); sfx.splat(); pulseAll(1, 150); bloody(h, 0.4); continue; }
-      }
       if (d.sliceCd > 0 || (!hit && !torso)) continue;
       if (!stab && speed < 2.8) continue;
       d.sliceCd = 0.25;
@@ -2284,7 +2284,7 @@ function melee(h, t, dt) {
         d.addWound(hit, at, tv, 'slash', def.dmg >= 4);
         if (touch) { if (d.disembowel(gutV) && hit) d.addWound(null, gutV, tv, 'slash', def.dmg >= 4); }
         else if (!hit) d.disembowel(at);
-        d.hit(hit, hit ? def.dmg : 3, tv2.copy(tv).multiplyScalar(2.5), at);
+        d.hit(hit, hit ? def.dmg : 3, tv2.copy(tv).multiplyScalar(2.5), at, { at: hit && hit.name !== 'head' ? tv3.copy(bladeA).lerp(h.tip, 0.5) : null });
         sfx.cut(at);
       }
     }
@@ -2413,22 +2413,34 @@ function sawPlayer(h, t, dt) {
   t.onPlayer = null;
   return false;
 }
-// across the chest or belly it just opens them up, deeper every few strokes
+// Across a trunk, a piece of one, or a head: every stroke opens it up a little
+// more, and enough strokes go right through, along the line you've been sawing.
 function sawTrunk(h, t, dt) {
   for (const d of dummies) {
-    if (d.split || !d.torsoMesh.visible || segSeg(swA, swB, d.p.pelvis.pos, d.p.neck.pos) > (0.15 * d.s) ** 2) continue;
+    const tg = cutTargets(d).find(g => bladeInside(d, g, swA, swB));
+    if (!tg) continue;
+    const ctr = tg.head ? d.p.head.pos : tg.pc.whole ? null : tg.pc.solid.caps[0].a.pos;
+    if (ctr) segSeg(swA, swB, ctr, tg.head ? ctr : tg.pc.solid.caps[0].b.pos); else segSeg(swA, swB, d.p.pelvis.pos, d.p.neck.pos);
     swP.lerpVectors(swA, swB, segSeg.s);
-    const st = t.trunk?.d === d ? t.trunk : t.trunk = { d, last: null, run: 0, rasp: 0 };
-    d.vit.toTorso(swA, swL);
+    const st = t.trunk?.mesh === tg.mesh ? t.trunk : t.trunk = { mesh: tg.mesh, last: null, run: 0, rasp: 0 };
+    tg.mesh.updateMatrixWorld(true);
+    swL.copy(swA).applyMatrix4(ctM.copy(tg.mesh.matrixWorld).invert());
+    let go = 0;
     if (st.last) {
-      const go = Math.abs(swE.subVectors(swL, st.last).dot(swD.copy(bladeDir).applyQuaternion(qInv.copy(d.torsoMesh.quaternion).invert()))) * d.s, speed = go / Math.max(dt, 1e-4);
+      go = Math.abs(swE.subVectors(swL, st.last).dot(swD.copy(bladeDir).applyQuaternion(qInv.copy(tg.mesh.getWorldQuaternion(ctQ)).invert()))) * d.s;
+      const speed = go / Math.max(dt, 1e-4);
       if (speed > 0.12 && speed < 9) {
         gore.jet(swP, swE.copy(bladeDir).addScaledVector(UP, 0.4).clone(), go * 90, 1.4, 0.5);
         if ((st.rasp += go) > 0.085) { st.rasp = 0; sfx.rasp(false, swP, speed); pulse(h, 0.4, 30); }
-        if ((st.run += go) > 0.4) { st.run = 0; d.addWound(null, swP, bladeDir, 'slash'); d.hp -= 8; d.hurtT = 1.2; d.aggro = true; if (d.hp <= 0) d.die(); else Dummy.say(d, 'hurtBad'); backSpatter(swP, h, 6); }
-      }
+        if ((st.run += go) > 0.4) {
+          st.run = 0; backSpatter(swP, h, 6);
+          if (tg.head) d.addWound(d.bone.head, swP, bladeDir, 'slash'); else if (tg.pc.whole) d.addWound(null, swP, bladeDir, 'slash');
+          if (d.alive) { d.hp -= 8; d.hurtT = 1.2; d.aggro = true; if (d.hp <= 0) d.die(); else Dummy.say(d, 'hurtBad'); }
+        }
+      } else go = 0;
     }
     st.last = swL.clone();
+    strokeThrough(d, swA, swB, h, 'hand', dt, go);
     return;
   }
   t.trunk = null;
@@ -2474,9 +2486,52 @@ function sawMove(h, dt) {
 // Chainsaw: no swing needed. Hold the trigger to rev it and whatever the bar
 // touches gets chewed through a bit more every tenth of a second.
 let sawLevel = 0, sawCutting = false;
+// ---- the chainsaw's pull starter
+// The cord handle sits on the left of the engine. Grab it with your free hand and
+// yank: each good pull spins the engine over, and sooner or later it catches.
+const CORD_AT = new V3(-0.064, 0.09, -0.08), CORD_OUT = new V3(-0.05, 0.078, -0.07);
+function cordHandle(t, out) { return t.mesh.localToWorld(out.copy(CORD_AT)); }
+const cordLine = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 1, 6).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xd9d2c0 }));
+const cordGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.034, 10).rotateZ(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x1b1b1d }));
+cordLine.visible = cordGrip.visible = false; scene.add(cordLine, cordGrip);
+function pullCord(t) {
+  if (t.engine === 'running') { sfx.sawCord?.(t.a.pos, 1); return; }
+  t.pulls = (t.pulls ?? 0) + 1;
+  const starts = Math.random() < [0.25, 0.45, 0.75, 1][Math.min(3, t.pulls - 1)];
+  sfx.sawPull?.(t.a.pos, starts);
+  if (starts) { t.engine = 'starting'; t.startT = 0.75; t.pulls = 0; }
+  if (t.ownerHand) pulse(t.ownerHand, 0.7, 90);
+}
+function holdCord(h, held) {
+  const t = held.tool;
+  if (!t.held || t.held === h) { drop(h); return; }
+  const at = cordHandle(t, tv), out = t.mesh.localToWorld(tv3.copy(CORD_OUT));
+  const len = h.pos.distanceTo(out);
+  // the cord runs out from the saw to your fist
+  cordLine.visible = cordGrip.visible = true;
+  cordLine.position.copy(out); cordLine.scale.set(1, Math.max(0.001, len), 1);
+  cordLine.quaternion.setFromUnitVectors(UP, tv2.subVectors(h.pos, out).normalize());
+  cordGrip.position.copy(h.pos); cordGrip.quaternion.copy(t.mesh.quaternion);
+  const now = performance.now() / 1000;
+  if (len < 0.1) { held.counted = false; held.t0 = now; }
+  // a long, quick yank is a pull
+  if (!held.counted && len > 0.34 && now - held.t0 < 0.7) { held.counted = true; pullCord(t); pulse(h, 0.8, 80); }
+  if (len > 0.95) drop(h);   // that's as far as it goes
+  held.out = len;
+}
 const sweepV = new V3();
 function saw(h, t, dt) {
   h.hasTip = false;
+  t.ownerHand = h;
+  if (t.engine !== 'running' && !sfx.sawReady?.()) t.engine = 'running';   // (no engine recordings loaded: no starting it either)
+  if (t.engine !== 'running') {
+    // not running: on desktop a click gives the cord a pull (in VR you pull it with your other hand)
+    if (t.engine === 'starting') { if ((t.startT -= dt) <= 0) t.engine = 'running'; else sawLevel = Math.max(sawLevel, 1); }
+    else if (!inVR && h.trigger && !h.wasTrigger) pullCord(t);
+    h.wasTrigger = h.trigger; t.biting = 0;
+    return;
+  }
+  h.wasTrigger = h.trigger;
   // how fast the bar is moving, for sweep cuts
   if (h.sawPrev) { tv.subVectors(t.b.pos, h.sawPrev).divideScalar(Math.max(dt, 1e-4)); h.sawVel.lerp(tv, 0.5); }
   else { h.sawPrev = new V3(); h.sawVel = new V3(); }
@@ -2510,19 +2565,10 @@ function saw(h, t, dt) {
     const touch = !d.split && segSeg(bladeA, t.b.pos, d.p.pelvis.pos, d.p.neck.pos) < 0.2 * 0.2;
     const trunkS = segSeg.s;
     if (!hit && touch) torso = true;
-    if (!hit && !torso) continue;
+    // held in, the chain eats its way through, along whatever line you hold it to
+    const inside = strokeThrough(d, bladeA, t.b.pos, h, 'chain', dt);
+    if (!hit && !torso && !inside) continue;
     sawCutting = true; t.biting = SLIP;
-    // ripped through fast enough, it goes straight through, every frame it's in them
-    const onHead0 = hit?.name === 'head';
-    if (!d.split && (onHead0 || touch)) {
-      const sp = sweepV.length();
-      if (sp > 2.2) {
-        const top = onHead0 || d.heightOf(gutV.copy(bladeA).lerp(t.b.pos, trunkS)) > 0.36;
-        const down = sweepV.y < -0.6 * sp, level = Math.abs(sweepV.y) < 0.6 * sp;
-        if (top && down) { d.stroke = { low: Math.min(d.stroke?.low ?? 9, onHead0 ? 0.75 * d.s : d.heightOf(gutV)), last: performance.now() / 1000, hand: h }; continue; }
-        if (!top && (level || down) && d.splitWaist()) { sfx.splat(); pulseAll(1, 150); bloody(h, 0.4); continue; }
-      }
-    }
     if (d.sliceCd > 0) continue;
     d.sliceCd = 0.1;
     // where on the bar it's biting
@@ -2531,16 +2577,8 @@ function saw(h, t, dt) {
     gore.spray(at, tv, 14, 5, 0.9); backSpatter(at, h, 6);
     d.addWound(hit, at, bladeDir, 'slash');
     const onHead = hit?.name === 'head';
-    if (!d.split && (onHead || touch)) {
-      // Held in: into the head or shoulders it splits them lengthways, into the
-      // middle it cuts them in two.
-      const top = onHead || d.heightOf(gutV.copy(bladeA).lerp(t.b.pos, trunkS)) > 0.36;
-      d.sawTop = (d.sawTop ?? 0) + (top ? 1 : 0); d.sawMid = (d.sawMid ?? 0) + (top ? 0 : 1);
-      const done = top && d.sawTop >= 3 ? d.splitVertical(Math.min(0.6 * d.s, d.heightOf(gutV))) : !top && d.sawMid >= 3 ? d.splitWaist() : false;
-      if (done) { sfx.splat(); pulseAll(1, 150); bloody(h, 0.4); continue; }
-    }
     if (onHead && !d.split) { d.hp -= 30; d.hurtT = 1; if (d.hp <= 0) d.die(); }
-    else d.hit(hit, 1.6, tv2.copy(bladeDir).multiplyScalar(0.6), at);
+    else d.hit(hit, 1.6, tv2.copy(bladeDir).multiplyScalar(0.6), at, { at: hit ? at : null });
     bloody(h, 0.06);
   }
 }
@@ -2592,14 +2630,106 @@ function stickTool(t, d, mesh, h) {
   h.held = null; t.held = null; h.hasTip = false;
   gore.emitter(t.b, 4, 22);
 }
-// a downward stroke that has left the body (or reached the crotch) gets its cut now
+// ---------------------------------------------------------------- cut anywhere
+// A katana, chainsaw or hand saw going through a trunk (or a piece of one) or a
+// head is remembered in that part's own space. Once the blade has gone most of the
+// way across it, the part is cut along the flat the blade swept, at whatever angle
+// and wherever that was. Saws eat their way in: a chainsaw by itself while it's
+// held there, a hand saw a little with every stroke.
+const ctA = new V3(), ctB = new V3(), ctM = new THREE.Matrix4(), ctQ = new THREE.Quaternion(), ctV = new V3();
+function cutTargets(d) {
+  const out = d.trunkPieces().map(pc => ({ mesh: pc.mesh, pc, head: false }));
+  if (d.canCutHead()) out.push({ mesh: d.headMesh, pc: null, head: true });
+  return out;
+}
+function bladeInside(d, tg, a, b) {
+  if (tg.head) return segSeg(a, b, d.p.head.pos, d.p.head.pos) < (0.125 * d.s) ** 2;
+  if (tg.pc.whole) return segSeg(a, b, d.p.pelvis.pos, d.p.neck.pos) < (0.19 * d.s) ** 2;
+  const c = tg.pc.solid.caps[0];
+  return segSeg(a, b, c.a.pos, c.b.pos) < (c.r + 0.05) ** 2;
+}
+const stillThere = (d, tg) => tg.mesh.parent && (tg.head ? d.canCutHead() : tg.pc.whole ? !d.split && d.torsoMesh.visible : d.pieces?.includes(tg.pc));
+// mode: 'blade' | 'chain' | 'hand'; sink: how far a hand saw's strokes just took it in (metres)
+function strokeThrough(d, a, b, h, mode, dt, sink = 0) {
+  if (!Dummy.gore.sever) return false;
+  const now = performance.now() / 1000;
+  let inside = false;
+  d.strokes ??= new Map();
+  for (const tg of cutTargets(d)) {
+    if (!bladeInside(d, tg, a, b)) continue;
+    inside = true;
+    if (now < (d.cutFail ?? 0)) continue;   // it just failed to go through here: don't keep trying every frame
+    tg.mesh.updateMatrixWorld(true);
+    ctM.copy(tg.mesh.matrixWorld).invert();
+    let st = d.strokes.get(tg.mesh);
+    if (!st || now - st.last > (mode === 'blade' ? 0.12 : 1.5)) { st = { tg, segs: [], sink: 0, mode, hand: h, last: now }; d.strokes.set(tg.mesh, st); }
+    st.last = now; st.tg = tg; st.hand = h;
+    st.segs.push([ctA.copy(a).applyMatrix4(ctM).clone(), ctB.copy(b).applyMatrix4(ctM).clone()]);
+    if (st.segs.length > 120) st.segs.splice(1, 1);   // (the first one says where it went in)
+    if (mode === 'chain') st.sink += dt * (tg.head ? 0.3 : 0.34) / d.s;
+    if (mode === 'hand') st.sink += sink * (tg.head ? 0.05 : 0.016) / d.s;   // about 4-5 m of sawing through a body, 3 through a head
+    const cut = strokePlane(st);
+    if (cut && cut.cov >= 0.85) { d.strokes.delete(tg.mesh); doCut(d, st, cut); }
+  }
+  return inside;
+}
+// the flat the blade has swept through the part, and how much of the way across it got
+function strokePlane(st) {
+  const segs = st.segs, n = segs.length, bd = new V3(), c = new V3();
+  for (const [A, B] of segs) { bd.add(ctV.subVectors(B, A).normalize()); c.add(A).add(B); }
+  if (bd.lengthSq() < 1e-8) return null;
+  bd.normalize(); c.multiplyScalar(1 / (2 * n));
+  const mid = i => segs[i][0].clone().add(segs[i][1]).multiplyScalar(0.5), m0 = mid(0);
+  const sw = mid(n - 1).sub(m0);
+  // a saw sinks in towards the middle of the part from where it went in
+  const inward = m0.clone().negate(); inward.addScaledVector(bd, -inward.dot(bd));
+  if (st.sink > 0 && inward.lengthSq() > 1e-6) sw.addScaledVector(inward.normalize(), st.sink);
+  sw.addScaledVector(bd, -sw.dot(bd));
+  if (sw.length() < 0.012) return null;
+  const u = sw.normalize(), nrm = new V3().crossVectors(bd, u).normalize();
+  let b0 = Infinity, b1 = -Infinity;
+  for (let i = 0; i < n; i++) { const v = mid(i).dot(u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+  // how far the part reaches across, along that flat
+  const P = st.tg.mesh.geometry.attributes.position, near = st.tg.head ? 0.03 : 0.02, cd = c.dot(nrm);
+  let s0 = Infinity, s1 = -Infinity;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    if (Math.abs(x * nrm.x + y * nrm.y + z * nrm.z - cd) > near) continue;
+    const t = x * u.x + y * u.y + z * u.z; if (t < s0) s0 = t; if (t > s1) s1 = t;
+  }
+  if (!(s1 - s0 > 0.02)) return null;
+  // a saw only counts how deep its teeth have really gone, plus however far it was dragged across
+  if (st.mode !== 'blade') return { n: nrm, c, u, cov: Math.min(1, (st.sink + Math.max(0, Math.min(b1, s1) - Math.max(b0, s0))) / (s1 - s0)) };
+  return { n: nrm, c, u, cov: (Math.min(b1, s1) - Math.max(b0, s0)) / (s1 - s0) };
+}
+function doCut(d, st, cut) {
+  if (!stillThere(d, st.tg)) return false;
+  const m = st.tg.mesh; m.updateMatrixWorld(true);
+  const cW = cut.c.clone().applyMatrix4(m.matrixWorld), nW = cut.n.clone().applyQuaternion(m.getWorldQuaternion(ctQ)).normalize();
+  const ok = st.tg.head ? d.cutHead(nW, cW) : d.cutTrunk(st.tg.pc, nW, cW);
+  if (!ok) d.cutFail = performance.now() / 1000 + 0.6;
+  if (ok) { sfx.slice(); sfx.splat(); pulseAll(1, 150); if (st.hand) { bloody(st.hand, 0.4); backSpatter(cW, st.hand, 12); } d.sliceCd = 0.3; }
+  return ok;
+}
+// strokes that have left the body: a blade that got most of the way through still
+// cuts; one that didn't leaves a deep slash where it went
 function resolveStrokes() {
   const now = performance.now() / 1000;
   for (const d of dummies) {
-    const st = d.stroke;
-    if (!st || (now - st.last < 0.07 && st.low > 0.12 * d.s)) continue;
-    d.stroke = null;
-    if (d.splitVertical(st.low)) { sfx.slice(); sfx.splat(); pulseAll(1, 150); bloody(st.hand, 0.4); }
+    if (!d.strokes?.size) continue;
+    for (const [key, st] of d.strokes) {
+      if (now - st.last < (st.mode === 'blade' ? 0.08 : 1.5)) continue;
+      d.strokes.delete(key);
+      if (st.mode !== 'blade' || !stillThere(d, st.tg)) continue;
+      const cut = strokePlane(st);
+      if (!cut) continue;
+      if (cut.cov >= 0.6 && doCut(d, st, cut)) continue;
+      const m = st.tg.mesh, at = cut.c.clone().applyMatrix4(m.matrixWorld), dir = cut.u.clone().applyQuaternion(m.getWorldQuaternion(ctQ));
+      gore.spray(at, dir, 18, 4, 0.7);
+      if (st.tg.head) { d.addWound(d.bone.head, at, dir, 'slash', true); d.hp -= 70; d.hurtT = 1.2; if (d.hp <= 0) d.die(); else Dummy.say(d, 'hurtBad'); }
+      else if (st.tg.pc.whole) { d.addWound(null, at, dir, 'slash', true); d.disembowel(at); d.hit(null, 3, dir.multiplyScalar(2), at); }
+      sfx.cut(at);
+    }
   }
 }
 function updateStuck(t) {
@@ -3498,10 +3628,10 @@ const HELP = [
     'Trigger (or click) while holding one to crush it.',
     'Knife only: draw it across the front of a throat to slit it.',
     'Desktop: aim at the neck up close and click.',
-    'Katana: a hard downward stroke splits them in half.',
-    'A hard level stroke through the waist cuts them in two.',
-    'Chainsaw: hold the trigger and push it in, or rip it through:',
-    'into the waist cuts them in two, into the head splits them.',
+    'Katana: swing hard through them at ANY angle: it cuts them',
+    'right there. Heads too. The pieces can be cut again.',
+    'Chainsaw: hold the trigger and hold it in, or rip it through.',
+    'It eats through along whatever line you hold it to.',
   ]],
   ['BONES AND THE SAW', [
     'Bats, hammers and hard falls break bones. Broken limbs flop.',
@@ -3509,8 +3639,8 @@ const HELP = [
     'Hammer: the face crushes, the claw goes in.',
     'Hold a limb or neck, squeeze the trigger and wrench: it snaps.',
     '(Desktop: hold with E, then click.)',
-    'Hand saw: lay it on a limb or the neck and saw back and forth.',
-    'It comes off right where you cut. (Desktop: aim, hold click.)',
+    'Hand saw: lay it on a limb, neck, body or head and saw back and',
+    'forth. It goes through right where you cut. (Desktop: aim, hold click.)',
   ]],
   ['SKIN AND RIPPING', [
     'Pinch the edge of any wound with just the trigger, then pull:',
@@ -4187,6 +4317,12 @@ function frame(time) {
     updateHolsters();
     spawnDotOn = false; sawLevel = 0; sawCutting = false; flameOn = false;
     for (const h of hands()) updateHand(h, dt);
+    // a running chainsaw you've put down idles a few seconds, then cuts out
+    for (const t of tools) if (t.def.saw && t.engine !== 'off') {
+      if (t.held && !t.npc) { t.dropT = 3; continue; }
+      if ((t.dropT = (t.dropT ?? 3) - dt) > 0) sawLevel = Math.max(sawLevel, 1);
+      else { t.engine = 'off'; sfx.sawStop?.(t.a.pos); }
+    }
     updateAvatar();
     updateInjuries(dt);
     updateSkin(dt);
@@ -4272,5 +4408,5 @@ function frame(time) {
 renderer.setAnimationLoop(frame);
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };
