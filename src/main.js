@@ -1953,10 +1953,14 @@ function readFingers(h) {
   const gp = h.src?.gamepad, b0 = gp?.buttons[0], b1 = gp?.buttons[1];
   h.trigV = b0?.value ?? (h.trigger ? 1 : 0); h.gripV = b1?.value ?? 0;
   h.trigTouch = !!(b0?.touched || h.trigV > 0.05);
+  // the thumb: resting on the stick, the face buttons or the thumb rest (just touching counts)
+  const B = gp?.buttons;
+  h.thumbTouch = B ? [3, 4, 5, 6].some(i => B[i]?.touched || B[i]?.pressed) : true;
+  h.thumbV = (h.thumbV ?? 1) + ((h.thumbTouch ? 1 : 0) - (h.thumbV ?? 1)) * 0.35;
 }
 function restPose(h, k) {
   const ix = h.trigTouch ? 0.34 + h.trigV * 0.62 : h.gripV > 0.4 ? 0.06 : 0.26, rest = 0.3 + h.gripV * 0.66;
-  h.glove.userData.pose(ix, rest, k);
+  h.glove.userData.pose(ix, rest, k, h.ctrl ? 0.15 + (h.thumbV ?? 1) * 0.75 : undefined);
 }
 function placeGlove(h) {
   const g = h.glove, held = h.held, s = h.side === 'left' ? 1 : -1;
