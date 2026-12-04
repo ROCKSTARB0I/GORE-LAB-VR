@@ -1,0 +1,52 @@
+{
+ "cut": {
+  "file": "cut.m4a",
+  "duration": 13.1,
+  "loopStart": 0.6,
+  "loopEnd": 10.6
+ },
+ "idle": {
+  "file": "idle.m4a",
+  "duration": 15.1,
+  "loopStart": 0.6,
+  "loopEnd": 12.6
+ },
+ "pull1": {
+  "file": "pull1.m4a",
+  "duration": 1.75
+ },
+ "pull2": {
+  "file": "pull2.m4a",
+  "duration": 1.75
+ },
+ "pull3": {
+  "file": "pull3.m4a",
+  "duration": 1.75
+ },
+ "pull_start1": {
+  "file": "pull_start1.m4a",
+  "duration": 4.2
+ },
+ "pull_start2": {
+  "file": "pull_start2.m4a",
+  "duration": 4.2
+ },
+ "rev": {
+  "file": "rev.m4a",
+  "duration": 11.1,
+  "loopStart": 0.6,
+  "loopEnd": 8.6
+ },
+ "revdown": {
+  "file": "revdown.m4a",
+  "duration": 1.8
+ },
+ "revup": {
+  "file": "revup.m4a",
+  "duration": 1.6
+ },
+ "stop": {
+  "file": "stop.m4a",
+  "duration": 2.2
+ }
+}
