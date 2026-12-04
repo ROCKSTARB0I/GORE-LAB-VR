@@ -1,0 +1,50 @@
+{
+ "basement": {
+  "file": "basement.m4a",
+  "loopStart": 0.5,
+  "loopEnd": 80.5,
+  "gain": 1.0
+ },
+ "camp": {
+  "file": "camp.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 72.6,
+  "gain": 1.0
+ },
+ "crickets": {
+  "file": "crickets.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 60.6,
+  "gain": 1.0
+ },
+ "city": {
+  "file": "city.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 70.6,
+  "gain": 1.0
+ },
+ "birds": {
+  "file": "birds.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 75.6,
+  "gain": 1.0
+ },
+ "lab": {
+  "file": "lab.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 48.6,
+  "gain": 1.0
+ },
+ "warehouse": {
+  "file": "warehouse.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 70.6,
+  "gain": 1.0
+ },
+ "wind": {
+  "file": "wind.m4a",
+  "loopStart": 0.6,
+  "loopEnd": 60.6,
+  "gain": 1.0
+ }
+}
