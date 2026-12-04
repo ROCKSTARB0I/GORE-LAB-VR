@@ -19,7 +19,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#e8792b">
-<link rel="stylesheet" href="style.css?v=47">
+<link rel="stylesheet" href="style.css?v=48">
 </head>
 <body>
 <canvas id="view" tabindex="0"></canvas>
@@ -39,43 +39,16 @@
 </div>
 
 <div id="screen">
-  <img src="icon-512.png" alt="" width="160" height="160" style="border-radius:28px">
-  <h1>GORE LAB</h1>
-  <p>A physics sandbox. Grab a weapon off the table and take the test dummies apart.</p>
   <div id="warning" role="alert">
-    <b>WARNING</b>
-    This game is SO SO SO gory. It is not for the weak. You have been warned...
-    <span style="display:block;margin-top:10px;font-size:.8em">Also, this game contains accidental self-sawing. You have been warned. If it's too much, back out at any time.</span>
+    <b>CONTENT WARNING</b>
+    <p>This game contains extreme graphic violence, dismemberment, mutilation, blood and gore, and realistic depictions of injury, including accidental self-injury with power tools.</p>
+    <p>It is intended for mature audiences only. Player discretion is advised.</p>
+    <small>If at any point it becomes too much, take off the headset and stop playing.</small>
   </div>
-  <div class="row">
-    <button id="enterVR">Enter VR</button>
-    <button id="playDesktop">Play on desktop</button>
-  </div>
+  <button id="start">TAP TO START</button>
   <p id="vrNote"></p>
-  <div id="mp">
-    <h2>Multiplayer</h2>
-    <div class="row">
-      <input id="mpName" maxlength="16" placeholder="Username" autocomplete="off" spellcheck="false">
-    </div>
-    <div class="row">
-      <button id="mpHost">Host a game</button>
-      <input id="mpCode" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
-      <button id="mpJoin">Join</button>
-    </div>
-    <div id="mpCodeBig" hidden></div>
-    <p id="mpStatus" class="small">Pick a username, then host a game or type a friend's room code. Or skip this and play alone.</p>
-  </div>
-  <p class="small">
-    <b>Quest:</b> grip = grab / drop (point and grip to pull things to you) · trigger = shoot · left stick = walk · right stick = turn<br>
-    A = jump · B = slow-mo · X = hostile on/off · Y = clear everything · or shoot the buttons on the wall panel<br>
-    <b>Survival:</b> shoot SURVIVAL on the wall panel (or pick it in the spawn gun's World menu) · health is on your wrists<br>
-    <b>Main menu:</b> click either stick in · maps, music, volume and height are there and in the spawn gun's Music / Maps / World menus<br>
-    <b>Spawn gun:</b> hold it and push that hand's stick up/down to pick, left/right to change menu, trigger to spawn<br>
-    <b>Blades:</b> swing to slash, thrust to stab and leave it stuck in, grip it again to pull it out · throw a grenade to arm it · slash the belly to spill the guts · hold the trigger to run the chainsaw<br>
-    <b>Two hands:</b> while holding the SMG, rifle, shotgun or rocket launcher, grip its barrel with your other hand to steady it
-  </p>
 </div>
 
-<script type="module" src="src/main.js?v=47"></script>
+<script type="module" src="src/main.js?v=48"></script>
 </body>
 </html>
