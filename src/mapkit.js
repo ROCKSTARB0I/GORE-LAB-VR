@@ -9,7 +9,7 @@
 //   kit.wall(...); kit.place('workbench', ...); kit.fillShelf(...); ... kit.finish();
 //   kit.items -> [{ kind, pos, quat, half, mass, hit }]; setItemTransform(item, pos, quat)
 import * as THREE from '../vendor/three.module.js';
-import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=49';
+import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=50';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;

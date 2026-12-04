@@ -1,19 +1,20 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=49';
-import { Dummy, faceTex } from './ragdoll.js?v=49';
-import { Gore } from './gore.js?v=49';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=49';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=49';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=49';
-import { hasWeapon, buildWeapon } from './weapons.js?v=49';
-import { setCutRenderer, warmCuts } from './cut.js?v=49';
-import { Front } from './front.js?v=49';
-import { MapKit, setItemTransform } from './mapkit.js?v=49';
-import { Items } from './items.js?v=49';
-import * as AV from './avatar.js?v=49';
-import { sfx, music } from './audio.js?v=49';
-import { Explosions } from './explode.js?v=49';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=49';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=50';
+import { Dummy, faceTex } from './ragdoll.js?v=50';
+import { Gore } from './gore.js?v=50';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=50';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=50';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=50';
+import { hasWeapon, buildWeapon } from './weapons.js?v=50';
+import { setCutRenderer, warmCuts } from './cut.js?v=50';
+import { Front } from './front.js?v=50';
+import { MapKit, setItemTransform } from './mapkit.js?v=50';
+import { Items } from './items.js?v=50';
+import * as AV from './avatar.js?v=50';
+import * as TVM from './tv.js?v=50';
+import { sfx, music } from './audio.js?v=50';
+import { Explosions } from './explode.js?v=50';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=50';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -448,6 +449,7 @@ function setMap(key, fromNet = false) {
     def.build(mapKit); mapKit.finish();
     items.load(mapKit.items);
   } else def.build(mapGroup, boxes);
+  setupTVs();
   scene.add(mapGroup);
   panelGroup.visible = !def.kit;
   scene.background.setHex(def.bg);
@@ -464,6 +466,8 @@ function fullReset() {
   if (SV.on) endSurvival();
   clearAll();
   resetItems();
+  // a remote by the TV, if there is one
+  if (tvSets[0]) { const it = tvSets[0].it, f = tv3.set(0, 0, 1).applyQuaternion(it.quat).setY(0).normalize(); makeTool('remote', it.pos.x + f.x * 1.3, 0.6, it.pos.z + f.z * 1.3); }
   const sp = START.spots;
   if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
   else { spawnBarrel(3.5, -5.5); spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4); }
@@ -493,7 +497,7 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=49').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=50').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -591,6 +595,38 @@ function updateNav(dt) {
     for (const o of [-1, 1, -n, n]) { const q = best + o; if (q >= 0 && q < n * n && !B[q] && D[q] >= 0 && D[q] < D[nxt]) nxt = q; }
     (d.steer ??= new V3()).set((nxt % n + 0.5) * NAV.cell - HALF, 0, (Math.floor(nxt / n) + 0.5) * NAV.cell - HALF);
   }
+}
+// ------------------------------------------------------------ the TV
+// Every TV in the map shows the same set of channels (tv.js); the sound comes from the
+// nearest one. The remote has to be pointed at a TV to work, like a real one.
+let theTV = null, tvSets = [], tvEmit = null;
+function setupTVs() {
+  for (const s of tvSets) s.holder.removeFromParent();
+  tvSets = items.list.filter(it => it.kind === 'tv').map(it => {
+    const holder = new THREE.Group(); holder.add(TVM.screenMesh(theTV ??= new TVM.TV())); scene.add(holder);
+    return { it, holder };
+  });
+  if (!tvSets.length && theTV?.on) theTV.power(false);
+}
+function updateTVs(dt, time) {
+  if (!tvSets.length || !theTV) return;
+  const head = headPos(); let near = null, nd = Infinity;
+  for (const s of tvSets) { s.holder.position.copy(s.it.pos); s.holder.quaternion.copy(s.it.quat); const d = s.it.pos.distanceTo(head); if (d < nd) { nd = d; near = s; } }
+  if (!tvEmit && sfx.context()) { tvEmit = sfx.emitter(); theTV.attachAudio(sfx.context(), tvEmit.node); }
+  tvEmit?.update(near.it.pos);
+  if (nd < 18) theTV.update(dt, time / 1000);
+}
+function useRemote(h, t, dt) {
+  if (h.trigger && !h.wasTrigger) { t.press = 0; t.long = false; t.mesh.userData.blink?.(); }
+  if (h.trigger) { t.press = (t.press ?? 0) + dt; if (t.press > 0.7 && !t.long) { t.long = true; remoteFire(t, 'power'); } }
+  else if (h.wasTrigger && !t.long) remoteFire(t, 'click');
+  h.wasTrigger = h.trigger;
+}
+function remoteFire(t, what) {
+  if (!theTV || !tvSets.length) return;
+  const dir = tv3.copy(NEG_Z).applyQuaternion(t.mesh.quaternion), tip = t.mesh.position;
+  if (!tvSets.some(s => { tv2.subVectors(s.it.pos, tip); const d = tv2.length(); return d < 12 && tv2.normalize().dot(dir) > 0.75; })) return;
+  if (what === 'power') theTV.power(); else if (!theTV.on) theTV.power(true); else theTV.next(1);
 }
 // a thrown thing that lands hard on someone hurts
 function itemHits() {
@@ -866,6 +902,7 @@ function updateExplosives(sdt) {
 
 // ------------------------------------------------------------ tools (guns, blades, spawn gun)
 const GUNS = {
+  remote: { name: 'TV remote', len: 0.19, extra: true, remote: true },
   spawngun: { name: 'Spawn gun', len: 0.25, spawner: true, cool: 0.3, kick: 0.05, muzzle: [0, 0.03, -0.27] },
   pistol: { name: 'Pistol', len: 0.2, cool: 0.13, pellets: 1, spread: 0.004, dmg: 1, push: 3.5, kick: 0.25, muzzle: [0, 0.03, -0.18] },
   revolver: { name: 'Revolver', len: 0.24, cool: 0.4, pellets: 1, spread: 0.002, dmg: 3, push: 7, kick: 0.7, gib: true, sound: 'revolver', muzzle: [0, 0.035, -0.23] },
@@ -898,7 +935,7 @@ const GRIPS = {
   spawngun: [[0, -0.045, 0.005], -0.22], pistol: [[0, -0.035, 0.005], -0.22], revolver: [[0, -0.04, 0.02], -0.3],
   smg: [[0, -0.04, 0.01], -0.22], rifle: [[0, -0.04, 0.01], -0.22], shotgun: [[0, -0.012, 0.05], -0.45], rocket: [[0, -0.03, 0], -0.15],
   knife: [[0, 0, -0.03], HANDLE], machete: [[0, 0, -0.04], HANDLE], katana: [[0, 0, -0.07], HANDLE], bat: [[0, 0, -0.02], HANDLE],
-  chainsaw: [[0, -0.03, 0.06], -0.2],
+  chainsaw: [[0, -0.03, 0.06], -0.2], remote: [[0, -0.012, 0.01], HANDLE + 0.25],
   sniper: [[0, -0.04, 0.02], -0.25], minigun: [[0, 0.075, 0.08], HANDLE + 0.2], launcher: [[0, -0.04, 0.02], -0.22], crossbow: [[0, -0.04, 0.05], -0.25],
   flamethrower: [[0, -0.04, 0.02], -0.22], arm: [[0, 0, -0.02], HANDLE], hammer: [[0, 0, -0.01], HANDLE], handsaw: [[0, 0, -0.012], -0.15], axe: [[0, 0, -0.05], HANDLE], sledge: [[0, 0, -0.08], HANDLE],
 };
@@ -929,6 +966,7 @@ function guard(g, z, y = -0.02, w = 0.006) {
 }
 // every tool is modelled with its grip at the origin, pointing down -Z
 function buildToolMesh(kind) {
+  if (kind === 'remote') return TVM.buildRemote();
   if (hasWeapon(kind)) {   // (modelled in weapons.js)
     const w = buildWeapon(kind);
     if (kind === 'spawngun') {
@@ -2016,6 +2054,7 @@ function updateHand(h, dt) {
     }
     if (paused) h.hasTip = false;
     else if (t.embed) { h.hasTip = false; updateEmbed(h, t); }
+    else if (t.def.remote) useRemote(h, t, dt);
     else if (t.def.saw) saw(h, t, dt);
     else if (t.def.handsaw) handSaw(h, t, dt);
     else if (t.def.melee) melee(h, t, dt);
@@ -4393,7 +4432,7 @@ function quitToMenu() {
   closeMenu(); for (const h of [...vrHands, desk]) drop(h);
   $('hud').hidden = true; if (locked) document.exitPointerLock?.();
   if (SV.on) endSurvival();
-  music.stopAll(0.8); music.menuTheme(); sfx.ambience(null);
+  music.stopAll(0.8); music.menuTheme(); sfx.ambience(null); if (theTV?.on) theTV.power(false);
   front.menu();
 }
 // the in-game menu's settings, for the main menu
@@ -4514,7 +4553,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=49').then(Lg => {
+import('./logos.js?v=50').then(Lg => {
   LG = Lg;
   const W = 1600, c = document.createElement('canvas'), ps = [...$('warning').querySelectorAll('p, small')].map(e => e.textContent.trim());
   let g = c.getContext('2d'), y = 0, draw = false;
@@ -4643,6 +4682,7 @@ function frame(time) {
     bodyFalls(dt);
     syncItems();
     if (items.list.length) { items.disturb(world.particles); items.update(dt); itemHits(); }
+    updateTVs(dt, time);
     updateNav(dt);
     for (const t of tools) {
       if (t.flashT > 0 && (t.flashT -= dt) <= 0) t.flash.visible = false;
@@ -4692,5 +4732,5 @@ function frame(time) {
 renderer.setAnimationLoop(frame);
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, get front() { return front; }, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

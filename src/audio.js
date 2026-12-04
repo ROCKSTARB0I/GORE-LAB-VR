@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=49';
+import { buffers, warm } from './sfxgen.js?v=50';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -182,6 +182,17 @@ export const sfx = {
     if (starts) { CS.idleAt = ac.currentTime + Math.max(0, d - 0.3); CS.level = 1; }
   },
   sawReady() { return CS.ready; },
+  context() { return ac; },
+  // a sound source that stays somewhere (a TV): feed `node`, call update(pos) every frame
+  emitter() {
+    if (!ac) return null;
+    const inp = ac.createGain(), pan = ac.createStereoPanner(), g = ac.createGain();
+    inp.connect(pan).connect(g).connect(fxOut);
+    return { node: inp, update(p) {
+      const dx = p.x - listener.x, dz = p.z - listener.z, dist = Math.hypot(dx, dz, p.y - listener.y), ang = Math.atan2(dx, -dz) + listener.yaw, t = ac.currentTime;
+      pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, Math.sin(ang))), t, 0.05); g.gain.setTargetAtTime(1 / (1 + dist * 0.45), t, 0.05);
+    } };
+  },
   sawStop() { if (CS.ready) { csOne('stop', 0.9); CS.level = 0; } },
   beep() { tone('square', 660, 880, 0.08, 0.15); },
 };

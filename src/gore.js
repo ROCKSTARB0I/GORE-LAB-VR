@@ -1,7 +1,7 @@
 // Blood droplets, splat decals, bleeding stumps and gib chunks.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=49';
-import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=49';
+import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=50';
+import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=50';
 
 const N_DROPS = 800, N_DECALS = 900, N_GIBS = 48, N_FIRE = 360;
 const fireCol = new THREE.Color();
