@@ -4,7 +4,7 @@
 // wakes: four particles held rigid carry it, it falls, tumbles and gets thrown, and
 // once it has lain still a moment it goes back to sleep where it ended up.
 import * as THREE from '../vendor/three.module.js';
-import { Particle } from './physics.js?v=48';
+import { Particle } from './physics.js?v=49';
 
 const V3 = THREE.Vector3, MAX_AWAKE = 28;
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), mb = new THREE.Matrix4(), mq = new THREE.Quaternion(), mv = new V3();

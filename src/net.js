@@ -1,7 +1,7 @@
 // Multiplayer over PeerJS (WebRTC, peer to peer). One player hosts: their peer
 // id is gorelab-<CODE> and everyone else connects to them. Game messages go
 // through the host (a star); voice goes directly between every pair of players.
-import { audioCtx, sfx } from './audio.js?v=48';
+import { audioCtx, sfx } from './audio.js?v=49';
 
 const PREFIX = 'gorelab-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -14,7 +14,7 @@ const voices = new Map();    // peer id -> { el, an, pan, g, call, level }
 const buf = new Uint8Array(512);
 
 export const net = {
-  on: false, host: false, code: '', id: '', name: '', color: 0, status: '',
+  on: false, host: false, code: '', id: '', name: '', color: 0, status: '', look: null,
   players: new Map(),        // everyone else: id -> { id, name, color, pose }
   muted: false, micOk: false, selfLevel: 0,
   // filled in by the game
@@ -82,14 +82,22 @@ export async function host(name) {
   status('Hosting room ' + net.code + (net.micOk ? '' : ' · no microphone'));
 }
 
+// what someone's wearing (gloves, hair, accessories): only short plain ids get through
+const ID = v => typeof v === 'string' && /^[a-z0-9_-]{1,24}$/i.test(v) ? v : null;
+export function cleanLook(l) {
+  if (!l || typeof l !== 'object') return null;
+  return { glove: ID(l.glove), gloveColor: Number.isInteger(l.gloveColor) ? Math.max(0, Math.min(15, l.gloveColor)) : 0,
+    hair: ID(l.hair), hairColor: Number.isInteger(l.hairColor) ? l.hairColor & 0xffffff : null,
+    items: Array.isArray(l.items) ? l.items.slice(0, 12).map(ID).filter(Boolean) : [] };
+}
 function hostData(conn, m) {
   const from = conn.peer;
   if (m.t === 'hello') {
     if (net.players.size >= 7) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
     const used = new Set([net.color, ...[...net.players.values()].map(p => p.color)]);
     let color = 0; while (used.has(color)) color++;
-    const info = { id: from, name: String(m.name || 'Player').slice(0, 16), color };
-    const others = [{ id: net.id, name: net.name, color: net.color }, ...[...net.players.values()].map(({ id, name, color }) => ({ id, name, color }))];
+    const info = { id: from, name: String(m.name || 'Player').slice(0, 16), color, look: cleanLook(m.look) };
+    const others = [{ id: net.id, name: net.name, color: net.color, look: net.look }, ...[...net.players.values()].map(({ id, name, color, look }) => ({ id, name, color, look }))];
     conns.set(from, conn);
     conn.send({ t: 'welcome', color, map: net.getMap(), players: others });
     for (const [id, c] of conns) if (id !== from) c.send({ t: 'join', p: info });
@@ -116,7 +124,7 @@ export async function join(name, code) {
     const timer = setTimeout(() => rej(new Error('no game found with code ' + code)), 12000);
     peer.on('error', e => { if (e.type === 'peer-unavailable') { clearTimeout(timer); rej(new Error('no game found with code ' + code)); } });
     hostConn = peer.connect(PREFIX + code, { serialization: 'json', reliable: true });
-    hostConn.on('open', () => hostConn.send({ t: 'hello', name }));
+    hostConn.on('open', () => hostConn.send({ t: 'hello', name, look: net.look }));
     hostConn.on('data', m => {
       if (m.t === 'full') { clearTimeout(timer); rej(new Error('that game is full')); return; }
       if (m.t === 'welcome') {
@@ -146,6 +154,7 @@ function clientData(m) {
 }
 
 function deliver(m) {
+  if (m.t === 'look') { const p = net.players.get(m.from); if (p) { p.look = cleanLook(m.look); net.onLook?.(p); } return; }
   if (m.t === 'pose') { const p = net.players.get(m.from); if (p) { p.pose = m.p; net.onPose?.(p); } }
   else if (m.t === 'dmg') { if (m.to === net.id) net.onDmg?.(m); }
   else if (m.t === 'limb') { if (m.from !== net.id) net.onLimb?.(m); }

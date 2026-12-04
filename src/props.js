@@ -5,7 +5,7 @@
 // draw call however many of it there are (the map kit draws them instanced).
 // Measured in metres, y up. Loose things are modelled lying the way they'd rest.
 import * as THREE from '../vendor/three.module.js';
-import { loft } from './handtools.js?v=48';
+import { loft } from './handtools.js?v=49';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;

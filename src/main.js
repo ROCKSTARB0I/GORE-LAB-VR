@@ -1,18 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=48';
-import { Dummy, faceTex } from './ragdoll.js?v=48';
-import { Gore } from './gore.js?v=48';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=48';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=48';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=48';
-import { hasWeapon, buildWeapon } from './weapons.js?v=48';
-import { setCutRenderer, warmCuts } from './cut.js?v=48';
-import { Front } from './front.js?v=48';
-import { MapKit, setItemTransform } from './mapkit.js?v=48';
-import { Items } from './items.js?v=48';
-import { sfx, music } from './audio.js?v=48';
-import { Explosions } from './explode.js?v=48';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=48';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=49';
+import { Dummy, faceTex } from './ragdoll.js?v=49';
+import { Gore } from './gore.js?v=49';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=49';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=49';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=49';
+import { hasWeapon, buildWeapon } from './weapons.js?v=49';
+import { setCutRenderer, warmCuts } from './cut.js?v=49';
+import { Front } from './front.js?v=49';
+import { MapKit, setItemTransform } from './mapkit.js?v=49';
+import { Items } from './items.js?v=49';
+import * as AV from './avatar.js?v=49';
+import { sfx, music } from './audio.js?v=49';
+import { Explosions } from './explode.js?v=49';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=49';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -27,6 +28,7 @@ renderer.xr.setReferenceSpaceType('local-floor');
 makeToolMats(renderer);
 bakeInsides(renderer);   // draw the textures for wounds, organs and cut faces
 setCutRenderer(renderer); warmCuts();
+AV.initAvatar(renderer);   // build and paint the realistic hands, body and head (cached after the first time)
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x20242b);
@@ -400,12 +402,10 @@ function renderMirror() {
   // the head sits where a real one would: its centre a little below and behind your eyes
   camera.getWorldQuaternion(tq);
   selfHead.position.set(0, -0.11, 0.085).applyQuaternion(tq).add(mv.c);
-  selfHead.quaternion.copy(tq).multiply(flipY);
+  selfHead.quaternion.copy(tq);
   // neck: from under the jaw down to the top of the body (or a short stub with no body)
   // it runs from inside the head to inside the top of the torso, so there's never a gap at either end
-  const jaw = mv.look.copy(selfHead.position);
-  const base = fullBodyOn() ? avatar.neckBase : tv2.copy(jaw).add(tv3.set(0, -0.26, 0));
-  placeLimb(selfNeck, base, jaw);
+  if (fullBodyOn()) { avatar.neckFrame.updateWorldMatrix(true, false); selfHead.userData.setNeckBase?.(avatar.neckFrame.getWorldPosition(tv2), avatar.neckFrame.getWorldQuaternion(neckQ)); }
   mesh.visible = false; selfHead.visible = true;
   const xr = renderer.xr.enabled, prev = renderer.getRenderTarget();
   renderer.xr.enabled = false;
@@ -415,11 +415,10 @@ function renderMirror() {
 }
 // your head as other people (and the mirror) see it
 const flipY = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI);
-const selfHead = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 14), new THREE.MeshLambertMaterial({ map: faceTex(0xdcb58f, 0x2a1b10, 'neutral') }));
-selfHead.layers.set(MIRROR_ONLY); scene.add(selfHead);
-const selfMouth = makeMouth(); selfMouth.layers.set(MIRROR_ONLY); selfHead.add(selfMouth);
-const selfNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.06, 1, 14), new THREE.MeshLambertMaterial({ color: 0xdcb58f }));
-selfNeck.layers.set(MIRROR_ONLY); scene.add(selfNeck);
+let selfHead = AV.buildHead({});   // (rebuilt with your hair once the shop's loaded: see dressMe)
+const mirrorOnly = o => o.traverse(c => c.layers.set(MIRROR_ONLY)), neckQ = new THREE.Quaternion();
+mirrorOnly(selfHead); scene.add(selfHead);
+const selfNeck = new THREE.Object3D();   // (the new head has its own neck)
 camera.layers.enable(EYES_ONLY);
 function setMap(key, fromNet = false) {
   if (!MAPS[key]) key = 'lab';
@@ -491,10 +490,10 @@ world.boxes.push(TABLE);
 // ------------------------------------------------------------ the big maps
 // Basement, camp, city...: built from src/maps/*.js with the map kit (rooms, props,
 // baked light), with hundreds of loose things to pick up (items.js).
-const KIT_MAPS = ['basement'];   // (camp and city: next update)
+const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=48').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=49').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -945,7 +944,7 @@ function buildToolMesh(kind) {
       const skin = skinMat.clone(); skin.color.lerp(new THREE.Color(0xb8b4ac), 0.35);
       const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.029, 0.25, 16), skin); fore.rotation.x = Math.PI / 2; fore.position.z = -0.075;
       const raw = new THREE.Mesh(stumpGeos[1], stumpMats[1]); raw.scale.setScalar(0.043); raw.rotation.x = Math.PI / 2; raw.position.z = 0.045;
-      const hand = buildHand('right', skin, 'realism', 0x1c1c1e, true); hand.position.set(-0.012, 0.03, -0.32); hand.userData.pose(0.35, 0.45);
+      const hand = oldHand('right', skin, 'realism', 0x1c1c1e, true); hand.position.set(-0.012, 0.03, -0.32); hand.userData.pose(0.35, 0.45);
       g.add(fore, raw, hand); break;
     }
     case 'hammer': return buildHammer();
@@ -1194,7 +1193,7 @@ const skinMat = new THREE.MeshLambertMaterial({ color: 0xe0b48c }), cuffMat = ne
 // style: 'default' | 'fingerless' | 'gloves' | 'realism' (shop unlocks)
 const nailMat = new THREE.MeshLambertMaterial({ color: 0xf0c8b8 });
 // noCuff: the full body supplies the arm, so the hand has no sleeve stub of its own
-function buildHand(side, skin = skinMat, style = 'default', gloveHex = 0x1c1c1e, noCuff = false) {
+function oldHand(side, skin = skinMat, style = 'default', gloveHex = 0x1c1c1e, noCuff = false) {
   const s = side === 'left' ? 1 : -1;   // which way the thumb sits in the flat frame
   const root = new THREE.Group(), flat = new THREE.Group();
   flat.rotation.z = s * Math.PI / 2;
@@ -1254,6 +1253,34 @@ function buildHand(side, skin = skinMat, style = 'default', gloveHex = 0x1c1c1e,
   root.userData.pose(0.15, 0.15);
   return root;
 }
+// ---------------------------------------------------------------- shop
+// Things unlock once your kill count reaches their number; kills aren't spent.
+const SHOP = { owned: [], style: 'realism', gloveColor: 0, body: true };
+try { Object.assign(SHOP, JSON.parse(localStorage.getItem('goreLabShop') || '{}')); } catch { /* defaults */ }
+if (!SHOP.v48) { SHOP.v48 = true; SHOP.body = true; if (SHOP.style === 'default' || SHOP.style === 'fingerless') SHOP.style = 'realism'; }
+if (!SHOP.v49) { SHOP.v49 = true; if (SHOP.style === 'gloves' && !SHOP.glove) SHOP.glove = 'work'; }   // the old plain gloves become leather work gloves
+const GLOVE_COLORS = [['Black', 0x1c1c1e], ['Red', 0xa01c1c], ['Blue', 0x24489a], ['Green', 0x2f6a32], ['White', 0xe4e4e4], ['Orange', 0xe8792b], ['Purple', 0x5a2a8a]];
+// your bare hands and the full body are just how you are now; gloves are what you buy
+const owns = k => k === 'default' || k === 'realism' || k === 'body' || SHOP.owned.includes(k);
+const fullBodyOn = () => SHOP.body !== false;
+function saveShop() { try { localStorage.setItem('goreLabShop', JSON.stringify(SHOP)); } catch { /* ignore */ } }
+// what you can wear: unlocked once your kill count reaches its price (kills aren't spent)
+const GLOVE_IDS = [null, ...Object.keys(AV.GLOVES)];
+const unlocked = price => S.kills >= (price ?? 0);
+const slotItems = slot => [null, ...Object.keys(AV.ACCESSORIES).filter(k => AV.ACCESSORIES[k].slot === slot)];
+const cycle = (list, cur, d) => list[(list.indexOf(cur) + d + list.length * 4) % list.length];
+const lockNote = price => unlocked(price) ? '' : '  ·  NEEDS ' + price + ' KILLS';
+const SLOT_NAME = { head: 'HAT', eyes: 'EYES', face: 'FACE', ears: 'EARS', neck: 'NECK', wrist: 'WRIST', finger: 'RING' };
+SHOP.pick ??= {}; SHOP.hair ??= 'buzz';
+const wornGlove = () => SHOP.glove && AV.GLOVES[SHOP.glove] && unlocked(AV.GLOVES[SHOP.glove].price) ? SHOP.glove : null;
+const wornItems = () => AV.SLOTS.map(sl => SHOP.pick[sl]).filter(id => id && AV.ACCESSORIES[id] && unlocked(AV.ACCESSORIES[id].price));
+SHOP.items = wornItems();
+// Your hands: avatar.js's rigged ones, in the gloves you picked in the shop.
+function playerHand(h) {
+  const g = AV.buildHand(h.side, { glove: wornGlove(), gloveColor: SHOP.gloveColor ?? 0, forearm: fullBodyOn() });
+  h.skin = g.userData.skin; h.skinStained = false;
+  return g;
+}
 function makeHand(ctrl) {
   return { ctrl, pos: new V3(), prevPos: new V3(), vel: new V3(), quat: new THREE.Quaternion(), held: null, trigger: false,
     skin: skinMat.clone(), bloody: 0, wasTrigger: false, src: null, active: false, punchCd: 0, tip: new V3(), prevTip: new V3(), hasTip: false, btn: [false, false], snapped: false, holdDist: 0.9 };
@@ -1273,7 +1300,7 @@ const vrHands = [0, 1].map(i => {
   const c = renderer.xr.getController(i); rig.add(c);
   const h = makeHand(c);
   h.side = i ? 'right' : 'left';
-  h.glove = buildHand(h.side, h.skin); h.glove.visible = false; scene.add(h.glove);
+  h.glove = playerHand(h); h.glove.visible = false; scene.add(h.glove);
   h.ray = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.003, 1.2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
   h.ray.position.z = -0.65; c.add(h.ray);
   c.addEventListener('connected', e => {
@@ -1281,8 +1308,8 @@ const vrHands = [0, 1].map(i => {
     // controller index doesn't say which hand it is -- rebuild to match
     h.side = e.data.handedness === 'left' ? 'left' : 'right';
     bodyBlood.clear(h.glove);
-    scene.remove(h.glove); h.glove = buildHand(h.side, h.skin); scene.add(h.glove);
-    stainHand(h);
+    scene.remove(h.glove); h.glove.userData.dispose?.(); h.glove = playerHand(h); scene.add(h.glove);
+    stainHand(h); dressMe();
   });
   c.addEventListener('disconnected', () => { h.src = null; h.trigger = false; drop(h); });
   c.addEventListener('selectstart', () => { h.trigger = true; });
@@ -1295,83 +1322,59 @@ const desk = makeHand(null);
 desk.jab = 0;
 desk.side = 'right';
 desk.side = 'right';
-desk.glove = buildHand('right', desk.skin); desk.glove.visible = false; scene.add(desk.glove);
+desk.glove = playerHand(desk); desk.glove.visible = false; scene.add(desk.glove);
 const hands = () => inVR ? vrHands : [desk];
 
 // hands get bloodier the more mess they're involved in; CLEAR ALL washes them
 const BLOODY = new THREE.Color(0x7a0505);
 function bloody(h, amt) {
   h.bloody = amt < 0 ? 0 : Math.min(1, h.bloody + amt);
-  h.skin.color.copy(skinMat.color).lerp(BLOODY, h.bloody * 0.45);   // the splashes and stains do the rest
+  h.skin.color.setHex(0xffffff).lerp(BLOODY, h.bloody * 0.45);   // the splashes and stains do the rest
 }
-// ---------------------------------------------------------------- shop
-// Things unlock once your kill count reaches their number; kills aren't spent.
-const SHOP = { owned: [], style: 'realism', gloveColor: 0, body: true };
-try { Object.assign(SHOP, JSON.parse(localStorage.getItem('goreLabShop') || '{}')); } catch { /* defaults */ }
-if (!SHOP.v48) { SHOP.v48 = true; SHOP.body = true; if (SHOP.style === 'default' || SHOP.style === 'fingerless') SHOP.style = 'realism'; }
-const GLOVE_COLORS = [['Black', 0x1c1c1e], ['Red', 0xa01c1c], ['Blue', 0x24489a], ['Green', 0x2f6a32], ['White', 0xe4e4e4], ['Orange', 0xe8792b], ['Purple', 0x5a2a8a]];
-const SHOP_ITEMS = { fingerless: ['FINGERLESS GLOVES', 15], gloves: ['FULL GLOVES', 30], realism: ['REALISTIC HANDS', 60], body: ['FULL BODY', 100] };
-// your bare hands and the full body are just how you are now; gloves are what you buy
-const owns = k => k === 'default' || k === 'realism' || k === 'body' || SHOP.owned.includes(k);
-const fullBodyOn = () => SHOP.body !== false;
-function saveShop() { try { localStorage.setItem('goreLabShop', JSON.stringify(SHOP)); } catch { /* ignore */ } }
-function shopLabel(k) {
-  if (k === 'default') return 'DEFAULT HANDS' + (SHOP.style === 'default' ? '   ✔' : '');
-  const [name, need] = SHOP_ITEMS[k];
-  if (!owns(k)) return name + '  ·  ' + (S.kills >= need ? 'UNLOCK NOW' : 'NEEDS ' + need + ' KILLS');
-  if (k === 'body') return name + ':  ' + (SHOP.body ? 'ON' : 'OFF');
-  return name + (SHOP.style === k ? '   ✔' : '   (EQUIP)');
-}
-function shopAct(k) {
-  if (!owns(k)) {
-    if (S.kills < SHOP_ITEMS[k][1]) { sfx.beep(); return; }
-    SHOP.owned.push(k); sfx.spawn();
-  }
-  if (k === 'body') SHOP.body = !SHOP.body; else SHOP.style = k;
-  saveShop(); applyHands();
-}
+function shopChanged(hands) { SHOP.items = wornItems(); saveShop(); if (hands) applyHands(); else dressMe(); }
 const SHOP_ROWS = [
   { label: () => '◀  BACK TO MENU', act: () => { UI.shop = false; } },
-  { label: () => 'BARE HANDS' + (SHOP.style !== 'gloves' ? '   ✔' : ''), act: () => { SHOP.style = 'realism'; saveShop(); applyHands(); } },
-  { label: () => shopLabel('gloves'), act: () => shopAct('gloves'), locked: () => !owns('gloves') && S.kills < 30 },
-  { sel: true, label: () => 'GLOVE COLOUR:  ' + GLOVE_COLORS[SHOP.gloveColor][0], swatch: () => '#' + GLOVE_COLORS[SHOP.gloveColor][1].toString(16).padStart(6, '0'),
-    act: d => { SHOP.gloveColor = (SHOP.gloveColor + (d || 1) + GLOVE_COLORS.length) % GLOVE_COLORS.length; saveShop(); applyHands(); } },
+  { sel: true, label: () => 'GLOVES:  ' + (SHOP.glove ? AV.GLOVES[SHOP.glove].name + lockNote(AV.GLOVES[SHOP.glove].price) : 'BARE HANDS'),
+    act: d => { SHOP.glove = cycle(GLOVE_IDS, SHOP.glove ?? null, d || 1); SHOP.gloveColor = 0; shopChanged(true); } },
+  { sel: true, label: () => 'GLOVE COLOUR:  ' + (SHOP.glove ? AV.GLOVES[SHOP.glove].colors[(SHOP.gloveColor ?? 0) % AV.GLOVES[SHOP.glove].colors.length][0].toUpperCase() : '-'),
+    act: d => { if (!SHOP.glove) return; const n = AV.GLOVES[SHOP.glove].colors.length; SHOP.gloveColor = ((SHOP.gloveColor ?? 0) + (d || 1) + n) % n; shopChanged(true); } },
+  { sel: true, label: () => 'HAIR:  ' + (SHOP.hair ?? 'buzz').toUpperCase(), act: d => { SHOP.hair = cycle(AV.HAIR_STYLES, SHOP.hair ?? 'buzz', d || 1); shopChanged(false); } },
+  { sel: true, label: () => 'HAIR COLOUR:  ' + (AV.HAIR_COLORS.find(c => c[1] === SHOP.hairColor)?.[0] ?? AV.HAIR_COLORS[0][0]).toUpperCase(),
+    act: d => { const i = Math.max(0, AV.HAIR_COLORS.findIndex(c => c[1] === SHOP.hairColor)); SHOP.hairColor = AV.HAIR_COLORS[(i + (d || 1) + AV.HAIR_COLORS.length) % AV.HAIR_COLORS.length][1]; shopChanged(false); } },
+  ...AV.SLOTS.map(sl => ({ sel: true, label: () => SLOT_NAME[sl] + ':  ' + (SHOP.pick[sl] ? AV.ACCESSORIES[SHOP.pick[sl]].name + lockNote(AV.ACCESSORIES[SHOP.pick[sl]].price) : 'NONE'),
+    act: d => { SHOP.pick[sl] = cycle(slotItems(sl), SHOP.pick[sl] ?? null, d || 1); shopChanged(false); } })),
   { label: () => 'FULL BODY:  ' + (SHOP.body !== false ? 'ON' : 'OFF'), act: () => { SHOP.body = SHOP.body === false; saveShop(); applyHands(); } },
-  null, null, null, null, null, null,
 ];
-// rebuild every hand in the equipped style
+// rebuild every hand in the equipped gloves and things
 function applyHands() {
-  if (!owns(SHOP.style)) SHOP.style = 'default';
   for (const h of [...vrHands, desk]) {
     const vis = h.glove.visible;
-    for (const ch of [...h.glove.children]) if (avatar.arms.some(a => a[1] === ch) || avatar.wrists.includes(ch)) avatar.g.add(ch);
-    bodyBlood.clear(h.glove); scene.remove(h.glove);
-    h.glove = buildHand(h.side, h.skin, SHOP.style, GLOVE_COLORS[SHOP.gloveColor][1], fullBodyOn());
+    bodyBlood.clear(h.glove); scene.remove(h.glove); h.glove.userData.dispose?.();
+    h.glove = playerHand(h);
     h.glove.visible = vis; scene.add(h.glove);
     stainHand(h);
   }
+  avatar.setGlove?.(wornGlove(), SHOP.gloveColor ?? 0);
+  dressMe();
+}
+// what you're wearing: your head (hair), and the accessories on your head, neck, wrists and fingers
+let undressMe = null, headKey = '';
+const myLook = () => ({ glove: wornGlove(), gloveColor: SHOP.gloveColor ?? 0, hair: SHOP.hair ?? 'buzz', hairColor: SHOP.hairColor ?? null, items: [...(SHOP.items ?? [])] });
+function dressMe() {
+  undressMe?.(); undressMe = null;
+  const key = (SHOP.hair ?? 'buzz') + '|' + (SHOP.hairColor ?? '');
+  if (key !== headKey) {
+    headKey = key; scene.remove(selfHead); selfHead.userData.dispose?.();
+    selfHead = AV.buildHead({ hair: SHOP.hair ?? 'buzz', hairColor: SHOP.hairColor ?? undefined }); scene.add(selfHead);
+  }
+  const hand = side => (inVR ? vrHands.find(h => h.side === side) : desk.side === side ? desk : null)?.glove ?? null;
+  undressMe = AV.dressPlayer({ head: selfHead.userData.accFrame, body: avatar, left: hand('left'), right: hand('right') }, SHOP.items ?? []);
+  mirrorOnly(selfHead);
+  net.look = myLook();
+  if (net.on) send({ t: 'look', look: net.look });
 }
 
-// Full body: a simple torso, arms and legs under your head, arms reaching to your hands.
-function makeBody(shirtHex = 0x3a3f47, skin = skinMat) {
-  const g = new THREE.Group(); g.visible = false; scene.add(g);
-  const shirt = new THREE.MeshLambertMaterial({ color: shirtHex }), pants = new THREE.MeshLambertMaterial({ color: 0x252a36 }), boot = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
-  const limb = (r, m) => { const x = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, 1, 10), m); g.add(x); return x; };
-  // a shaped torso: broad, rounded chest tapering to the waist, with shoulders
-  const torso = new THREE.Group();
-  const part = (geo, mat, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); torso.add(m); return m; };
-  part(new THREE.CapsuleGeometry(0.12, 0.12, 6, 16), shirt, 0, 0.09, 0, 1.3, 1, 0.68);      // ribcage
-  part(new THREE.CapsuleGeometry(0.105, 0.1, 6, 16), shirt, 0, -0.12, 0.004, 1.15, 1, 0.66);  // belly and waist
-  part(new THREE.SphereGeometry(0.055, 12, 10), shirt, -0.152, 0.2, 0, 1, 0.9, 1);           // shoulders
-  part(new THREE.SphereGeometry(0.055, 12, 10), shirt, 0.152, 0.2, 0, 1, 0.9, 1);
-  part(new THREE.CylinderGeometry(0.15, 0.13, 0.04, 16), shirt, 0, 0.215, 0, 1, 1, 0.6);   // across the collarbones
-  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), pants); hips.scale.set(1.5, 0.95, 0.85);   // rounded hips
-  g.add(torso, hips);
-  const feet = [0, 1].map(() => { const f = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.26), boot); g.add(f); return f; });
-  const wrists = [0, 1].map(() => { const w = new THREE.Mesh(new THREE.SphereGeometry(0.031, 10, 8), skin); g.add(w); return w; });
-  return { g, torso, hips, feet, wrists, shirt, phase: 0, speed: 0, last: new V3(), arms: [[limb(0.045, shirt), limb(0.033, skin)], [limb(0.045, shirt), limb(0.033, skin)]], legs: [[limb(0.062, pants), limb(0.05, pants)], [limb(0.062, pants), limb(0.05, pants)]] };
-}
-const avatar = makeBody();
+const avatar = AV.makeBody({ glove: wornGlove(), gloveColor: SHOP.gloveColor ?? 0 }); scene.add(avatar.g);
 // its stains: every part gets its own material, so each can be stained on its own
 function stainPart(mesh, also, down, kind) {
   const k = new Soak({ material: null }, down, kind), mat = (mesh.material ?? also[0].material).clone();
@@ -1379,9 +1382,10 @@ function stainPart(mesh, also, down, kind) {
   for (const m of mesh.material ? [mesh, ...also] : also) { m.material = mat; bodyStains.set(m, k); }
 }
 stainPart(avatar.hips, [], -1, 0);
-avatar.arms.forEach(([upper, fore], i) => { stainPart(upper, [], 1, 0); stainPart(fore, [avatar.wrists[i]], 1, 1); });
+avatar.arms.forEach(([upper, fore]) => { stainPart(upper, [], 1, 0); stainPart(fore, [], 1, 0); });
 for (const leg of avatar.legs) for (const m of leg) stainPart(m, [], 1, 0);
-stainPart(avatar.torso, [...avatar.torso.children], -1, 0);
+stainPart(avatar.torso, avatar.torso.children.filter(c => c.isMesh), -1, 0);
+dressMe();
 const av = { a: new V3(), b: new V3(), c: new V3(), e: new V3(), f: new V3(), r: new V3(), u: new V3(0, 1, 0) };
 function placeLimb(m, a, b) {
   m.position.addVectors(a, b).multiplyScalar(0.5);
@@ -1405,65 +1409,7 @@ function updateAvatar() {
 }
 // Lay a body out under a head, arms reaching to the hands. hand(side) gives the
 // hand for that side (-1 left, 1 right) as { glove, side }, or null to hang the arm.
-function poseBody(avatar, head, yaw, handFor, floorY, grounded) {
-  const fwd = av.f.set(-Math.sin(yaw), 0, -Math.cos(yaw)), right = av.r.set(Math.cos(yaw), 0, -Math.sin(yaw));
-  const neck = av.a.copy(head).addScaledVector(UP, -0.29).addScaledVector(fwd, -0.07);
-  (avatar.neckBase ??= new V3()).copy(neck).addScaledVector(UP, -0.06);   // a little way down inside the chest
-  holQ.setFromAxisAngle(UP, yaw);
-  avatar.torso.position.copy(neck).addScaledVector(UP, -0.27); avatar.torso.quaternion.copy(holQ);
-  avatar.hips.position.copy(neck).addScaledVector(UP, -0.58); avatar.hips.quaternion.copy(holQ);
-  // walking: stride with how fast the head is moving across the floor
-  const dt = 1 / 72, moved = Math.hypot(head.x - avatar.last.x, head.z - avatar.last.z);
-  avatar.last.copy(head);
-  avatar.speed += (Math.min(4, moved / dt) - avatar.speed) * 0.15;
-  const walking = avatar.speed > 0.25 && grounded;
-  avatar.phase += walking ? moved * 6.5 : 0;
-  const stride = walking ? Math.min(0.28, avatar.speed * 0.12) : 0;
-  const inj = avatar.inj, side2 = ['l', 'r'];
-  avatar.elbows ??= [new V3(), new V3()]; avatar.shoulders ??= [new V3(), new V3()];
-  for (let i = 0; i < 2; i++) {
-    const side = i ? 1 : -1;
-    const swing = Math.sin(avatar.phase + i * Math.PI);
-    const hip = av.b.copy(neck).addScaledVector(UP, -0.64).addScaledVector(right, side * 0.09);
-    const foot = av.c.set(hip.x, floorY + 0.08 + Math.max(0, swing) * stride * 0.5, hip.z).addScaledVector(fwd, 0.04 + swing * stride);
-    const knee = joint(hip, foot, 0.44, 0.44, fwd, av.e);
-    if (inj?.[side2[i] + 'l'].broken) knee.addScaledVector(fwd, -0.13).addScaledVector(right, side * 0.07);   // bent the wrong way
-    placeLimb(avatar.legs[i][0], hip, knee); placeLimb(avatar.legs[i][1], knee, foot);
-    // the boot stays on the end of the shin: lifted and tipped as the leg swings, flat when it's planted
-    avatar.feet[i].position.copy(foot).addScaledVector(fwd, 0.05).setY(foot.y - 0.04); avatar.feet[i].quaternion.copy(holQ).multiply(gq.setFromAxisAngle(X_AXIS, Math.max(0, swing) * stride * 1.6));
-    // arms to the hands (a free arm hangs at your side)
-    const sh = av.b.copy(neck).addScaledVector(UP, -0.05).addScaledVector(right, side * 0.165);
-    const popped = inj?.[side2[i] + 'a'].out;
-    if (popped) sh.addScaledVector(UP, -0.06).addScaledVector(right, side * 0.035).addScaledVector(fwd, 0.04);   // out of its socket, and lower
-    const hand = handFor(side);
-    // the forearm runs right into the heel of the hand (the wrist point in the hand's own frame)
-    const ws = hand?.side === 'left' ? 1 : -1;
-    const H = hand ? av.c.copy(hand.glove.position).add(tv.set(-ws * 0.012, -0.03, 0.125).applyQuaternion(hand.glove.quaternion))
-      : av.c.copy(sh).addScaledVector(UP, -0.55).addScaledVector(right, side * 0.05);
-    const elbow = joint(sh, H, 0.3, 0.29, tv.copy(UP).multiplyScalar(-0.6).addScaledVector(right, side * 0.5).addScaledVector(fwd, -0.3), av.e);
-    const arm = inj?.[side2[i] + 'a'], off = !!arm?.off;
-    if (arm?.broken > 0 || arm?.broken === true) elbow.addScaledVector(UP, 0.11).addScaledVector(right, -side * 0.09);
-    avatar.shoulders[i].copy(sh); avatar.elbows[i].copy(elbow);
-    placeLimb(avatar.arms[i][0], sh, elbow);
-    avatar.arms[i][1].visible = !off;
-    avatar.stumps ??= [0, 1].map(() => { const m = new THREE.Mesh(stumpGeos[0], stumpMats[0]); m.scale.setScalar(0.043); avatar.g.add(m); return m; });
-    avatar.stumps[i].visible = off;
-    if (off) { avatar.stumps[i].position.copy(elbow); avatar.stumps[i].quaternion.setFromUnitVectors(UP, tv2.subVectors(elbow, sh).normalize()); }
-    const fore = avatar.arms[i][1], wrist = avatar.wrists[i];
-    if (hand) {
-      // The forearm belongs to the hand model: its wrist end is fixed in the
-      // hand's own space, so the two can never come apart; only the elbow end moves.
-      const g = hand.glove;
-      if (fore.parent !== g) { g.add(fore); g.add(wrist); }
-      g.updateMatrixWorld(true);
-      const wl = av.b.set(-ws * 0.012, -0.03, 0.125), el = g.worldToLocal(av.f.copy(elbow));
-      placeLimb(fore, wl, el); wrist.position.copy(wl); wrist.visible = !off;
-    } else {
-      if (fore.parent !== avatar.g) { avatar.g.add(fore); avatar.g.add(wrist); }
-      placeLimb(fore, elbow, H); wrist.visible = false;
-    }
-  }
-}
+const poseBody = AV.poseBody;
 
 // ------------------------------------------------------------ blood landing on you
 // Every flying drop is checked against you (a hand, the blade in it and, with the
@@ -1488,6 +1434,8 @@ function updateSkin(dt) {
     h.glove.updateMatrixWorld(true);
     brO.set(0, -0.03, 0.12).applyMatrix4(h.glove.matrixWorld); brD.set(0, -0.03, 0).applyMatrix4(h.glove.matrixWorld);
     skinCap(brO, brD, 0.065, h.glove, h);
+    // the bare forearm is part of the hand now: wrist to elbow
+    if (avatar.g.visible && h.glove.userData.wristPoint) { brO.copy(h.glove.userData.wristPoint).applyMatrix4(h.glove.matrixWorld); skinCap(brO, avatar.elbows[h.side === 'left' ? 0 : 1], 0.042, h.glove, h); }
     const t = h.held?.type === 'tool' ? h.held.tool : null;
     if (t?.def.melee) skinCap(t.a.pos, t.b.pos, 0.035, t.mesh);
     // hands that have had enough of it drip
@@ -1580,23 +1528,24 @@ function setMouth(m, level) {
 }
 function addRemote(info) {
   if (remotes.has(info.id)) return;
-  const hex = SHIRTS[info.color % SHIRTS.length], skin = skinMat.clone();
-  const body = makeBody(hex, skin);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 14), new THREE.MeshLambertMaterial({ map: faceTex(FACE_SKIN, FACE_HAIR, 'neutral') }));
-  const mouth = makeMouth(); head.add(mouth);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.06, 1, 14), new THREE.MeshLambertMaterial({ color: FACE_SKIN }));
+  const hex = SHIRTS[info.color % SHIRTS.length], look = info.look ?? {};
+  const body = AV.makeBody({ shirt: hex, glove: look.glove ?? null, gloveColor: look.gloveColor ?? 0 }); scene.add(body.g);
+  const head = AV.buildHead({ hair: look.hair ?? 'buzz', hairColor: look.hairColor ?? undefined });
   const tag = nameTag(info.name, hex);
-  const hands = ['left', 'right'].map(side => ({ side, glove: buildHand(side, skin, 'default', 0x1c1c1e, true), on: false, kind: '', tool: null }));
-  scene.add(head, neck, tag);
+  const hands = ['left', 'right'].map(side => ({ side, glove: AV.buildHand(side, { glove: look.glove ?? null, gloveColor: look.gloveColor ?? 0 }), on: false, kind: '', tool: null }));
+  scene.add(head, tag);
   for (const h of hands) { h.glove.visible = false; scene.add(h.glove); }
-  remotes.set(info.id, { info, body, head, mouth, neck, tag, hands, have: false, dead: false, hitCd: 0, y: 0, grounded: true, eye: new V3(), look: new THREE.Quaternion() });
+  const undress = AV.dressPlayer({ head: head.userData.accFrame, body, left: hands[0].glove, right: hands[1].glove }, look.items ?? []);
+  remotes.set(info.id, { info, body, head, tag, hands, undress, have: false, dead: false, hitCd: 0, y: 0, grounded: true, eye: new V3(), look: new THREE.Quaternion() });
 }
+// someone changed what they're wearing: dress them again
+net.onLook = p => { if (!remotes.has(p.id)) return; removeRemote(p.id); addRemote(p); };
 function removeRemote(id) {
   const rp = remotes.get(id);
   if (!rp) return;
-  const gone = o => { scene.remove(o); o.traverse(c => { c.geometry?.dispose(); }); };
-  for (const h of rp.hands) { if (h.tool) gone(h.tool); gone(h.glove); }
-  gone(rp.body.g); gone(rp.head); gone(rp.neck); scene.remove(rp.tag); rp.tag.material.map.dispose();
+  rp.undress?.();
+  for (const h of rp.hands) { if (h.tool) scene.remove(h.tool); scene.remove(h.glove); h.glove.userData.dispose?.(); }
+  scene.remove(rp.body.g); rp.body.dispose?.(); scene.remove(rp.head); rp.head.userData.dispose?.(); scene.remove(rp.tag); rp.tag.material.map.dispose();
   remotes.delete(id);
 }
 // what we send: head, both hands, whatever they hold, and how we're doing
@@ -1625,7 +1574,7 @@ function updateRemotes(dt) {
     rp.hitCd -= dt;
     const p = rp.info.pose ?? null;
     const show = !!p && !p.d;
-    rp.body.g.visible = rp.head.visible = rp.neck.visible = rp.tag.visible = show;
+    rp.body.g.visible = rp.head.visible = rp.tag.visible = show;
     for (const h of rp.hands) { h.glove.visible = show && h.on; if (h.tool) h.tool.visible = h.glove.visible; }
     rp.dead = !!p?.d;
     if (!show) { rp.have = false; continue; }
@@ -1635,9 +1584,9 @@ function updateRemotes(dt) {
     rp.eye.lerp(rv.fromArray(p.h, 0), kk);
     rp.look.slerp(rq.fromArray(p.h, 3), kk);
     rp.head.position.set(0, -0.11, 0.085).applyQuaternion(rp.look).add(rp.eye);
-    rp.head.quaternion.copy(rp.look).multiply(flipY);
+    rp.head.quaternion.copy(rp.look);
     rp.y += (p.y - rp.y) * kk; rp.grounded = !!p.g;
-    setMouth(rp.mouth, rp.info.level ?? 0);
+    rp.head.userData.mouthOpen?.(rp.info.level ?? 0);
     rp.tag.position.copy(rp.head.position).y += 0.27;
     [p.L, p.R].forEach((hp, i) => {
       const h = rp.hands[i];
@@ -1666,7 +1615,7 @@ function updateRemotes(dt) {
     rFwd.set(0, 0, -1).applyQuaternion(rq.fromArray(p.h, 3));
     poseBody(rp.body, rp.eye, Math.atan2(-rFwd.x, -rFwd.z), side => rp.hands[side < 0 ? 0 : 1].on ? rp.hands[side < 0 ? 0 : 1] : null, rp.y, rp.grounded);
     rp.body.g.visible = true;
-    placeLimb(rp.neck, rp.body.neckBase, rp.head.position);
+    rp.body.neckFrame.updateWorldMatrix(true, false); rp.head.userData.setNeckBase?.(rp.body.neckFrame.getWorldPosition(rv), rp.body.neckFrame.getWorldQuaternion(neckQ));
     const bleeding = Number.isInteger(p.b) ? p.b & 31 : 0;
     if (bleeding && Dummy.gore.wounds) {
       const beat = Math.max(0, Math.sin(performance.now() / 1000 * 10)); rFwd.y = 0.3; rFwd.normalize();
@@ -4456,6 +4405,21 @@ const SETTINGS_ROWS = [
   { label: () => 'ENTER A CODE', act: () => front.keyboard('ENTER A CODE', '', 12, enterCode, () => front.list('SETTINGS', SETTINGS_ROWS)) },
   { label: () => 'DO NOT CLICK', act: () => front.list('CHEATS', CHEAT_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS), 'You clicked it.') },
 ];
+// you, standing in the shop, wearing whatever's picked
+function makeMannequin() {
+  const look = myLook(), grp = new THREE.Group(), eye = new V3(0, 1.62, 0), yaw = Math.PI;
+  const body = AV.makeBody({ glove: look.glove, gloveColor: look.gloveColor });
+  const head = AV.buildHead({ hair: look.hair, hairColor: look.hairColor ?? undefined });
+  grp.add(body.g, head); body.g.visible = true; body.last.copy(eye);
+  AV.poseBody(body, eye, yaw, () => null, 0, true);
+  const lq = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+  head.position.set(0, -0.11, 0.085).applyQuaternion(lq).add(eye); head.quaternion.copy(lq);
+  const undress = AV.dressPlayer({ head: head.userData.accFrame, body, left: null, right: null }, look.items);
+  const wv = new V3(), wq = new THREE.Quaternion();
+  grp.userData.tick = () => { body.neckFrame.updateWorldMatrix(true, false); head.userData.setNeckBase?.(body.neckFrame.getWorldPosition(wv), body.neckFrame.getWorldQuaternion(wq)); };
+  grp.userData.dispose = () => { undress(); body.dispose?.(); head.userData.dispose?.(); };
+  return grp;
+}
 // secret codes
 function enterCode(v) {
   const code = v.trim().toUpperCase();
@@ -4489,7 +4453,7 @@ front = new Front({
   mapsList: () => (net.on && !net.host ? [S.map] : MAP_KEYS).map(k => ({ key: k, name: MAPS[k].name, thumb: 'maps/' + k + '.jpg' })),
   onPlay: key => begin(key), onEnter: () => toGame(),
   onSettings: () => front.list('SETTINGS', SETTINGS_ROWS),
-  onShop: () => front.list('SHOP', SHOP_ROWS.slice(1).filter(Boolean), undefined, 'Unlocked with kills. You have ' + fmtKills() + '.'),
+  onShop: () => front.list('SHOP', SHOP_ROWS.slice(1), undefined, 'Unlocked with kills. You have ' + fmtKills() + '.', f => f.showPreview(makeMannequin())),
   onHelp: () => front.text(HELP),
   onMultiplayer: () => mpScreen(),
   sound: { tick: () => sfx.tick(), hit: () => sfx.beep() },
@@ -4550,7 +4514,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=48').then(Lg => {
+import('./logos.js?v=49').then(Lg => {
   LG = Lg;
   const W = 1600, c = document.createElement('canvas'), ps = [...$('warning').querySelectorAll('p, small')].map(e => e.textContent.trim());
   let g = c.getContext('2d'), y = 0, draw = false;
@@ -4650,7 +4614,7 @@ function frame(time) {
       updateVoices(dt, id => remotes.get(id)?.have ? remotes.get(id).head.position : null);
       for (const m of [avatar.torso.children[0], avatar.arms[0][0], avatar.arms[1][0]]) m.material.color.setHex(SHIRTS[net.color % SHIRTS.length]);
     }
-    setMouth(selfMouth, net.selfLevel);
+    selfHead.userData.mouthOpen?.(net.selfLevel ?? 0);
     sfx.saw(sawLevel, sawCutting);
     sfx.flame(flameOn && !paused);
     spawnDot.visible = spawnDotOn;

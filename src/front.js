@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.js';
 
 const V3 = THREE.Vector3;
 let LOGO = null;   // the artwork (logos.js), when it's there
-const logosReady = import('./logos.js?v=48').then(m => { LOGO = m; }).catch(() => {});
+const logosReady = import('./logos.js?v=49').then(m => { LOGO = m; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 function canvasTex(w, h, draw) {
@@ -150,7 +150,9 @@ export class Front {
     this.eye = p.y - this.rig.position.y;
   }
   _clear() {
-    for (const o of this.stage ?? []) { o.removeFromParent(); o.traverse?.(m => { m.geometry?.dispose(); if (m.material) { m.material.map?.dispose(); m.material.dispose(); } }); }
+    for (const o of this.stage ?? []) if (o.userData.keep) { o.removeFromParent(); o.userData.dispose?.(); }
+    this.stage = (this.stage ?? []).filter(o => !o.userData.keep);
+    for (const o of this.stage) { o.removeFromParent(); o.traverse?.(m => { m.geometry?.dispose(); if (m.material) { m.material.map?.dispose(); m.material.dispose(); } }); }
     this.stage = []; this.hits = []; this.hover = null; this.news = null; this.screen = (this.screen ?? 0) + 1;
   }
   _add(o) { this.anchor.add(o); this.stage.push(o); return o; }
@@ -164,6 +166,14 @@ export class Front {
     return m;
   }
 
+  // a small square key (arrows, letters)
+  _key(label, w, x, y, z, act) {
+    const tex = canvasTex(256, 192, (c, g) => art.button(c, g, label, 'idle'));
+    const m = this._plate(tex, w, w * 0.75, x, y, z);
+    m.userData = { label, act, redraw: st => { art.button(tex.userData.canvas, tex.userData.canvas.getContext('2d'), label, st); tex.needsUpdate = true; } };
+    this.hits.push(m);
+    return m;
+  }
   // ---- 1: the intro
   async intro() {
     await logosReady;
@@ -284,25 +294,36 @@ export class Front {
   }
 
   // ---- a list of rows (the same rows the in-game menu uses: { label(), act(dir), sel, locked() })
-  list(title, rows, back = () => this.menu(), note = '') {
+  list(title, rows, back = () => this.menu(), note = '', extra = null) {
     this.mode = 'list'; this._clear(); this.room.visible = true;
     const e = this.eye ?? 1.6, z = -2.2, live = rows.filter(Boolean), n = live.length;
     const step = Math.min(0.17, 1.9 / Math.max(1, n + 1)), w = 1.2, top = e + 0.08 + (n - 1) * step / 2;
     this._title(title, note, top + 0.28, z);
     live.forEach((r, i) => {
-      const y = top - i * step, again = () => this.list(title, rows, back, note);
+      const y = top - i * step, again = () => this.list(title, rows, back, note, extra);
       const b = this._button(r.label(), w, 0, y, z, () => { const id = this.screen; r.act(0); if (this.screen === id) again(); }, !!r.locked?.());
       b.scale.setScalar(step / 0.19 > 1 ? 1 : step / 0.19);
       if (r.sel) {
-        this._button('◀', 0.2, -w / 2 - 0.15, y, z, () => { const id = this.screen; r.act(-1); if (this.screen === id) again(); });
-        this._button('▶', 0.2, w / 2 + 0.15, y, z, () => { const id = this.screen; r.act(1); if (this.screen === id) again(); });
+        this._key('◀', 0.13, -w / 2 - 0.1, y, z, () => { const id = this.screen; r.act(-1); if (this.screen === id) again(); });
+        this._key('▶', 0.13, w / 2 + 0.1, y, z, () => { const id = this.screen; r.act(1); if (this.screen === id) again(); });
       }
     });
     this._button('BACK', 0.55, 0, top - n * step - 0.08, z, back);
+    extra?.(this);
   }
   _title(text, note, y, z) {
     const t = canvasTex(1024, 192, (c, g) => { g.fillStyle = '#eee6dc'; g.font = FONT(96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 512, note ? 66 : 96); if (note) { g.fillStyle = '#b9aea2'; g.font = FONT(40, 600); g.fillText(note, 512, 156); } });
     this._plate(t, 1.3, 0.244, 0, y, z - 0.05);
+  }
+  // something to look at beside a list (you, in the shop): turns slowly, lit from the front
+  showPreview(obj) {
+    const e = this.eye ?? 1.6, g = new THREE.Group();
+    g.position.set(1.25, 0, -2.3); g.userData.keep = true; g.userData.spin = true;
+    obj.position.y = Math.max(0, e - 1.62) * 0.5;
+    const lamp = new THREE.PointLight(0xfff0e0, 6, 5, 1.5); lamp.position.set(0, 2.2, 1.4);
+    const fill = new THREE.PointLight(0x9ab0ff, 1.5, 4, 1.5); fill.position.set(-1, 1.2, -1);
+    g.add(obj, lamp, fill); g.userData.dispose = () => obj.userData.dispose?.(); g.userData.obj = obj;
+    this.anchor.add(g); this.stage.push(g);
   }
   // ---- pages of text (how to play)
   text(pages, i = 0, back = () => this.menu()) {
@@ -386,6 +407,7 @@ export class Front {
       this._lasers(input, false);
       return;
     }
+    for (const o of this.stage) if (o.userData.spin) { o.rotation.y += dt * 0.45; o.updateMatrixWorld(true); o.userData.obj.userData.tick?.(); }
     if (this.typing && Math.floor(this.t * 2) !== this.blink) { this.blink = Math.floor(this.t * 2); this.typing.redraw(); }
     this._lasers(input, true);
   }
