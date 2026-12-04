@@ -1,0 +1,130 @@
+{
+ "intro": {
+  "file": "intro.m4a",
+  "cues": [
+   4.8,
+   9.6,
+   14.4
+  ],
+  "menuAt": 19.2
+ },
+ "menu": {
+  "file": "menu.m4a",
+  "loopStart": 4.8,
+  "loopEnd": 81.6
+ },
+ "tracks": [
+  {
+   "name": "Chill: Drift",
+   "file": "drift.m4a",
+   "loopStart": 3.2432,
+   "loopEnd": 107.027,
+   "gain": 1.0
+  },
+  {
+   "name": "Chill: Lagoon",
+   "file": "lagoon.m4a",
+   "loopStart": 2.7273,
+   "loopEnd": 111.8182,
+   "gain": 1.0
+  },
+  {
+   "name": "Chill: Embers",
+   "file": "embers.m4a",
+   "loopStart": 3.6364,
+   "loopEnd": 120.0,
+   "gain": 1.0
+  },
+  {
+   "name": "Chill: Morgue Lullaby",
+   "file": "lullaby.m4a",
+   "loopStart": 2.1429,
+   "loopEnd": 105.0,
+   "gain": 1.0
+  },
+  {
+   "name": "Suspense: Creep",
+   "file": "creep.m4a",
+   "loopStart": 4.2857,
+   "loopEnd": 107.1429,
+   "gain": 1.0
+  },
+  {
+   "name": "Suspense: Stalker",
+   "file": "stalker.m4a",
+   "loopStart": 3.6364,
+   "loopEnd": 120.0,
+   "gain": 1.0
+  },
+  {
+   "name": "Suspense: Autopsy",
+   "file": "autopsy.m4a",
+   "loopStart": 4.0,
+   "loopEnd": 116.0,
+   "gain": 1.0
+  },
+  {
+   "name": "Suspense: The Cellar",
+   "file": "cellar.m4a",
+   "loopStart": 3.3333,
+   "loopEnd": 110.0,
+   "gain": 1.0
+  },
+  {
+   "name": "Action: Overdrive",
+   "file": "overdrive.m4a",
+   "loopStart": 3.3803,
+   "loopEnd": 111.5493,
+   "gain": 1.0
+  },
+  {
+   "name": "Action: Bloodrush",
+   "file": "bloodrush.m4a",
+   "loopStart": 3.0,
+   "loopEnd": 111.0,
+   "gain": 1.0
+  },
+  {
+   "name": "Action: Carnage",
+   "file": "carnage.m4a",
+   "loopStart": 3.75,
+   "loopEnd": 108.75,
+   "gain": 1.0
+  },
+  {
+   "name": "Action: Last Stand",
+   "file": "laststand.m4a",
+   "loopStart": 4.8,
+   "loopEnd": 100.8,
+   "gain": 1.0
+  },
+  {
+   "name": "Bored: Waiting Room",
+   "file": "waiting.m4a",
+   "loopStart": 2.3077,
+   "loopEnd": 113.0769,
+   "gain": 1.0
+  },
+  {
+   "name": "Bored: Hold Music",
+   "file": "hold.m4a",
+   "loopStart": 2.6087,
+   "loopEnd": 106.9565,
+   "gain": 1.0
+  },
+  {
+   "name": "Bored: Elevator to Hell",
+   "file": "elevator.m4a",
+   "loopStart": 2.5,
+   "loopEnd": 102.5,
+   "gain": 1.0
+  },
+  {
+   "name": "Bored: Mop Duty",
+   "file": "mop.m4a",
+   "loopStart": 2.1429,
+   "loopEnd": 105.0,
+   "gain": 1.0
+  }
+ ]
+}
