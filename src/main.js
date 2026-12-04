@@ -1,15 +1,18 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg } from './physics.js?v=47';
-import { Dummy, faceTex } from './ragdoll.js?v=47';
-import { Gore } from './gore.js?v=47';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=47';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=47';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=47';
-import { hasWeapon, buildWeapon } from './weapons.js?v=47';
-import { setCutRenderer, warmCuts } from './cut.js?v=47';
-import { sfx, music } from './audio.js?v=47';
-import { Explosions } from './explode.js?v=47';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=47';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=48';
+import { Dummy, faceTex } from './ragdoll.js?v=48';
+import { Gore } from './gore.js?v=48';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=48';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=48';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=48';
+import { hasWeapon, buildWeapon } from './weapons.js?v=48';
+import { setCutRenderer, warmCuts } from './cut.js?v=48';
+import { Front } from './front.js?v=48';
+import { MapKit, setItemTransform } from './mapkit.js?v=48';
+import { Items } from './items.js?v=48';
+import { sfx, music } from './audio.js?v=48';
+import { Explosions } from './explode.js?v=48';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=48';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -100,7 +103,7 @@ function addSky(g, night) {
 }
 const MAPS = {
   lab: {
-    name: 'Lab', verb: { secs: 1.3, wet: 0.32, damp: 0.6 }, bg: 0x20242b, hemi: [0xffffff, 0x8a8f99, 2.4], sun: [0xffffff, 1.4], wallH: WALL_H,
+    amb: 'lab', name: 'Lab', verb: { secs: 1.3, wet: 0.32, damp: 0.6 }, bg: 0x20242b, hemi: [0xffffff, 0x8a8f99, 2.4], sun: [0xffffff, 1.4], wallH: WALL_H,
     build(g) {
       const tile = tiled(canvasTex(256, 256, (c, w, h) => {
         c.fillStyle = '#c9cdd3'; c.fillRect(0, 0, w, h);
@@ -124,7 +127,7 @@ const MAPS = {
     },
   },
   warehouse: {
-    name: 'Warehouse', verb: { secs: 2.8, wet: 0.45, damp: 0.45 }, bg: 0x0c0d10, hemi: [0xffe6c4, 0x3a3a36, 1.5], sun: [0xffd9a0, 0.9], wallH: WALL_H,
+    amb: 'warehouse', name: 'Warehouse', verb: { secs: 2.8, wet: 0.45, damp: 0.45 }, bg: 0x0c0d10, hemi: [0xffe6c4, 0x3a3a36, 1.5], sun: [0xffd9a0, 0.9], wallH: WALL_H,
     build(g, boxes) {
       const floorTex = tiled(noiseTex('#6f706c', 26, (c, w, h) => {
         c.strokeStyle = 'rgba(40,40,40,.5)'; c.lineWidth = 2; c.strokeRect(0, 0, w, h);
@@ -156,7 +159,7 @@ const MAPS = {
     },
   },
   rooftop: {
-    name: 'Rooftop', bg: 0x070914, hemi: [0x9fb0ff, 0x1c1e2c, 1.25], sun: [0xbfd0ff, 0.9], wallH: 1.1,
+    amb: 'wind', name: 'Rooftop', bg: 0x070914, hemi: [0x9fb0ff, 0x1c1e2c, 1.25], sun: [0xbfd0ff, 0.9], wallH: 1.1,
     build(g, boxes, day = false) {
       addFloor(g, new THREE.MeshLambertMaterial({ map: tiled(noiseTex('#3a3d44', 30), HALF / 2, HALF / 2) }));
       addWalls(g, 1.1, new THREE.MeshLambertMaterial({ color: 0x70747c }), new THREE.MeshBasicMaterial({ color: 0xff3df2 }));
@@ -236,11 +239,11 @@ const MAPS = {
     build(g, boxes) { MAPS.backyard.build(g, boxes, true); },
   },
   rooftopDay: {
-    name: 'Rooftop (Day)', short: 'Roof Day', bg: 0x9cc8ea, fog: [0x9cc8ea, 60, 160], hemi: [0xffffff, 0x8a8f98, 2.2], sun: [0xfff3d8, 1.8], wallH: 1.1,
+    amb: 'wind', name: 'Rooftop (Day)', short: 'Roof Day', bg: 0x9cc8ea, fog: [0x9cc8ea, 60, 160], hemi: [0xffffff, 0x8a8f98, 2.2], sun: [0xfff3d8, 1.8], wallH: 1.1,
     build(g, boxes) { MAPS.rooftop.build(g, boxes, true); },
   },
   town: {
-    name: 'Abandoned Town', short: 'Town', half: 22, bg: 0x6b5f55, fog: [0x6b5f55, 16, 75], hemi: [0xe0cdb0, 0x3a352e, 1.7], sun: [0xffc890, 1.2], wallH: 2.2,
+    amb: 'wind', name: 'Abandoned Town', short: 'Town', half: 22, bg: 0x6b5f55, fog: [0x6b5f55, 16, 75], hemi: [0xe0cdb0, 0x3a352e, 1.7], sun: [0xffc890, 1.2], wallH: 2.2,
     build(g, boxes) {
       addFloor(g, new THREE.MeshLambertMaterial({ map: tiled(noiseTex('#5e5548', 38), HALF / 2, HALF / 2) }));
       // cracked road down the middle with a faded centre line
@@ -305,7 +308,7 @@ const MAPS = {
     },
   },
   yard: {
-    name: 'Construction Yard', short: 'Yard', half: 16, bg: 0x9fb6c8, fog: [0x9fb6c8, 25, 90], hemi: [0xffffff, 0x8a7f6a, 2.0], sun: [0xfff0d8, 1.6], wallH: 2.2,
+    amb: 'wind', name: 'Construction Yard', short: 'Yard', half: 16, bg: 0x9fb6c8, fog: [0x9fb6c8, 25, 90], hemi: [0xffffff, 0x8a7f6a, 2.0], sun: [0xfff0d8, 1.6], wallH: 2.2,
     build(g, boxes) {
       addFloor(g, new THREE.MeshLambertMaterial({ map: tiled(noiseTex('#9a9180', 46), HALF / 2, HALF / 2) }));
       const fenceTex = tiled(canvasTex(64, 64, (c, w, h) => { c.strokeStyle = '#b0b4b8'; c.lineWidth = 2; for (let i = -64; i < 128; i += 12) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 64, 64); c.stroke(); c.beginPath(); c.moveTo(i + 64, 0); c.lineTo(i, 64); c.stroke(); } }), HALF * 2, 4);
@@ -424,24 +427,36 @@ function setMap(key, fromNet = false) {
   if (net.on && !net.host && !fromNet) { if (started) banner('HOST PICKS', 'Only the host can change the map', 2); return; }
   if (net.on && net.host) send({ t: 'map', map: key });
   const def = MAPS[key];
-  setHalf(def.half ?? 8);
+  setHalf(def.half ?? 8); setCeil(def.ceil ?? WALL_H);
   sfx.ambience?.(def.amb);
   sfx.reverb(def.verb ?? null);
   scene.fog = def.fog ? new THREE.Fog(def.fog[0], def.fog[1], def.fog[2]) : null;
   if (mapGroup) {
     scene.remove(mapGroup);
-    mapGroup.traverse(o => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+    // (the map kit's materials, textures and prop shapes are shared between maps: keep them)
+    mapGroup.traverse(o => {
+      if (o.name?.startsWith('items:')) { o.dispose?.(); return; }
+      o.geometry?.dispose();
+      if (o.material && !o.name?.startsWith('kit:')) { o.material.map?.dispose(); o.material.dispose(); }
+    });
   }
+  items.clear(); mapKit = null;
   mirror = null;
   mapGroup = new THREE.Group();
   const boxes = [];
-  def.build(mapGroup, boxes);
+  if (def.kit) {
+    mapKit = new MapKit(mapGroup, boxes, { half: def.half, ceil: def.ceil, seed: def.seed });
+    def.build(mapKit); mapKit.finish();
+    items.load(mapKit.items);
+  } else def.build(mapGroup, boxes);
   scene.add(mapGroup);
+  panelGroup.visible = !def.kit;
   scene.background.setHex(def.bg);
   hemi.color.setHex(def.hemi[0]); hemi.groundColor.setHex(def.hemi[1]); hemi.intensity = def.hemi[2];
   sun.color.setHex(def.sun[0]); sun.intensity = def.sun[1];
   world.boxes = [TABLE, ...boxes];
-  gore.clear(); booms.clear(); gore.wallH = def.wallH;
+  placeStart(def); world._gridOf = null; buildNav();   // (the table just moved: the box grid is rebuilt)
+  gore.clear(); booms.clear(); gore.wallH = def.wallH ?? def.ceil ?? WALL_H;
   S.map = key; saveSettings(); drawMenu(); drawPanel(); drawMainMenu();
   if (started) fullReset();
 }
@@ -449,12 +464,15 @@ function setMap(key, fromNet = false) {
 function fullReset() {
   if (SV.on) endSurvival();
   clearAll();
-  resetItems(); spawnBarrel(3.5, -5.5);
-  spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4);
+  resetItems();
+  const sp = START.spots;
+  if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
+  else { spawnBarrel(3.5, -5.5); spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4); }
   P.hp = 100;
   // in multiplayer everyone starts on their own spot instead of inside each other
-  const slot = net.on ? net.color : 0;
-  rig.position.set(net.on ? (slot % 4 - 1.5) * 1.1 : 0, S.height + P.y, 1.5 + Math.floor(slot / 4) * 1.1);
+  const slot = net.on ? net.color : 0, r = tv.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw)), back = tv2.set(Math.sin(START.yaw), 0, Math.cos(START.yaw));
+  rig.position.set(START.x, S.height + P.y, START.z).addScaledVector(r, net.on ? (slot % 4 - 1.5) * 1.1 : 0).addScaledVector(back, net.on ? Math.floor(slot / 4) * 1.1 : 0);
+  if (inVR) rig.rotation.y = START.yaw; else { rig.rotation.y = 0; yaw = START.yaw; pitch = 0; }
 }
 function addKill() { S.kills++; saveKills(); drawPanel(); }
 const fmtKills = () => S.kills === Infinity ? '∞' : S.kills;
@@ -470,14 +488,138 @@ const gore = new Gore(scene, world);
 // weapon table, to the player's left
 const TABLE = { min: new V3(-2.45, 0.84, -3.55), max: new V3(-1.35, 0.9, 0.8) };
 world.boxes.push(TABLE);
+// ------------------------------------------------------------ the big maps
+// Basement, camp, city...: built from src/maps/*.js with the map kit (rooms, props,
+// baked light), with hundreds of loose things to pick up (items.js).
+const KIT_MAPS = ['basement'];   // (camp and city: next update)
+const items = new Items(world, setItemTransform);
+let mapKit = null;
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=48').then(m => {
+  const d = m.default;
+  MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
+  if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
+}).catch(err => console.warn('map', k, err)))).then(() => {
+  const cat = MENU.find(c => c.name === 'MAPS');
+  if (cat) cat.items = MAP_KEYS.map(k => [() => (S.map === k ? '▶ ' : '') + MAPS[k].name, () => setMap(k)]);
+});
+// Where you start, where the weapons table goes, where the first dummies stand.
+// The open-square maps all use the old layout; a big map says where in its file.
+const START = { x: 0, z: 1.5, yaw: 0, spots: null };
+const tableGroup = new THREE.Group(); scene.add(tableGroup);
+const TBL = { x: -1.9, z: -1.375, along: 0, on: true };
+function placeTable(x, z, along, on = true) {
+  Object.assign(TBL, { x, z, along, on });
+  tableGroup.visible = on; tableGroup.position.set(x, 0, z); tableGroup.rotation.y = along ? Math.PI / 2 : 0;
+  const hx = along ? 2.175 : 0.55, hz = along ? 0.55 : 2.175;
+  if (on) { TABLE.min.set(x - hx, 0.84, z - hz); TABLE.max.set(x + hx, 0.9, z + hz); }
+  else { TABLE.min.set(9999, -1, 9999); TABLE.max.set(9999, -1, 9999); }
+}
+// a spot on the table (k: -1 one end .. 1 the other; side: across it)
+function tableSpot(k, side = 0, out = new V3()) {
+  if (!TBL.on) {   // no room for a table: they're laid out on the floor instead
+    const f = tv3.set(-Math.sin(START.yaw), 0, -Math.cos(START.yaw)), r = tv2.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw));
+    return out.set(START.x, 0.06, START.z).addScaledVector(r, -1.0 + side).addScaledVector(f, 0.6 + (k + 1) * 1.4);
+  }
+  const L = 2.0 * k;
+  return TBL.along ? out.set(TBL.x - L, 0.96, TBL.z + side) : out.set(TBL.x + side, 0.96, TBL.z - L);
+}
+function boxFree(x0, z0, x1, z1) {
+  if (Math.min(x0, z0) < -HALF + 0.3 || Math.max(x1, z1) > HALF - 0.3) return false;
+  return !world.boxes.some(b => b !== TABLE && b.max.y > 0.05 && b.min.y < 1.7 && b.max.x > x0 && b.min.x < x1 && b.max.z > z0 && b.min.z < z1);
+}
+function placeStart(def) {
+  if (!def.playerStart) {
+    Object.assign(START, { x: 0, z: 1.5, yaw: 0, spots: null });
+    placeTable(-1.9, -1.375, 0); return;
+  }
+  const [x, z, yaw] = def.playerStart;
+  Object.assign(START, { x, z, yaw, spots: def.dummySpots ?? null });
+  // the table runs forward on your left (or right), squared up to the nearest quarter turn
+  const q = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2), f = new V3(-Math.sin(q), 0, -Math.cos(q)), r = new V3(Math.cos(q), 0, -Math.sin(q));
+  const along = Math.abs(f.x) > 0.5 ? 1 : 0;
+  for (const [side, ahead] of [[-1.6, 2.5], [1.6, 2.5], [-1.3, 1.6], [1.3, 1.6]]) {
+    const cx = x + r.x * side + f.x * ahead, cz = z + r.z * side + f.z * ahead, hx = along ? 2.3 : 0.65, hz = along ? 0.65 : 2.3;
+    if (boxFree(cx - hx, cz - hz, cx + hx, cz + hz)) { placeTable(cx, cz, along); return; }
+  }
+  placeTable(0, 0, 0, false);
+}
+// ---- getting round walls: a flow field over a half-metre grid, towards you
+const NAV = { cell: 0.25, n: 0, block: null, dist: null, t: 0, on: false };
+function buildNav() {
+  NAV.on = !!MAPS[S.map]?.kit;
+  if (!NAV.on) { for (const d of dummies) d.steer = null; return; }
+  const c = NAV.cell, n = NAV.n = Math.ceil(HALF * 2 / c);
+  NAV.block = new Uint8Array(n * n); NAV.dist = new Int16Array(n * n);
+  for (const b of world.boxes) {
+    if (b.max.y < 0.4 || b.min.y > 1.6) continue;
+    // a cell is blocked if its middle is within a body's width of the box
+    const e = 0.14, i0 = Math.max(0, Math.ceil((b.min.x - e + HALF) / c - 0.5)), i1 = Math.min(n - 1, Math.floor((b.max.x + e + HALF) / c - 0.5));
+    const k0 = Math.max(0, Math.ceil((b.min.z - e + HALF) / c - 0.5)), k1 = Math.min(n - 1, Math.floor((b.max.z + e + HALF) / c - 0.5));
+    for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) NAV.block[k * n + i] = 1;
+  }
+}
+const navCell = (x, z) => { const n = NAV.n, i = Math.floor((x + HALF) / NAV.cell), k = Math.floor((z + HALF) / NAV.cell); return i < 0 || k < 0 || i >= n || k >= n ? -1 : k * n + i; };
+const NAV_Q = [];
+function updateNav(dt) {
+  if (!NAV.on || (NAV.t -= dt) > 0) return;
+  NAV.t = 0.3;
+  const n = NAV.n, D = NAV.dist, B = NAV.block, h = headPos(), s = navCell(h.x, h.z);
+  D.fill(-1);
+  if (s < 0) return;
+  D[s] = 0; NAV_Q.length = 0; NAV_Q.push(s);
+  for (let qi = 0; qi < NAV_Q.length; qi++) {
+    const c = NAV_Q[qi], i = c % n, k = (c - i) / n, dd = D[c] + 1;
+    if (i > 0 && !B[c - 1] && D[c - 1] < 0) { D[c - 1] = dd; NAV_Q.push(c - 1); }
+    if (i < n - 1 && !B[c + 1] && D[c + 1] < 0) { D[c + 1] = dd; NAV_Q.push(c + 1); }
+    if (k > 0 && !B[c - n] && D[c - n] < 0) { D[c - n] = dd; NAV_Q.push(c - n); }
+    if (k < n - 1 && !B[c + n] && D[c + n] < 0) { D[c + n] = dd; NAV_Q.push(c + n); }
+  }
+  // each hostile body heads for whichever neighbouring cell is closest to you
+  for (const d of dummies) {
+    if (!d.alive) { d.steer = null; continue; }
+    const p = d.p.pelvis.pos, c = navCell(p.x, p.z);
+    if (c < 0 || D[c] < 0 || D[c] <= 6) { d.steer = null; continue; }
+    let best = -1, bd = D[c];
+    const i = c % n;
+    for (const o of [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1]) {
+      const q = c + o, qi = q % n;
+      if (q < 0 || q >= n * n || Math.abs(qi - i) > 1 || B[q] || D[q] < 0) continue;
+      if (D[q] < bd) { bd = D[q]; best = q; }
+    }
+    if (best < 0) { d.steer = null; continue; }
+    // two cells on, so they cut corners like people do
+    let nxt = best;
+    for (const o of [-1, 1, -n, n]) { const q = best + o; if (q >= 0 && q < n * n && !B[q] && D[q] >= 0 && D[q] < D[nxt]) nxt = q; }
+    (d.steer ??= new V3()).set((nxt % n + 0.5) * NAV.cell - HALF, 0, (Math.floor(nxt / n) + 0.5) * NAV.cell - HALF);
+  }
+}
+// a thrown thing that lands hard on someone hurts
+function itemHits() {
+  for (const it of items.awake) {
+    if (it.held || !(it.speed > 4.5)) continue;
+    for (const d of dummies) {
+      if (it.hitCd > performance.now()) break;
+      for (const b of d.bones) {
+        const r = (b.name === 'head' ? 0.12 : b.r) + Math.max(it.half.x, it.half.y, it.half.z) * 0.6;
+        if (segSeg(it.pos, it.pos, b.name === 'head' ? b.b.pos : b.a.pos, b.b.pos) > r * r) continue;
+        const v = it.speed, m = it.mass ?? 1;
+        d.hit(b.name === 'head' ? b : b, Math.min(3, m * v / 12), tv.subVectors(it.parts[0].pos, it.parts[0].prev).normalize().multiplyScalar(Math.min(4, m * v * 0.3)), it.pos.clone(), { blunt: true, quiet: m * v < 6 });
+        sfx.thud(it.pos); it.hitCd = performance.now() + 400;
+        if (it.hit === 'sharp' && v > 6) { d.addWound(b, it.pos, tv, 'stab'); gore.spray(it.pos, tv, 10, 3, 0.6); }
+        break;
+      }
+    }
+  }
+}
 {
   const mat = new THREE.MeshLambertMaterial({ color: 0x4a5059 });
   const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 4.35), mat);
-  top.position.set(-1.9, 0.87, -1.375); scene.add(top);
-  for (const x of [-2.4, -1.4]) for (const z of [-3.5, -1.375, 0.75]) {
+  top.position.set(0, 0.87, 0); tableGroup.add(top);
+  for (const x of [-0.5, 0.5]) for (const z of [-2.125, 0, 2.125]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.84, 0.05), mat);
-    leg.position.set(x, 0.42, z); scene.add(leg);
+    leg.position.set(x, 0.42, z); tableGroup.add(leg);
   }
+  placeTable(-1.9, -1.375, 0);
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
@@ -537,6 +679,7 @@ function spawnDummy(x, z, type = 'dummy') {
     const i = Math.max(0, dummies.findIndex(d => !d.alive));
     releaseBody(dummies[i]); disposeDummy(dummies[i]); dummies.splice(i, 1);
   }
+  if (x == null && START.spots?.length) { const sp = START.spots[Math.floor(Math.random() * START.spots.length)]; x = sp[0] + (Math.random() - 0.5) * 0.6; z = sp[1] + (Math.random() - 0.5) * 0.6; }
   x ??= (Math.random() - 0.5) * 10; z ??= -4.2 - Math.random() * 3;
   const head = headPos();
   const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), typeof type === 'object' ? type : DUMMY_TYPES[type]);
@@ -562,6 +705,7 @@ const barrelTex = canvasTex(256, 128, (g, w, h) => {
   for (let x = -20; x < w; x += 32) { g.beginPath(); g.moveTo(x, 84); g.lineTo(x + 16, 84); g.lineTo(x + 36, 44); g.lineTo(x + 20, 44); g.fill(); }
 });
 function spawnBarrel(x, z) {
+  if (x == null && START.spots?.length) { const sp = START.spots[Math.floor(Math.random() * START.spots.length)]; x = sp[0] + 0.7; z = sp[1]; }
   x ??= (Math.random() - 0.5) * 9; z ??= -3 - Math.random() * 4;
   const b = { hp: 3, mesh: new THREE.Mesh(barrelGeo, new THREE.MeshLambertMaterial({ map: barrelTex })) };
   b.a = new Particle(x, 0.28, z, 0.28, 0.15); b.b = new Particle(x, 0.62, z, 0.28, 0.15);
@@ -594,6 +738,7 @@ function explode(barrel) {
 // explosion at c: throws everything within R, tears up dummies, sets off other explosives
 function blast(c, R = 5, rocket = false, enemy = false) {
   sfx.boom(c); pulseAll(1, 200);
+  items.push(c, R * 1.2, 9);
   booms.spawn(c, R, 0);
   gore.sparks(c, 40);
   {
@@ -836,12 +981,13 @@ function removeTool(t) {
 }
 function resetItems() {
   for (const t of [...tools]) removeTool(t);
-  DEFAULT_TOOLS.forEach((k, i) => makeTool(k, -1.9, 0.96, 0.3 - i * 3.65 / (DEFAULT_TOOLS.length - 1)));
+  DEFAULT_TOOLS.forEach((k, i) => { const p = tableSpot(-0.84 + i * 1.82 / (DEFAULT_TOOLS.length - 1), 0, tv); const t = makeTool(k, p.x, p.y, p.z); if (TBL.along) { t.a.pos.set(p.x - t.def.len / 2 * 0 , p.y, p.z + t.def.len / 2); t.b.pos.set(p.x, p.y, p.z - t.def.len / 2); t.a.prev.copy(t.a.pos); t.b.prev.copy(t.b.pos); } });
   for (const b of balls) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
   balls.length = 0;
-  spawnBall(1.6, 0.3, -0.6, 0x2f7fd1); spawnBall(2.0, 0.3, -0.9, 0xe0c020);
+  const f = tv2.set(-Math.sin(START.yaw), 0, -Math.cos(START.yaw)), rt = tv3.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw));
+  spawnBall(START.x + rt.x * 1.6 + f.x * 2.1, 0.3, START.z + rt.z * 1.6 + f.z * 2.1, 0x2f7fd1); spawnBall(START.x + rt.x * 2.0 + f.x * 2.4, 0.3, START.z + rt.z * 2.0 + f.z * 2.4, 0xe0c020);
   for (const g of [...grenades]) removeGrenade(g);
-  for (const x of [-2.15, -1.9, -1.65]) spawnGrenade(x, 0.97, 0.62);
+  for (const s of [-0.25, 0, 0.25]) { const p = tableSpot(-0.98, s, tv); spawnGrenade(p.x, p.y + 0.01, p.z); }
 }
 
 // ------------------------------------------------------------ spawn gun menu
@@ -892,6 +1038,12 @@ MENU[3].items.push(
   [() => 'Height down (' + fmtHeight() + ')', () => setHeight(S.height - 0.05)],
   ['Main menu', () => openMenu()],
 );
+music.onTracks = () => {
+  const cat = MENU.find(c => c.name === 'MUSIC');
+  cat.items.splice(1, cat.items.length - 3, ...music.tracks.map((t, i) => [() => (S.track === i ? '\u25B6 ' : '') + t.name, () => setTrack(i)]));
+  if (S.track >= music.tracks.length) S.track = 0;
+  drawMenu();
+};
 const menu = { cat: 0, idx: MENU.map(() => 0) };
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = menuCanvas.height = 512;
 const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
@@ -967,16 +1119,17 @@ const BUTTONS = [
 const PANEL_ROWS = 6;
 const panelCanvas = document.createElement('canvas'); panelCanvas.width = 832; panelCanvas.height = 704;
 const panelTex = new THREE.CanvasTexture(panelCanvas); panelTex.colorSpace = THREE.SRGBColorSpace;
+const panelGroup = new THREE.Group(); scene.add(panelGroup);   // (the big maps don't have it: everything on it is in the menus)
 {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.w, PANEL.h), new THREE.MeshBasicMaterial({ map: panelTex }));
-  m.position.set(PANEL.x, PANEL.y, PANEL.z); m.rotation.y = -Math.PI / 2; scene.add(m);
+  m.position.set(PANEL.x, PANEL.y, PANEL.z); m.rotation.y = -Math.PI / 2; panelGroup.add(m);
   // it stands on its own board so it works on every map, big or small
   const standMat = new THREE.MeshLambertMaterial({ color: 0x2a2e35 });
   const board = new THREE.Mesh(new THREE.BoxGeometry(0.08, PANEL.h + 0.12, PANEL.w + 0.12), standMat);
-  board.position.set(PANEL.x + 0.045, PANEL.y, PANEL.z); scene.add(board);
+  board.position.set(PANEL.x + 0.045, PANEL.y, PANEL.z); panelGroup.add(board);
   for (const dz of [-1, 1]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, PANEL.y - PANEL.h / 2, 0.08), standMat);
-    leg.position.set(PANEL.x + 0.045, (PANEL.y - PANEL.h / 2) / 2, PANEL.z + dz * (PANEL.w / 2 - 0.1)); scene.add(leg);
+    leg.position.set(PANEL.x + 0.045, (PANEL.y - PANEL.h / 2) / 2, PANEL.z + dz * (PANEL.w / 2 - 0.1)); panelGroup.add(leg);
   }
 }
 let panelFlash = -1, panelCd = 0;
@@ -1033,7 +1186,7 @@ function clearAll() {
 }
 
 // ------------------------------------------------------------ hands
-let inVR = false, started = false;
+let inVR = false, started = false, front = null;
 
 // Jointed player hand. Built flat (fingers along -Z, palm down) then rolled so
 // the palm faces inward like a hand wrapped round a controller.
@@ -1153,12 +1306,14 @@ function bloody(h, amt) {
 }
 // ---------------------------------------------------------------- shop
 // Things unlock once your kill count reaches their number; kills aren't spent.
-const SHOP = { owned: [], style: 'default', gloveColor: 0, body: false };
+const SHOP = { owned: [], style: 'realism', gloveColor: 0, body: true };
 try { Object.assign(SHOP, JSON.parse(localStorage.getItem('goreLabShop') || '{}')); } catch { /* defaults */ }
+if (!SHOP.v48) { SHOP.v48 = true; SHOP.body = true; if (SHOP.style === 'default' || SHOP.style === 'fingerless') SHOP.style = 'realism'; }
 const GLOVE_COLORS = [['Black', 0x1c1c1e], ['Red', 0xa01c1c], ['Blue', 0x24489a], ['Green', 0x2f6a32], ['White', 0xe4e4e4], ['Orange', 0xe8792b], ['Purple', 0x5a2a8a]];
 const SHOP_ITEMS = { fingerless: ['FINGERLESS GLOVES', 15], gloves: ['FULL GLOVES', 30], realism: ['REALISTIC HANDS', 60], body: ['FULL BODY', 100] };
-const owns = k => k === 'default' || SHOP.owned.includes(k);
-const fullBodyOn = () => SHOP.body && owns('body');
+// your bare hands and the full body are just how you are now; gloves are what you buy
+const owns = k => k === 'default' || k === 'realism' || k === 'body' || SHOP.owned.includes(k);
+const fullBodyOn = () => SHOP.body !== false;
 function saveShop() { try { localStorage.setItem('goreLabShop', JSON.stringify(SHOP)); } catch { /* ignore */ } }
 function shopLabel(k) {
   if (k === 'default') return 'DEFAULT HANDS' + (SHOP.style === 'default' ? '   ✔' : '');
@@ -1177,14 +1332,12 @@ function shopAct(k) {
 }
 const SHOP_ROWS = [
   { label: () => '◀  BACK TO MENU', act: () => { UI.shop = false; } },
-  { label: () => shopLabel('default'), act: () => shopAct('default') },
-  { label: () => shopLabel('fingerless'), act: () => shopAct('fingerless'), locked: () => !owns('fingerless') && S.kills < 15 },
-  { sel: true, label: () => 'GLOVE COLOUR:  ' + GLOVE_COLORS[SHOP.gloveColor][0], swatch: () => '#' + GLOVE_COLORS[SHOP.gloveColor][1].toString(16).padStart(6, '0'),
-    act: d => { SHOP.gloveColor = (SHOP.gloveColor + d + GLOVE_COLORS.length) % GLOVE_COLORS.length; saveShop(); applyHands(); } },
+  { label: () => 'BARE HANDS' + (SHOP.style !== 'gloves' ? '   ✔' : ''), act: () => { SHOP.style = 'realism'; saveShop(); applyHands(); } },
   { label: () => shopLabel('gloves'), act: () => shopAct('gloves'), locked: () => !owns('gloves') && S.kills < 30 },
-  { label: () => shopLabel('realism'), act: () => shopAct('realism'), locked: () => !owns('realism') && S.kills < 60 },
-  { label: () => shopLabel('body'), act: () => shopAct('body'), locked: () => !owns('body') && S.kills < 100 },
-  null, null, null, null,
+  { sel: true, label: () => 'GLOVE COLOUR:  ' + GLOVE_COLORS[SHOP.gloveColor][0], swatch: () => '#' + GLOVE_COLORS[SHOP.gloveColor][1].toString(16).padStart(6, '0'),
+    act: d => { SHOP.gloveColor = (SHOP.gloveColor + (d || 1) + GLOVE_COLORS.length) % GLOVE_COLORS.length; saveShop(); applyHands(); } },
+  { label: () => 'FULL BODY:  ' + (SHOP.body !== false ? 'ON' : 'OFF'), act: () => { SHOP.body = SHOP.body === false; saveShop(); applyHands(); } },
+  null, null, null, null, null, null,
 ];
 // rebuild every hand in the equipped style
 function applyHands() {
@@ -1244,7 +1397,7 @@ function joint(S, H, L1, L2, bend, out) {
   return out.copy(S).addScaledVector(tv3, a).addScaledVector(tv2, hh);
 }
 function updateAvatar() {
-  const on = started && SHOP.body && owns('body') && !freecam;
+  const on = started && fullBodyOn() && !freecam;
   avatar.g.visible = on;
   avatar.inj = injuries.limb;
   if (!on) return;
@@ -1276,7 +1429,8 @@ function poseBody(avatar, head, yaw, handFor, floorY, grounded) {
     const knee = joint(hip, foot, 0.44, 0.44, fwd, av.e);
     if (inj?.[side2[i] + 'l'].broken) knee.addScaledVector(fwd, -0.13).addScaledVector(right, side * 0.07);   // bent the wrong way
     placeLimb(avatar.legs[i][0], hip, knee); placeLimb(avatar.legs[i][1], knee, foot);
-    avatar.feet[i].position.copy(foot).addScaledVector(fwd, 0.06).setY(floorY + 0.04); avatar.feet[i].quaternion.copy(holQ);
+    // the boot stays on the end of the shin: lifted and tipped as the leg swings, flat when it's planted
+    avatar.feet[i].position.copy(foot).addScaledVector(fwd, 0.05).setY(foot.y - 0.04); avatar.feet[i].quaternion.copy(holQ).multiply(gq.setFromAxisAngle(X_AXIS, Math.max(0, swing) * stride * 1.6));
     // arms to the hands (a free arm hangs at your side)
     const sh = av.b.copy(neck).addScaledVector(UP, -0.05).addScaledVector(right, side * 0.165);
     const popped = inj?.[side2[i] + 'a'].out;
@@ -1577,7 +1731,7 @@ function headPos() { return camera.getWorldPosition(headV); }
 
 // distance from point to tool / particle for grabbing
 function grab(h) {
-  if (h.held || h.lost || h.limp) return;
+  if (front?.active || h.held || h.lost || h.limp) return;
   // reach for a holster first
   for (const hs of holsters) {
     if (!hs.tool || (inVR && holsterPos(hs, tv).distanceTo(h.pos) > 0.27)) continue;
@@ -1591,6 +1745,9 @@ function grab(h) {
     h.held = { type: 'cord', tool: t, out: 0, counted: false, t0: 0 }; pulse(h, 0.4, 30); sfx.tick(); return;
   }
   let best = null, bd = 0.2, inside = null;
+  // the loose things lying round the big maps
+  const it = items.nearest(h.pos, 0.09);
+  if (it) { best = { type: 'item', it }; bd = 0.09; }
   for (const t of tools) {
     if (t.holster) continue;
     const d = Math.sqrt(segSeg(h.pos, h.pos, t.a.pos, t.b.pos));
@@ -1644,9 +1801,15 @@ function grab(h) {
       const d = Math.sqrt(segSeg(o, tv2, p.pos, p.pos)) - p.r;
       if (d < off - 0.1) { off = d + 0.1; best = { type: 'particle', p, dist: segSeg.s * range }; }
     }
+    if (!best) { const far = items.alongRay(o, tv, range, 0.22); if (far) best = { type: 'item', it: far, pull: true }; }
   }
   if (!best) return;
   h.held = best;
+  if (best.type === 'item') {
+    if (best.pull) { items.wake(best.it); best.it.pos.copy(h.pos); }   // pulled into your hand
+    items.grab(best.it, h.pos, h.quat); pulse(h, 0.4, 40); sfx.tick();
+    return;
+  }
   if (best.type === 'support') {
     const t = best.tool;
     t.support = h;
@@ -1694,6 +1857,7 @@ function drop(h) {
   if (!held) return;
   h.held = null;
   if (held.type === 'player' || held.type === 'self') return;
+  if (held.type === 'item') { items.release(held.it, h.vel); return; }
   if (held.type === 'cord') { cordLine.visible = cordGrip.visible = false; if (held.out > 0.05) sfx.sawCord?.(held.tool.a.pos, 0.6); return; }
   if (held.type === 'particle' && held.p.body instanceof Dummy && !LOOSE.has(held.p.name)) { held.p.body.heldBy = null; held.p.body.choked = false; }
   if (held.type === 'tool' && held.tool.embed) {
@@ -1781,6 +1945,19 @@ const TOOL_TILT = new THREE.Quaternion(), aimM = new THREE.Matrix4();
 // Put the visible hand where a real one would be: wrapped round the grip of
 // the tool it holds, cupping the barrel when steadying, otherwise on the controller.
 const X_AXIS = new V3(1, 0, 0), gq = new THREE.Quaternion(), gv = new V3(), gx = new V3(), gy = new V3(), gz = new V3();
+// What your fingers are doing on the controller. A relaxed hand when you're not
+// touching anything; the index curls onto the trigger as you touch and pull it; the
+// other three close with the grip. You only point if you squeeze the grip with your
+// index finger off the trigger, the way you would with a real hand.
+function readFingers(h) {
+  const gp = h.src?.gamepad, b0 = gp?.buttons[0], b1 = gp?.buttons[1];
+  h.trigV = b0?.value ?? (h.trigger ? 1 : 0); h.gripV = b1?.value ?? 0;
+  h.trigTouch = !!(b0?.touched || h.trigV > 0.05);
+}
+function restPose(h, k) {
+  const ix = h.trigTouch ? 0.34 + h.trigV * 0.62 : h.gripV > 0.4 ? 0.06 : 0.26, rest = 0.3 + h.gripV * 0.66;
+  h.glove.userData.pose(ix, rest, k);
+}
 function placeGlove(h) {
   const g = h.glove, held = h.held, s = h.side === 'left' ? 1 : -1;
   if (held?.type === 'tool') {
@@ -1821,8 +1998,7 @@ function updateHand(h, dt) {
     h.ctrl.getWorldPosition(h.pos); h.ctrl.getWorldQuaternion(h.quat);
     h.ray.visible = !h.held || paused;
     h.glove.visible = h.active;
-    const gp = h.src?.gamepad;
-    h.trigV = gp?.buttons[0]?.value ?? (h.trigger ? 1 : 0); h.gripV = gp?.buttons[1]?.value ?? 0;
+    readFingers(h);
   } else {
     h.active = true;
     camera.getWorldQuaternion(h.quat);
@@ -1848,14 +2024,14 @@ function updateHand(h, dt) {
     if (h.slit) throatMove(h, dt);
     if (h.held?.tool?.def.handsaw) sawMove(h, dt);
     h.glove.visible = started && !inVR;
-    h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0;
+    h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0; h.trigTouch = h.trigger;
   }
   hurtHand(h, dt);
   // finger pose: wrap round whatever is held, otherwise follow trigger / grip
   const k = Math.min(1, dt * 18);
   if (h.held?.type === 'tool') h.glove.userData.pose(h.held.tool.def.melee ? 0.95 : 0.35 + h.trigV * 0.45, 0.95, k);
   else if (h.held) h.glove.userData.pose(0.8, 0.8, k);
-  else h.glove.userData.pose(0.12 + h.trigV * 0.9, 0.12 + Math.max(h.gripV, h.trigV * 0.0) * 0.9, k);
+  else restPose(h, k);
   tv.subVectors(h.pos, h.prevPos).divideScalar(Math.max(dt, 1e-4));
   if (teleported || tv.length() > 40) { tv.set(0, 0, 0); h.vel.set(0, 0, 0); h.hasTip = false; }   // snap turn isn't a punch
   h.vel.lerp(tv, 0.5);
@@ -1902,6 +2078,8 @@ function updateHand(h, dt) {
       const want = t.def.auto ? h.trigger : (h.trigger && !h.wasTrigger);
       if (want && t.cool <= 0) fire(h, t);
     }
+  } else if (held?.type === 'item') {
+    items.hold(held.it, h.pos, h.quat);
   } else if (held?.type === 'cord') {
     if (!paused) holdCord(h, held);
   } else if (held?.type === 'self') {
@@ -1996,9 +2174,9 @@ function hitscan(o, d) {
   const take = (t, kind, extra) => { if (t > 0 && t < best.t) { best.t = t; best.kind = kind; Object.assign(best, extra); } };
   if (d.x > 0) take((HALF - o.x) / d.x, 'wall'); else if (d.x < 0) take((-HALF - o.x) / d.x, 'wall');
   if (d.z > 0) take((HALF - o.z) / d.z, 'wall'); else if (d.z < 0) take((-HALF - o.z) / d.z, 'wall');
-  if (d.y > 0) take((WALL_H - o.y) / d.y, 'wall'); else if (d.y < 0) take(-o.y / d.y, 'wall');
+  if (d.y > 0) take((CEIL - o.y) / d.y, 'wall'); else if (d.y < 0) take(-o.y / d.y, 'wall');
   for (const b of world.boxes) take(rayBox(o, d, b), 'wall');
-  if (d.x > 0) {
+  if (d.x > 0 && panelGroup.visible) {
     const t = (PANEL.x - 0.02 - o.x) / d.x, i = panelIndex(o.y + d.y * t, o.z + d.z * t);
     if (i !== -1) take(t, 'panel', { index: i });
   }
@@ -3491,9 +3669,11 @@ function updateSurvival(sdt) {
     // come in from somewhere away from the player and clear of the table
     const head = headPos();
     let x = 0, z = -6;
+    const spots = MAPS[S.map].survivalSpots;
     for (let i = 0; i < 20; i++) {
-      x = (Math.random() - 0.5) * 2 * (HALF - 1.5); z = (Math.random() - 0.5) * 2 * (HALF - 1.5);
-      if (Math.hypot(x - head.x, z - head.z) > 5 && !insideBox(x, z)) break;
+      if (spots?.length) { const sp = spots[Math.floor(Math.random() * spots.length)]; x = sp[0] + (Math.random() - 0.5); z = sp[1] + (Math.random() - 0.5); }
+      else { x = (Math.random() - 0.5) * 2 * (HALF - 1.5); z = (Math.random() - 0.5) * 2 * (HALF - 1.5); }
+      if (Math.hypot(x - head.x, z - head.z) > 5 && !insideBox(x, z, spots ? 0.25 : 0.5)) break;
     }
     // the mix gets nastier as the waves go on
     const w = SV.wave, r = Math.random();
@@ -3519,7 +3699,7 @@ function updateSurvival(sdt) {
 
 // ------------------------------------------------------------ main menu (floating panel, pauses the game)
 let paused = false, played = false;
-const UI = { w: 1.7, h: 1.617, hover: -1, side: 0, follow: 0, head: 150, rowH: 67, help: -1, shop: false, cheat: false, gore: false };
+const UI = { w: 1.7, h: 1.617, hover: -1, side: 0, follow: 0, head: 150, rowH: 61, help: -1, shop: false, cheat: false, gore: false };
 UI.canvas = document.createElement('canvas'); UI.canvas.width = 1024; UI.canvas.height = 970;
 UI.tex = new THREE.CanvasTexture(UI.canvas); UI.tex.colorSpace = THREE.SRGBColorSpace;
 UI.mesh = new THREE.Mesh(new THREE.PlaneGeometry(UI.w, UI.h), new THREE.MeshBasicMaterial({ map: UI.tex }));
@@ -3538,7 +3718,8 @@ const UI_ROWS = [
   { label: () => 'SHOP', act: () => { UI.shop = true; } },
   { label: () => 'GET A SPAWN GUN', act: () => giveSpawnGun() },
   { label: () => 'DO NOT CLICK', act: () => { UI.cheat = true; } },
-  { label: () => net.on ? 'ROOM ' + net.code + ' · ' + (net.players.size + 1) + ' PLAYING · MIC ' + (!net.micOk ? 'NONE' : net.muted ? 'OFF' : 'ON') : 'MULTIPLAYER: HOST OR JOIN ON THE START SCREEN',
+  { label: () => 'QUIT TO MAIN MENU', act: () => quitToMenu() },
+  { label: () => net.on ? 'ROOM ' + net.code + ' · ' + (net.players.size + 1) + ' PLAYING · MIC ' + (!net.micOk ? 'NONE' : net.muted ? 'OFF' : 'ON') : 'MULTIPLAYER: FROM THE MAIN MENU',
     act: () => { if (net.on && net.micOk) setMuted(!net.muted); else sfx.beep(); } },
 ];
 // ---- gore level: four presets, or tune each part by hand (that makes it Custom)
@@ -3585,8 +3766,8 @@ applyGore();
 // the cheat bar behind DO NOT CLICK
 const CHEAT_ROWS = [
   { label: () => '◀  BACK TO MENU', act: () => { UI.cheat = false; } },
-  { label: () => 'INFINITE KILLS:  ' + (S.kills === Infinity ? 'ON' : 'OFF'), act: () => { S.kills = S.kills === Infinity ? 0 : Infinity; saveKills(); drawPanel(); } },
-  { label: () => 'To undo it, hit RESET KILLS on the wall panel.', act: () => {} },
+  { label: () => S.kills === Infinity ? 'INFINITE KILLS:  ON' : 'ENTER A CODE  (from the main menu)', act: () => { if (front && !front.active) note('Enter codes from the main menu: Settings, Enter a code', 3); } },
+  { label: () => 'RESET KILLS', act: () => { S.kills = 0; saveKills(); drawPanel(); sfx.beep(); } },
   { label: () => 'TEST LIMP ARM (left)', locked: () => S.maim === false, act: () => testArm(false) },
   { label: () => 'TEST LOST ARM (left)', locked: () => S.maim === false || !Dummy.gore.sever, act: () => testArm(true) },
   { label: () => 'HEAL MY ARMS AND LEGS', act: () => { healMe(); sfx.spawn(); } },
@@ -3695,8 +3876,42 @@ const HELP_ROWS = [
   { sel: true, label: () => 'PAGE ' + (UI.help + 1) + ' / ' + HELP.length, act: d => { UI.help = (UI.help + d + HELP.length) % HELP.length; } },
 ];
 const uiRows = () => UI.gore ? GORE_ROWS : UI.cheat ? CHEAT_ROWS : UI.shop ? SHOP_ROWS : UI.help >= 0 ? HELP_ROWS : UI_ROWS;
+// the pause menu in the same steel-plate style as the main menu, once logos.js is in
+let LG = null;
+const mmTmp = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+function drawMainMenuStyled() {
+  const g = UI.canvas.getContext('2d'), W = 1024, H = 970;
+  g.clearRect(0, 0, W, H);
+  UI.bg ??= LG.drawPanel(mmTmp(W, H), '');
+  g.drawImage(UI.bg, 0, 0);
+  const title = UI.gore ? 'GORE' : UI.cheat ? 'CHEATS' : UI.shop ? 'SHOP' : 'PAUSED', tc = mmTmp(W, 120);
+  LG.drawText(tc.getContext('2d'), title, W / 2, 70, 58, { align: 'center', fill: '#ece6de', track: 0.12 });
+  g.drawImage(tc, 0, 12);
+  g.fillStyle = '#a59d94'; g.font = '500 26px Roboto, Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(UI.shop || UI.cheat || UI.gore ? (UI.gore ? 'Pick a preset, or tune it yourself.' : UI.cheat ? 'You clicked it.' : 'Unlocked with kills. You have ' + fmtKills() + '.') : inVR ? 'point and pull the trigger · click a stick to close' : 'click to choose · M closes this menu', W / 2, 128);
+  if (UI.help >= 0 && !UI.shop && !UI.cheat && !UI.gore) {
+    const [ht, lines] = HELP[UI.help], top = UI.head + UI.rowH;
+    g.fillStyle = 'rgba(8,9,10,0.85)'; g.fillRect(50, top + 6, W - 100, UI.rowH * 9 - 12);
+    g.fillStyle = '#ff3b2a'; g.font = '800 46px Roboto, Helvetica, Arial, sans-serif'; g.fillText(ht, W / 2, top + 50);
+    g.fillStyle = '#ece6de'; g.font = '500 30px Roboto, Helvetica, Arial, sans-serif';
+    const gap = Math.min(60, (UI.rowH * 9 - 150) / lines.length);
+    lines.forEach((ln, i) => g.fillText(ln, W / 2, top + 118 + i * gap));
+  }
+  uiRows().forEach((r, i) => {
+    if (!r) return;
+    const y = UI.head + i * UI.rowH, hot = i === UI.hover, label = (r.sel ? '◀  ' : '') + r.label() + (r.sel ? '  ▶' : '');
+    const st = r.locked?.() ? 'disabled' : hot ? 'hover' : 'idle', key = label + '|' + st;
+    UI.plates ??= new Map();
+    let c = UI.plates.get(key);
+    if (!c) { c = LG.drawButton(mmTmp(W - 90, UI.rowH - 8), label, st); if (UI.plates.size > 200) UI.plates.clear(); UI.plates.set(key, c); }
+    g.drawImage(c, 45, y + 4);
+    if (r.swatch) { g.fillStyle = r.swatch(); g.fillRect(120, y + 18, 40, UI.rowH - 36); }
+  });
+  UI.tex.needsUpdate = true;
+}
 function drawMainMenu() {
   if (!UI.mesh.visible) return;
+  if (LG) return drawMainMenuStyled();
   const g = UI.canvas.getContext('2d'), W = 1024, H = 970;
   g.fillStyle = '#14171c'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#e8792b'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -4053,7 +4268,8 @@ function jump() {
 function playerPhysics(dt) {
   const head = headPos(), pad = 0.22;
   let ground = 0;
-  for (const b of world.boxes) {
+  for (const b of world.boxesNear(head.x, head.z)) {
+    if (b.min.y > P.y + 1.45) continue;   // overhead (a beam, a duct, the wall over a doorway): walk under it
     const x1 = head.x - (b.min.x - pad), x2 = (b.max.x + pad) - head.x, z1 = head.z - (b.min.z - pad), z2 = (b.max.z + pad) - head.z;
     if (x1 <= 0 || x2 <= 0 || z1 <= 0 || z2 <= 0) continue;
     if (P.y >= b.max.y - 0.3) { ground = Math.max(ground, b.max.y); continue; }   // on top of it, or a step low enough to walk up
@@ -4143,6 +4359,12 @@ function vrMove(dt) {
 
 addEventListener('keydown', e => {
   keys[e.code] = true;
+  if (front?.active) {
+    if (front.typing && (e.key.length === 1 || e.key === 'Backspace')) { e.preventDefault(); front.type(e.key); }
+    else if (e.code === 'Escape' && front.mode !== 'intro' && front.mode !== 'loading') front.menu();
+    else if (front.mode === 'intro' && !e.repeat) front.skip();
+    return;
+  }
   if (!started || inVR || e.repeat) return;
   if (e.code === 'BracketLeft') setHeight(S.height - 0.05);
   if (e.code === 'BracketRight') setHeight(S.height + 0.05);
@@ -4163,6 +4385,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 canvas.addEventListener('mousedown', e => {
+  if (front?.active) { if (e.button === 0) frontClick = true; return; }
   if (!started || inVR) return;
   sfx.init();
   if (e.button === 2) { desk.held ? drop(desk) : grab(desk); return; }
@@ -4200,14 +4423,88 @@ document.addEventListener('pointerlockchange', () => { locked = document.pointer
 document.addEventListener('pointerlockerror', () => { noLock = true; });
 
 // ------------------------------------------------------------ start / VR session
-function begin() {
-  if (started) return;
-  started = true;
-  sfx.init();
+// Into the game on map `key`, from the loading screen.
+function begin(key) {
+  const first = !started;
+  started = true; paused = false; played = true; UI.mesh.visible = false;
   $('screen').hidden = true;
-  setMap(S.map, true);
-  music.play(S.track);
-  openMenu();
+  music.stopMenu(1.5);
+  if (net.on && !net.host) key = S.map;   // the host picks the map
+  if (first || key !== S.map || !mapGroup) setMap(key, !(net.on && net.host)); else fullReset();
+  if (S.track >= 0) music.play(S.track);
+  rig.updateMatrixWorld(true);
+  renderer.compile(scene, camera);   // so the first look round doesn't stall
+}
+function toGame() { front.close(); hudKey = ''; $('hud').hidden = inVR; }
+function quitToMenu() {
+  closeMenu(); for (const h of [...vrHands, desk]) drop(h);
+  $('hud').hidden = true; if (locked) document.exitPointerLock?.();
+  if (SV.on) endSurvival();
+  music.stopAll(0.8); music.menuTheme(); sfx.ambience(null);
+  front.menu();
+}
+// the in-game menu's settings, for the main menu
+const SETTINGS_ROWS = [
+  { sel: true, label: () => 'MUSIC:  ' + trackName(), act: d => setTrack((S.track + 1 + (d || 1) + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
+  { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + (d || 1) * 0.1) },
+  { sel: true, label: () => 'HEIGHT:  ' + fmtHeight(), act: d => setHeight(S.height + (d || 1) * 0.05) },
+  { label: () => 'GORE:  ' + goreName(), act: () => front.list('GORE', GORE_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
+  { label: () => 'ENTER A CODE', act: () => front.keyboard('ENTER A CODE', '', 12, enterCode, () => front.list('SETTINGS', SETTINGS_ROWS)) },
+  { label: () => 'DO NOT CLICK', act: () => front.list('CHEATS', CHEAT_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS), 'You clicked it.') },
+];
+// secret codes
+function enterCode(v) {
+  const code = v.trim().toUpperCase();
+  if (code === 'IMRICH') { S.kills = Infinity; saveKills(); drawPanel(); sfx.spawn(); front.list('SETTINGS', SETTINGS_ROWS, undefined, 'Code accepted: infinite kills. Everything in the shop is yours.'); }
+  else { sfx.beep(); front.list('SETTINGS', SETTINGS_ROWS, undefined, 'That code does nothing.'); }
+}
+// ------------------------------------------------------------ multiplayer, from the main menu
+let mpName = '';
+try { mpName = localStorage.getItem('goreLabName') || ''; } catch { /* private mode */ }
+function mpScreen(msg) {
+  const rows = [
+    { label: () => 'NAME:  ' + (mpName || '(point here to type it)'), act: () => front.keyboard('YOUR NAME', mpName, 16, v => { mpName = v.trim(); try { localStorage.setItem('goreLabName', mpName); } catch { /* private */ } mpScreen(); }, () => mpScreen()) },
+    net.on ? { label: () => 'ROOM ' + net.code + '  ·  ' + (net.players.size + 1) + ' PLAYING  ·  MIC ' + (!net.micOk ? 'NONE' : net.muted ? 'OFF' : 'ON'), act: () => { if (net.micOk) setMuted(!net.muted); } }
+      : { label: () => 'HOST A GAME', act: () => mpGo(true) },
+    net.on ? { label: () => net.host ? 'PICK A MAP AND PLAY' : 'JOIN THEM: ' + MAPS[S.map].name.toUpperCase(), act: () => net.host ? front.maps() : front.load({ key: S.map, name: MAPS[S.map].name }) }
+      : { label: () => 'JOIN A GAME', act: () => front.keyboard('ROOM CODE', '', 4, v => mpGo(false, v), () => mpScreen()) },
+  ];
+  front.list('MULTIPLAYER', rows, () => front.menu(), msg ?? (net.on ? 'Room code: ' + net.code + '. Tell your friends.' : 'Pick a name, then host a game or join one.'));
+}
+async function mpGo(hosting, code = '') {
+  if (!mpName) { mpScreen('Type a name first.'); return; }
+  front.say(hosting ? 'Starting a room...' : 'Joining room ' + code + '...');
+  try {
+    if (hosting) await netHost(mpName); else await netJoin(mpName, code);
+    mpScreen(hosting ? 'Hosting! Your room code is ' + net.code + '.' : 'Joined room ' + net.code + '!');
+  } catch (e) { mpScreen('Could not ' + (hosting ? 'host' : 'join') + ': ' + (e.message || e.type || e)); }
+}
+// ------------------------------------------------------------ the front end
+front = new Front({
+  renderer, camera, rig, music,
+  mapsList: () => (net.on && !net.host ? [S.map] : MAP_KEYS).map(k => ({ key: k, name: MAPS[k].name, thumb: 'maps/' + k + '.jpg' })),
+  onPlay: key => begin(key), onEnter: () => toGame(),
+  onSettings: () => front.list('SETTINGS', SETTINGS_ROWS),
+  onShop: () => front.list('SHOP', SHOP_ROWS.slice(1).filter(Boolean), undefined, 'Unlocked with kills. You have ' + fmtKills() + '.'),
+  onHelp: () => front.text(HELP),
+  onMultiplayer: () => mpScreen(),
+  sound: { tick: () => sfx.tick(), hit: () => sfx.beep() },
+});
+let frontClick = false;
+function frontInput() {
+  if (inVR) return vrHands.map(h => {
+    h.glove.visible = !!h.src && h.ctrl.visible;
+    if (!h.src) return null;
+    h.ctrl.getWorldPosition(h.pos); h.ctrl.getWorldQuaternion(h.quat); readFingers(h);
+    placeGlove(h); restPose(h, 0.3);
+    const o = h.pos.clone(), d = NEG_Z.clone().applyQuaternion(h.quat);
+    const down = h.trigger && !h.frontWas; h.frontWas = h.trigger;
+    return { o, d, down, vr: true };
+  });
+  camera.updateMatrixWorld();
+  const o = camera.getWorldPosition(new V3()), d = new V3(mouseN.x, mouseN.y, 0.5).unproject(camera).sub(o).normalize();
+  const down = frontClick; frontClick = false;
+  return [{ o, d, down }];
 }
 // ------------------------------------------------------------ multiplayer lobby + messages
 net.getMap = () => S.map;
@@ -4218,7 +4515,7 @@ net.onPlayers = (kind, info) => {
   drawMainMenu();
 };
 net.onStatus = st => {
-  $('mpStatus').textContent = st;
+  if (front?.active) front.say(st);
   if (started && !net.on) { for (const id of [...remotes.keys()]) removeRemote(id); banner('DISCONNECTED', st, 3); drawMainMenu(); }
 };
 let dmgCount = 0, dmgSince = 0;
@@ -4247,56 +4544,64 @@ net.onFx = m => {
   const a = tv.fromArray(m.a);
   for (let i = 0; i + 2 < m.e.length; i += 3) tracer(a, tv2.fromArray(m.e, i));
 };
-try { $('mpName').value = localStorage.getItem('goreLabName') || ''; } catch { /* private mode */ }
-async function mpStart(hosting) {
-  const name = $('mpName').value.trim().slice(0, 16);
-  if (!name) { $('mpStatus').textContent = 'Type a username first.'; $('mpName').focus(); return; }
-  try { localStorage.setItem('goreLabName', name); } catch { /* private mode */ }
-  for (const id of ['mpHost', 'mpJoin', 'mpName', 'mpCode']) $(id).disabled = true;
-  try {
-    if (hosting) await netHost(name); else await netJoin(name, $('mpCode').value);
-    $('mpStatus').textContent = (hosting ? 'Hosting! Your room code is ' + net.code + '. Tell your friends, then' : 'Joined room ' + net.code + '! Now') + ' press Enter VR or Play on desktop.';
-    if (hosting) { $('mpCode').value = net.code; }
-    $('mpCodeBig').textContent = net.code; $('mpCodeBig').hidden = false;
-  } catch (e) {
-    $('mpStatus').textContent = 'Could not ' + (hosting ? 'host' : 'join') + ': ' + (e.message || e.type || e);
-    for (const id of ['mpHost', 'mpJoin', 'mpName', 'mpCode']) $(id).disabled = false;
-  }
-}
-$('mpHost').addEventListener('click', () => mpStart(true));
-$('mpJoin').addEventListener('click', () => mpStart(false));
-$('mpCode').addEventListener('keydown', e => { if (e.key === 'Enter') mpStart(false); });
-$('playDesktop').addEventListener('click', () => { begin(); $('hud').hidden = false; });
-$('enterVR').addEventListener('click', async () => {
-  try {
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
-    begin();
-    session.addEventListener('end', () => {
-      inVR = false; drop(vrHands[0]); drop(vrHands[1]);
-      for (const h of vrHands) h.glove.visible = false;
-      camera.position.set(0, 1.65, 0); rig.rotation.y = 0; rig.position.y = 0; yaw = pitch = 0;
-      $('hud').hidden = false; resize();
-    });
-    await renderer.xr.setSession(session);
-    drop(desk); inVR = true; freecam = false; desk.glove.visible = false;
+// The start page in the game's own style: the warning on a steel panel and the
+// button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
+import('./logos.js?v=48').then(Lg => {
+  LG = Lg;
+  const W = 1600, c = document.createElement('canvas'), ps = [...$('warning').querySelectorAll('p, small')].map(e => e.textContent.trim());
+  let g = c.getContext('2d'), y = 0, draw = false;
+  const x0 = 120, maxW = W - 2 * x0;
+  const para = (text, px, col, weight = 500, gap = 1.42) => {
+    g.font = `${weight} ${px}px Roboto, "Helvetica Neue", Arial, sans-serif`; g.fillStyle = col; g.textBaseline = 'top'; g.textAlign = 'left';
+    let line = '';
+    for (const w of text.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { if (draw) g.fillText(line, x0, y); y += px * gap; line = w; } else line = t; }
+    if (line) { if (draw) g.fillText(line, x0, y); y += px * gap; }
+    y += px * 0.6;
+  };
+  const text = () => { para(ps[0], 46, '#ece6de'); para(ps[1], 46, '#ece6de', 700); para(ps[2] ?? '', 36, '#9a938b', 400); };
+  // measure first, then size the panel to fit
+  text();
+  const head = 208, H = Math.ceil(head + 62 + y + 40); c.width = W; c.height = H;
+  Lg.drawPanel(c, 'CONTENT WARNING');
+  g = c.getContext('2d'); y = head * Math.min(1, H / 1200) + 62; draw = true; text();
+  const w = $('warning'); w.classList.add('drawn'); c.setAttribute('aria-hidden', 'true'); w.prepend(c);
+  const b = $('start'), plate = st => { const k2 = document.createElement('canvas'); k2.width = 1024; k2.height = 192; Lg.drawButton(k2, 'TAP TO START', st); return 'url(' + k2.toDataURL() + ')'; };
+  const idle = plate('idle'), hover = plate('hover');
+  b.classList.add('drawn'); b.style.backgroundImage = idle;
+  b.addEventListener('pointerenter', () => { b.style.backgroundImage = hover; });
+  b.addEventListener('pointerleave', () => { b.style.backgroundImage = idle; });
+}).catch(() => {});
+// Tap to start: the browser won't play sound or go into VR before you press
+// something. With a headset there, it goes straight into VR for the intro.
+let xrOK = false;
+navigator.xr?.isSessionSupported?.('immersive-vr').then(ok => {
+  xrOK = ok;
+  $('vrNote').textContent = ok ? 'Headset found: it starts in VR.' : 'No headset found: playing on this screen.';
+}).catch(() => {});
+async function enterVR() {
+  const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+  session.addEventListener('end', () => {
+    inVR = false; drop(vrHands[0]); drop(vrHands[1]);
     for (const h of vrHands) h.glove.visible = false;
-    $('hud').hidden = true;
-    rig.position.set(0, S.height, 1.5); rig.rotation.y = 0;
-    UI.follow = 30;   // keep the menu in front until the headset pose arrives
-    camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
-  } catch (err) {
-    $('vrNote').textContent = 'Could not start VR: ' + err.message;
-  }
-});
-if (navigator.xr?.isSessionSupported) {
-  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
-    $('enterVR').disabled = !ok;
-    if (!ok) $('vrNote').textContent = 'No VR headset detected in this browser. Open this page in the Quest browser to play in VR.';
-  }).catch(() => {});
-} else {
-  $('enterVR').disabled = true;
-  $('vrNote').textContent = 'This browser has no WebXR. Open this page in the Quest browser to play in VR.';
+    camera.position.set(0, 1.65, 0); rig.rotation.y = 0; rig.position.y = 0; yaw = pitch = 0;
+    $('hud').hidden = !started || front.active; resize();
+  });
+  await renderer.xr.setSession(session);
+  drop(desk); inVR = true; freecam = false; desk.glove.visible = false;
+  for (const h of vrHands) h.glove.visible = false;
+  $('hud').hidden = true;
+  rig.position.set(0, S.height, 1.5); rig.rotation.y = 0;
+  UI.follow = 30;   // keep the in-game menu in front until the headset pose arrives
+  camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
 }
+$('start').addEventListener('click', async () => {
+  sfx.init();
+  const vr = xrOK ? enterVR() : null;   // (asked for right away, while the tap still counts)
+  $('screen').hidden = true;
+  if (vr) { try { await vr; } catch (err) { console.warn('VR', err); } }
+  if (!inVR) { camera.position.set(0, 1.65, 0); camera.rotation.set(0, 0, 0); yaw = pitch = 0; }
+  front.intro();
+});
 
 function resize() {
   if (renderer.xr.isPresenting) return;
@@ -4307,8 +4612,17 @@ addEventListener('resize', resize); resize();
 
 // ------------------------------------------------------------ main loop
 let last = 0, acc = 0;
+let handsInFront = false;
 function frame(time) {
   const dt = Math.min(0.05, (time - last) / 1000 || 0.016); last = time;
+  if (!front?.active && handsInFront) { handsInFront = false; for (const h of vrHands) scene.add(h.glove); }
+  if (front?.active) {
+    rig.updateMatrixWorld(true);
+    if (!handsInFront) { handsInFront = true; for (const h of vrHands) front.scene.add(h.glove); }
+    front.update(dt, frontInput());
+    renderer.render(front.scene, camera);
+    return;
+  }
   if (started) {
     if (inVR) vrMove(dt); else desktopMove(dt);
     rig.updateMatrixWorld(true);
@@ -4339,7 +4653,7 @@ function frame(time) {
     $('spawnHud').hidden = !(spawnDotOn && !inVR);
     // touching a panel button with a hand presses it
     if (inVR) for (const h of vrHands) {
-      const i = h.active && !h.lost && !h.limp && Math.abs(h.pos.x - PANEL.x) < 0.1 ? panelIndex(h.pos.y, h.pos.z) : -1;
+      const i = panelGroup.visible && h.active && !h.lost && !h.limp && Math.abs(h.pos.x - PANEL.x) < 0.1 ? panelIndex(h.pos.y, h.pos.z) : -1;
       if (i !== -1 && i !== h.touching) press(i);
       h.touching = i;
     }
@@ -4360,6 +4674,8 @@ function frame(time) {
     for (const d of dummies) d.sync();
     bodyFalls(dt);
     syncItems();
+    if (items.list.length) { items.disturb(world.particles); items.update(dt); itemHits(); }
+    updateNav(dt);
     for (const t of tools) {
       if (t.flashT > 0 && (t.flashT -= dt) <= 0) t.flash.visible = false;
       if (t.stuck) { updateStuck(t); continue; }
@@ -4408,5 +4724,5 @@ function frame(time) {
 renderer.setAnimationLoop(frame);
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, get front() { return front; }, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

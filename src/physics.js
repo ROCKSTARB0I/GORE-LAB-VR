@@ -6,6 +6,9 @@ import * as THREE from '../vendor/three.module.js';
 export let HALF = 8;          // half the width of the play area; each map sets its own
 export function setHalf(v) { HALF = v; }
 export const WALL_H = 5;
+// how high things can go on this map (a basement has a low ceiling)
+export let CEIL = WALL_H;
+export function setCeil(v) { CEIL = v; }
 export const TICK = 1 / 90;   // real seconds per physics tick
 
 export class Particle {
@@ -24,6 +27,7 @@ export class Particle {
   setVelocity(v, h) { this.prev.copy(this.pos).addScaledVector(v, -h); }
 }
 
+const NONE = [];
 export class World {
   constructor() {
     this.particles = [];
@@ -38,6 +42,24 @@ export class World {
   get dt() { return TICK * this.scale; }
 
   add(p) { this.particles.push(p); return p; }
+  // The solid boxes near a spot. A big map has hundreds, so they're kept in a grid of
+  // 2 m cells (rebuilt whenever the list changes); each cell knows every box within
+  // half a metre of it.
+  boxesNear(x, z) {
+    const B = this.boxes;
+    if (this._gridOf !== B || this._gridN !== B.length) {
+      this._gridOf = B; this._gridN = B.length; this._grid = new Map();
+      for (const b of B) {
+        for (let i = Math.floor((b.min.x - 0.5) / 2); i <= Math.floor((b.max.x + 0.5) / 2); i++)
+          for (let k = Math.floor((b.min.z - 0.5) / 2); k <= Math.floor((b.max.z + 0.5) / 2); k++) {
+            const key = (i + 2048) * 4096 + k + 2048;
+            let c = this._grid.get(key); if (!c) this._grid.set(key, c = []);
+            c.push(b);
+          }
+      }
+    }
+    return this._grid.get((Math.floor(x / 2) + 2048) * 4096 + Math.floor(z / 2) + 2048) ?? NONE;
+  }
   stick(a, b, opts = {}) {
     const s = { a, b, len: opts.len ?? a.pos.distanceTo(b.pos), min: !!opts.min, body: opts.body ?? null, dead: false };
     this.sticks.push(s);
@@ -103,9 +125,9 @@ export class World {
       else if (pos.x < -lim) { const v = pos.x - prev.x; pos.x = -lim; prev.x = -lim + v * p.bounce; }
       if (pos.z > lim) { const v = pos.z - prev.z; pos.z = lim; prev.z = lim + v * p.bounce; }
       else if (pos.z < -lim) { const v = pos.z - prev.z; pos.z = -lim; prev.z = -lim + v * p.bounce; }
-      if (pos.y > WALL_H - r) { pos.y = WALL_H - r; prev.y = pos.y; }
+      if (pos.y > CEIL - r) { pos.y = CEIL - r; prev.y = pos.y; }
 
-      for (const b of this.boxes) {
+      for (const b of this.boxesNear(pos.x, pos.z)) {
         const x1 = pos.x - (b.min.x - r), x2 = (b.max.x + r) - pos.x;
         const y1 = pos.y - (b.min.y - r), y2 = (b.max.y + r) - pos.y;
         const z1 = pos.z - (b.min.z - r), z2 = (b.max.z + r) - pos.z;

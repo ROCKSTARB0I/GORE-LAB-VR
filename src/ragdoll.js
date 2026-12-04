@@ -2,12 +2,12 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=47';
-import { Vitals } from './vitals.js?v=47';
-import { Peel } from './skin.js?v=47';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=47';
-import { ANATOMY } from './insides.js?v=47';
-import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=47';
+import { Particle, HALF, segSeg } from './physics.js?v=48';
+import { Vitals } from './vitals.js?v=48';
+import { Peel } from './skin.js?v=48';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=48';
+import { ANATOMY } from './insides.js?v=48';
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=48';
 
 // rest pose, facing +Z
 const REST = {
@@ -706,7 +706,7 @@ export class Dummy {
     if (this.state === 'dying') { if (Math.random() < h * 1.5) this.wanderYaw = this.yaw + (Math.random() - 0.5) * 1.2; want = this.wanderYaw; speed = 0.35; }
     else if (this.panic) { if (Math.random() < h * 2) this.wanderYaw = Math.random() * 6.28; want = this.wanderYaw; speed = 2.0; }
     else if (this.goal) { want = Math.atan2(dx, dz); speed = dist > 0.35 ? 1.3 * this.speed : 0; }
-    else if (hostile) { want = Math.atan2(dx, dz); speed = dist > (this.gunner ? 5 : 0.95 * this.s) ? 1.15 * this.speed : 0; }
+    else if (hostile) { want = this.steer ? Math.atan2(this.steer.x - P.pelvis.pos.x, this.steer.z - P.pelvis.pos.z) : Math.atan2(dx, dz); speed = dist > (this.gunner ? 5 : 0.95 * this.s) ? 1.15 * this.speed : 0; }
     else {
       this.wanderT -= h;
       if (this.wanderT <= 0) { this.wanderT = 2 + Math.random() * 4; this.wandering = Math.random() < 0.5; this.wanderYaw = Math.random() * Math.PI * 2; }
@@ -725,6 +725,15 @@ export class Dummy {
     const lim = HALF - 0.5;
     if (Math.abs(this.root.x) > lim || Math.abs(this.root.z) > lim) { this.wanderYaw += Math.PI; this.wanderT = 3; }
     this.root.x = Math.max(-lim, Math.min(lim, this.root.x)); this.root.z = Math.max(-lim, Math.min(lim, this.root.z));
+    // walls and furniture: walk round them, not through
+    for (const b of this.world.boxesNear(this.root.x, this.root.z)) {
+      if (b.max.y < 0.45 || b.min.y > 1.6) continue;
+      const r = 0.22 * this.s, x1 = this.root.x - (b.min.x - r), x2 = b.max.x + r - this.root.x, z1 = this.root.z - (b.min.z - r), z2 = b.max.z + r - this.root.z;
+      if (x1 <= 0 || x2 <= 0 || z1 <= 0 || z2 <= 0) continue;
+      const m = Math.min(x1, x2, z1, z2);
+      if (m === x1) this.root.x -= x1; else if (m === x2) this.root.x += x2; else if (m === z1) this.root.z -= z1; else this.root.z += z2;
+      if (!hostile) { this.wanderYaw += Math.PI * (0.5 + Math.random()); this.wanderT = 2; }
+    }
     this.phase += speed * h * 3.4;
     this.moveAmt += ((speed > 0.05 ? 1 : 0) - this.moveAmt) * Math.min(1, h * 6);
 

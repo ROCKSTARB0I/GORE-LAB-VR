@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=47';
+import { buffers, warm } from './sfxgen.js?v=48';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -108,7 +108,7 @@ function loop(name) {
 }
 
 export const sfx = {
-  init() { ctx(); loadVoices(); loadChainsaw(); },
+  init() { ctx(); loadVoices(); loadChainsaw(); mfMeta(); },
   // pos: where the gun is (other players and enemies); your own guns are right at your hands
   shot(kind, pos) { play(GUN_SOUND[kind] ?? 'pistol', pos, kind === 'minigun' ? 0.75 : 1, 1, kind === 'minigun' ? 0.08 : 0.04); },
   squish(pos) { play('squish', pos, 0.8); },
@@ -271,14 +271,80 @@ function mSchedule() {
     mNext += sd * (s16 % 2 ? 1 - sw : 1 + sw); mStep++;
   }
 }
+// ---------------------------------------------------------------- recorded music
+// The intro, the menu theme and the in-game songs are recordings (music/tracks.json).
+// Until that list has loaded, or if it's missing, the old generated tracks play.
+const MF = { meta: null, metaP: null, bufs: new Map(), song: null, menu: null, intro: null };
+function ensureMusic() { ctx(); if (!musicGain) { musicGain = ac.createGain(); musicGain.connect(ac.destination); } musicGain.gain.value = mVol * 0.7; }
+function mfMeta() {
+  return MF.metaP ??= fetch('music/tracks.json').then(r => r.ok ? r.json() : null).then(j => { MF.meta = j; if (j?.tracks?.length) music.onTracks?.(); return j; }).catch(() => null);
+}
+function mfBuf(file) {
+  if (!MF.bufs.has(file)) MF.bufs.set(file, fetch('music/' + file).then(r => { if (!r.ok) throw new Error(file); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)).catch(() => null));
+  return MF.bufs.get(file);
+}
+function mfStart(buf, { loopStart = 0, loopEnd = 0, when = 0, gain = 1, fade = 0.03 } = {}) {
+  ensureMusic();
+  const src = ac.createBufferSource(), g = ac.createGain(), t = Math.max(ac.currentTime, when);
+  src.buffer = buf;
+  if (loopEnd > loopStart) { src.loop = true; src.loopStart = loopStart; src.loopEnd = loopEnd; }
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fade);
+  src.connect(g).connect(musicGain); src.start(t);
+  return { src, g };
+}
+function mfStop(h, fade = 0.5) {
+  if (!h || !ac) return;
+  const t = ac.currentTime;
+  h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0, t + fade);
+  try { h.src.stop(t + fade + 0.05); } catch { /* already stopped */ }
+}
+const fileTracks = () => MF.meta?.tracks?.length ? MF.meta.tracks : null;
 export const music = {
-  tracks: TRACKS.map(t => ({ name: t.name })),
+  get tracks() { return fileTracks() ?? TRACKS.map(t => ({ name: t.name })); },
+  onTracks: null,
+  load() { ctx(); return mfMeta(); },
+  // the boot intro: resolves to when it started on the audio clock, and its cues (null: no recording)
+  async intro() {
+    const j = await mfMeta();
+    if (!j?.intro) return null;
+    const [ib, mb] = await Promise.all([mfBuf(j.intro.file), j.menu ? mfBuf(j.menu.file) : null]);
+    if (!ib) return null;
+    this.stopAll(0.05);
+    const t0 = ac.currentTime + 0.12, at = j.intro.menuAt ?? 19.2;
+    MF.intro = mfStart(ib, { when: t0, fade: 0.005 });
+    if (mb) MF.menu = mfStart(mb, { when: t0 + at, loopStart: j.menu.loopStart, loopEnd: j.menu.loopEnd, fade: 0.005, gain: j.menu.gain ?? 1 });
+    return { t0, cues: j.intro.cues ?? [4.8, 9.6, 14.4], menuAt: at };
+  },
+  // straight into the menu theme (skipping the intro, or back from a game)
+  async menuTheme() {
+    const j = await mfMeta();
+    if (!j?.menu) return;
+    if (MF.menu) { mfStop(MF.intro, 0.6); MF.intro = null; return; }
+    const mb = await mfBuf(j.menu.file);
+    if (!mb || MF.menu) return;
+    mfStop(MF.song, 0.4); MF.song = null; clearInterval(mTimer); mTimer = null; mCur = -1;
+    if (mBus) mBus.gain.setTargetAtTime(0, ac.currentTime, 0.1);
+    MF.menu = mfStart(mb, { loopStart: j.menu.loopStart, loopEnd: j.menu.loopEnd, fade: 1.2, gain: j.menu.gain ?? 1 });
+  },
+  stopMenu(fade = 1) { mfStop(MF.intro, fade); mfStop(MF.menu, fade); MF.intro = MF.menu = null; },
+  stopAll(fade = 0.3) { this.stopMenu(fade); mfStop(MF.song, fade); MF.song = null; },
+  now() { return ac ? ac.currentTime : 0; },
   get current() { return mCur; },
   get buses() { return mBuses; },
   get volume() { return mVol; },
   setVolume(v) { mVol = Math.max(0, Math.min(1, Math.round(v * 10) / 10)); if (musicGain) musicGain.gain.value = mVol * 0.7; },
   play(i) {
     clearInterval(mTimer); mTimer = null; mCur = -1;
+    mfStop(MF.song, 0.4); MF.song = null;
+    const ft = fileTracks();
+    if (ft) {
+      if (mBus) { const old = mBus; mBus = null; old.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { old.disconnect(); mBuses--; }, 200); }
+      const tr = ft[i];
+      if (!tr) return;
+      ensureMusic(); mCur = i;
+      mfBuf(tr.file).then(b => { if (b && mCur === i && !MF.song) MF.song = mfStart(b, { loopStart: tr.loopStart, loopEnd: tr.loopEnd, gain: tr.gain ?? 1, fade: 0.8 }); });
+      return;
+    }
     // Only one track is ever audible: each track plays into its own bus, and
     // the old bus is silenced and unplugged before the next one starts, so
     // notes that were already ringing or queued can't overlap the new track.
@@ -473,9 +539,44 @@ function cricket(pan) {
     o.connect(g).connect(p); o.start(t); o.stop(t + 0.04);
   }
 }
+// Recorded ambience beds (sfx/amb/), one per map, looping under everything.
+// Until a map has one, the old generated birds and crickets play.
+const AMB = { meta: null, metaP: null, bufs: new Map(), cur: null, want: null };
+function ambMeta() { return AMB.metaP ??= fetch('sfx/amb/amb.json').then(r => r.ok ? r.json() : null).catch(() => null); }
+function ambStop(fade = 1.2) {
+  const h = AMB.cur; AMB.cur = null;
+  if (!h) return;
+  const t = ac.currentTime; h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0, t + fade);
+  try { h.src.stop(t + fade + 0.05); } catch { /* stopped */ }
+}
+async function ambFile(kind) {
+  const j = await ambMeta(), m = j?.[kind];
+  if (!m || AMB.want !== kind) return false;
+  if (!AMB.bufs.has(m.file)) AMB.bufs.set(m.file, fetch('sfx/amb/' + m.file).then(r => r.ok ? r.arrayBuffer() : null).then(b => b && ac.decodeAudioData(b)).catch(() => null));
+  const buf = await AMB.bufs.get(m.file);
+  if (!buf || AMB.want !== kind) return !!buf;
+  ambStop(0.8);
+  const src = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime;
+  src.buffer = buf; src.loop = true;
+  if (m.loopEnd > m.loopStart) { src.loopStart = m.loopStart; src.loopEnd = m.loopEnd; }
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime((m.gain ?? 1) * 0.8, t + 2.5);
+  src.connect(g).connect(ac.destination); src.start(t, m.loopStart ?? 0);
+  AMB.cur = { src, g, kind };
+  return true;
+}
 sfx.ambience = (kind) => {
   clearTimeout(ambTimer); ambTimer = null;
-  if (!ac || !kind) return;
+  AMB.want = kind ?? null;
+  if (!ac) return;
+  if (AMB.cur?.kind === kind) return;
+  ambStop();
+  if (!kind) return;
+  // a recording if there is one; the generated birds and crickets only if not
+  ambFile(kind).then(ok => { if (!ok && AMB.want === kind) synthAmb(kind); });
+};
+function synthAmb(kind) {
+  clearTimeout(ambTimer); ambTimer = null;
+  if (kind !== 'birds' && kind !== 'crickets') return;
   const next = () => {
     if (kind === 'birds') {
       const n = 1 + Math.floor(Math.random() * 2);

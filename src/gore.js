@@ -1,7 +1,7 @@
 // Blood droplets, splat decals, bleeding stumps and gib chunks.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H } from './physics.js?v=47';
-import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=47';
+import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=48';
+import { chunkGeo, chunkMat, splatGeo, floorSpatMat } from './insides.js?v=48';
 
 const N_DROPS = 800, N_DECALS = 900, N_GIBS = 48, N_FIRE = 360;
 const fireCol = new THREE.Color();
@@ -214,12 +214,19 @@ export class Gore {
       else if (P[a + 2] > lim) { P[a + 2] = lim; surf = 1; }
       else if (P[a] < -lim) { P[a] = -lim; surf = 2; }
       else if (P[a] > lim) { P[a] = lim; surf = 3; }
-      else if (P[a + 1] > WALL_H) surf = 5;
+      else if (P[a + 1] > CEIL) surf = 5;
       else {
-        for (const b of this.world.boxes) {
-          if (V[a + 1] < 0 && P[a] > b.min.x && P[a] < b.max.x && P[a + 2] > b.min.z && P[a + 2] < b.max.z && P[a + 1] < b.max.y + 0.006 && P[a + 1] > b.min.y) {
-            P[a + 1] = b.max.y + 0.006; surf = 4;
-          }
+        for (const b of this.world.boxesNear(P[a], P[a + 2])) {
+          if (!(P[a] > b.min.x && P[a] < b.max.x && P[a + 2] > b.min.z && P[a + 2] < b.max.z && P[a + 1] < b.max.y + 0.006 && P[a + 1] > b.min.y)) continue;
+          // into the top, or splashed on whichever side it came through
+          const top = b.max.y + 0.006 - P[a + 1], dx0 = P[a] - b.min.x, dx1 = b.max.x - P[a], dz0 = P[a + 2] - b.min.z, dz1 = b.max.z - P[a + 2];
+          const side = Math.min(dx0, dx1, dz0, dz1);
+          if (V[a + 1] < 0 && top < side + 0.02) { P[a + 1] = b.max.y + 0.006; surf = 4; }
+          else if (side === dx0) { P[a] = b.min.x - 0.006; surf = 3; }
+          else if (side === dx1) { P[a] = b.max.x + 0.006; surf = 2; }
+          else if (side === dz0) { P[a + 2] = b.min.z - 0.006; surf = 1; }
+          else { P[a + 2] = b.max.z + 0.006; surf = 0; }
+          break;
         }
       }
       if (surf >= 0 || this.life[i] <= 0) {
