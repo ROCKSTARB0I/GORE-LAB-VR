@@ -1,20 +1,21 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=50';
-import { Dummy, faceTex } from './ragdoll.js?v=50';
-import { Gore } from './gore.js?v=50';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=50';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=50';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=50';
-import { hasWeapon, buildWeapon } from './weapons.js?v=50';
-import { setCutRenderer, warmCuts } from './cut.js?v=50';
-import { Front } from './front.js?v=50';
-import { MapKit, setItemTransform } from './mapkit.js?v=50';
-import { Items } from './items.js?v=50';
-import * as AV from './avatar.js?v=50';
-import * as TVM from './tv.js?v=50';
-import { sfx, music } from './audio.js?v=50';
-import { Explosions } from './explode.js?v=50';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=50';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=51';
+import { Dummy, faceTex } from './ragdoll.js?v=51';
+import { Gore } from './gore.js?v=51';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=51';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=51';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=51';
+import { hasWeapon, buildWeapon } from './weapons.js?v=51';
+import { setCutRenderer, warmCuts } from './cut.js?v=51';
+import { Front } from './front.js?v=51';
+import { MapKit, setItemTransform } from './mapkit.js?v=51';
+import { Items } from './items.js?v=51';
+import * as AV from './avatar.js?v=51';
+import * as TVM from './tv.js?v=51';
+import { sfx, music } from './audio.js?v=51';
+import { score } from './score.js?v=51';
+import { Explosions } from './explode.js?v=51';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=51';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -22,14 +23,21 @@ const $ = id => document.getElementById(id);
 
 // ------------------------------------------------------------ renderer / scene
 const canvas = $('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType('local-floor');
+// boot.js made the renderer (and put you in VR) and is showing the loading screen;
+// each big step below hands it a frame first so the progress bar moves.
+const BOOT = window.__boot ?? {};
+const renderer = BOOT.renderer ?? new THREE.WebGLRenderer({ canvas, antialias: true });
+if (!BOOT.renderer) { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); }
+const step = (k, what) => BOOT.step?.(k, what);
+await step(0.06, 'Sharpening the tools');
 makeToolMats(renderer);
+await step(0.14, 'Painting the insides');
 bakeInsides(renderer);   // draw the textures for wounds, organs and cut faces
+await step(0.32, 'Preparing the cuts');
 setCutRenderer(renderer); warmCuts();
+await step(0.4, 'Growing your hands');
 AV.initAvatar(renderer);   // build and paint the realistic hands, body and head (cached after the first time)
+await step(0.55, 'Building the world');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x20242b);
@@ -428,7 +436,7 @@ function setMap(key, fromNet = false) {
   if (net.on && net.host) send({ t: 'map', map: key });
   const def = MAPS[key];
   setHalf(def.half ?? 8); setCeil(def.ceil ?? WALL_H);
-  sfx.ambience?.(def.amb);
+  sfx.ambience?.(S.follow ? null : def.amb);
   sfx.reverb(def.verb ?? null);
   scene.fog = def.fog ? new THREE.Fog(def.fog[0], def.fog[1], def.fog[2]) : null;
   if (mapGroup) {
@@ -472,6 +480,7 @@ function fullReset() {
   if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
   else { spawnBarrel(3.5, -5.5); spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4); }
   P.hp = 100;
+  P.y = 0; P.vy = 0; P.vx = 0; P.vz = 0; P.onGround = true; world._gridOf = null;   // feet on the floor, not on whatever you were standing on before
   // in multiplayer everyone starts on their own spot instead of inside each other
   const slot = net.on ? net.color : 0, r = tv.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw)), back = tv2.set(Math.sin(START.yaw), 0, Math.cos(START.yaw));
   rig.position.set(START.x, S.height + P.y, START.z).addScaledVector(r, net.on ? (slot % 4 - 1.5) * 1.1 : 0).addScaledVector(back, net.on ? Math.floor(slot / 4) * 1.1 : 0);
@@ -497,7 +506,7 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=50').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=51').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -608,6 +617,47 @@ function setupTVs() {
   });
   if (!tvSets.length && theTV?.on) theTV.power(false);
 }
+// ---- what Ambient Following hears: a look round four times a second
+const SNAP = { inGame: false, threat: 0, boss: false, bossKilled: false, hp: 100, dead: false, corpses: 0, living: 0, dark: 0, blood: 0, sv: false, svInter: 0 };
+let snapT = 0, bossRef = null;
+function scoreTick(dt) {
+  if (!score.on) return;
+  if ((snapT -= dt) <= 0) {
+    snapT = 0.25;
+    const h = headPos(), hunt = S.hostile;
+    let threat = 0, corpses = 0, living = 0, boss = null;
+    for (const d of dummies) {
+      const dist = d.p.chest.pos.distanceTo(h);
+      if (!d.alive) { if (dist < 9) corpses++; continue; }
+      if (d.fireT > 0) score.feel('burn', 0.25);
+      if (d.vit && d.vit.blood < 0.8 && dist < 3) score.feel('bleed', 0.25);   // someone bleeding out at your feet
+      if ((hunt || d.aggro) && d.state !== 'down' && d.state !== 'dying') {
+        threat += Math.max(0, 1 - dist / 14) * (d.boss || d.type === 'giant' ? 1.6 : 1);
+        if ((d.boss || d.type === 'giant' || d.type === 'bomber') && dist < 22) boss = d;
+      } else if (dist < 6) living++;
+    }
+    for (const hd of [...vrHands, desk]) if (hd.held?.type === 'particle') score.feel('hold', 0.25);
+    SNAP.bossKilled = !!bossRef && !bossRef.alive; bossRef = boss;
+    Object.assign(SNAP, { inGame: started && !front?.active, threat: Math.min(1, threat), boss: !!boss, hp: P.hp, dead: P.dead, corpses, living,
+      dark: MAPS[S.map]?.dark || S.map === 'basement' ? 1 : 0, sv: SV.on, svInter: SV.inter ?? 0 });
+  }
+  score.update(dt, SNAP);
+}
+// the moments that get a stinger, straight from the bodies
+{
+  const wrap = (m, f) => { const o = Dummy.prototype[m]; if (!o) return; Dummy.prototype[m] = function (...a) { const was = this.alive, r = o.apply(this, a); if (score.on) { try { f(this, was, r, a); } catch { /* the music must never break the game */ } } return r; }; };
+  wrap('die', (d, was) => { if (was && !d.alive) score.event(d.headGone || d.bone.head.severed || d.split ? 'killbig' : 'kill'); });
+  for (const m of ['sever', 'ripLimb', 'cutLimbAt', 'sawOff']) wrap(m, (d, was, r) => { if (r !== false) score.event('dismember'); });
+  for (const m of ['ripHead', 'explodeHead']) wrap(m, () => score.event('decap'));
+  wrap('cutHead', d => score.event(d.headGone || d.bone.head.severed ? 'decap' : 'gore'));
+  for (const m of ['disembowel', 'ripHeart', 'crushOrgan']) wrap(m, (d, was, r) => { if (r !== false) { score.event('organ'); score.event('gore'); } });
+  for (const m of ['splitWaist', 'splitVertical', 'cleave', 'cutTrunk']) wrap(m, (d, was, r) => { if (r !== false) score.event('gore'); });
+  wrap('slitThroat', (d, was, r) => { if (r !== false) score.event('slit'); });
+  for (const m of ['breakBone', 'snapNeck', 'crushHead', 'crackHead']) wrap(m, (d, was, r) => { if (r !== false) score.event('bone'); });
+  wrap('ignite', (d, was) => { if (was) score.event('scream'); });
+  wrap('pinch', (d, was, r) => { if (r) score.event('peel', 0.5); });
+  wrap('hit', (d, was, r, a) => { if (was) score.event('hit', Math.min(1, (a[1] || 0) / 30)); });
+}
 function updateTVs(dt, time) {
   if (!tvSets.length || !theTV) return;
   const head = headPos(); let near = null, nd = Infinity;
@@ -658,9 +708,21 @@ function itemHits() {
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
-try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
-function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false })); } catch { /* ignore */ } }
-function setTrack(i) { S.track = i; music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
+try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'follow']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
+function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow })); } catch { /* ignore */ } }
+// picking a track turns Ambient Following off (you've chosen your music)
+function setTrack(i) { S.track = i; if (S.follow) setFollow(false, true); else if (started) music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
+// AMBIENT FOLLOWING: the live film score takes over every bit of music but the TV's
+function setFollow(on, quiet = false) {
+  S.follow = !!on; saveSettings();
+  score.enable(S.follow);
+  if (started && !front?.active) {
+    if (S.follow) { music.stopAll(1.2); sfx.ambience?.(null); }
+    else { sfx.ambience?.(MAPS[S.map]?.amb); if (S.track >= 0) music.play(S.track); }
+  }
+  if (!quiet) { drawMenu(); drawMainMenu(); }
+}
+const musicLabel = () => 'MUSIC:  ' + (S.follow ? 'AMBIENT FOLLOWING' : trackName());
 function setVolume(v) { music.setVolume(v); saveSettings(); drawMenu(); drawMainMenu(); }
 function setHeight(v) { S.height = Math.round(Math.max(-0.8, Math.min(0.8, v)) * 100) / 100; saveSettings(); drawMenu(); drawMainMenu(); }
 const fmtHeight = () => (S.height >= 0 ? '+' : '\u2212') + Math.abs(S.height * 100).toFixed(0) + ' cm';
@@ -2182,6 +2244,7 @@ function hitscan(o, d) {
 
 function fire(h, t) {
   const def = t.def;
+  score.event('shot');
   const steady = t.support ? 0.4 : 1;
   t.cool = def.cool; t.recoil = def.kick * (t.support ? 0.5 : 1); t.flashT = 0.05; t.flash.visible = true;
   if (t.support) pulse(t.support, 0.6, 50);
@@ -2822,6 +2885,7 @@ const stillThere = (d, tg) => tg.mesh.parent && (tg.head ? d.canCutHead() : tg.p
 // mode: 'blade' | 'chain' | 'hand'; sink: how far a hand saw's strokes just took it in (metres)
 function strokeThrough(d, a, b, h, mode, dt, sink = 0) {
   if (!Dummy.gore.sever) return false;
+  score.feel(mode === 'blade' ? 'cut' : 'saw', dt);
   const now = performance.now() / 1000;
   let inside = false;
   d.strokes ??= new Map();
@@ -3073,7 +3137,7 @@ function damagePlayer(n, limb = false) {
   if (!started || P.dead || S.god || freecam) return;
   P.hp = limb ? Math.min(P.hp, Math.max(1, P.hp - n)) : P.hp - n; P.lastHit = performance.now() / 1000; P.flash = Math.min(0.75, 0.3 + n / 40);
   if (!limb) bodyWound(n);
-  sfx.hurt(); pulseAll(0.8, 90);
+  sfx.hurt(); pulseAll(0.8, 90); score.event('hurt', Math.min(1, n / 30));
   if (P.hp <= 0) playerDie();
 }
 // hit in the body: it sprays out of your front, and pumps for a few seconds
@@ -3291,6 +3355,7 @@ function testArm(lost) {
   injuries.catch('la', 1, true); limbOff('la', at, null);
 }
 function healMe() {
+  score.event('heal');
   const had = LIMBS.some(l => injuries.limb[l].off || injuries.limb[l].broken > 0 || injuries.limb[l].out > 0 || injuries.limb[l].cut > 0);
   injuries.heal(); P.leak = 0;
   for (const t of [...tools]) if (t.mine) { t.mine = null; removeTool(t); }
@@ -3589,6 +3654,7 @@ net.onLimb = m => {
 };
 
 function playerDie() {
+  score.event('death');
   P.hp = 0; P.dead = true; P.deadT = 3.5;
   for (const h of [...vrHands, desk]) drop(h);
   if (SV.on) {
@@ -3633,7 +3699,7 @@ function startSurvival() {
   SV.on = true; SV.wave = 0; SV.kills = 0;
   // survival has its own soundtrack: one of the action tracks
   SV.prevTrack = S.track;
-  music.play(music.tracks.findIndex(t => t.name.startsWith('Action')) + Math.floor(Math.random() * 2));
+  if (!S.follow) music.play(music.tracks.findIndex(t => t.name.startsWith('Action')) + Math.floor(Math.random() * 2));
   nextWave();
 }
 function endSurvival() {
@@ -3641,10 +3707,11 @@ function endSurvival() {
   SV.on = false;
   if (SV.wave > SV.best) { SV.best = SV.wave; try { localStorage.setItem('goreLabBest', SV.best); } catch { /* ignore */ } }
   for (const d of dummies) if (d.wave) d.aggro = false;
-  music.play(SV.prevTrack ?? S.track);   // back to whatever was on before
+  if (!S.follow) music.play(SV.prevTrack ?? S.track);   // back to whatever was on before
   hudKey = '';
 }
 function nextWave() {
+  if (SV.wave > 0) score.event('wavedone');
   SV.wave++; SV.queue = 3 + SV.wave * 2; SV.inter = SV.wave === 1 ? 3 : 6; SV.spawnT = 0;
   // every fifth wave brings a boss
   SV.boss = SV.wave % 5 === 0 ? (SV.wave % 10 === 5 ? 'butcher' : 'juggernaut') : null;
@@ -3702,7 +3769,8 @@ const UI_ROWS = [
   { label: () => played ? 'RESUME' : 'PLAY SANDBOX', act: () => closeMenu() },
   { label: () => SV.on ? 'RESTART SURVIVAL' : 'PLAY SURVIVAL', act: () => { closeMenu(); startSurvival(); } },
   { sel: true, label: () => 'MAP:  ' + MAPS[S.map].name, act: d => setMap(MAP_KEYS[(MAP_KEYS.indexOf(S.map) + d + MAP_KEYS.length) % MAP_KEYS.length]) },
-  { sel: true, label: () => 'MUSIC:  ' + trackName(), act: d => setTrack((S.track + 1 + d + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
+  { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + d + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
+  { label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
   { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + d * 0.1) },
   { sel: true, label: () => 'HEIGHT:  ' + fmtHeight(), act: d => setHeight(S.height + d * 0.05) },
   { label: () => 'INSTRUCTIONS', act: () => { UI.help = 0; } },
@@ -4423,7 +4491,7 @@ function begin(key) {
   music.stopMenu(1.5);
   if (net.on && !net.host) key = S.map;   // the host picks the map
   if (first || key !== S.map || !mapGroup) setMap(key, !(net.on && net.host)); else fullReset();
-  if (S.track >= 0) music.play(S.track);
+  if (S.follow) { score.enable(true); setTimeout(() => score.event('discover'), 3500); } else if (S.track >= 0) music.play(S.track);
   rig.updateMatrixWorld(true);
   renderer.compile(scene, camera);   // so the first look round doesn't stall
 }
@@ -4432,12 +4500,13 @@ function quitToMenu() {
   closeMenu(); for (const h of [...vrHands, desk]) drop(h);
   $('hud').hidden = true; if (locked) document.exitPointerLock?.();
   if (SV.on) endSurvival();
-  music.stopAll(0.8); music.menuTheme(); sfx.ambience(null); if (theTV?.on) theTV.power(false);
+  music.stopAll(0.8); score.stop(1.2); music.menuTheme(); sfx.ambience(null); if (theTV?.on) theTV.power(false);
   front.menu();
 }
 // the in-game menu's settings, for the main menu
 const SETTINGS_ROWS = [
-  { sel: true, label: () => 'MUSIC:  ' + trackName(), act: d => setTrack((S.track + 1 + (d || 1) + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
+  { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + (d || 1) + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
+  { sel: true, label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
   { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + (d || 1) * 0.1) },
   { sel: true, label: () => 'HEIGHT:  ' + fmtHeight(), act: d => setHeight(S.height + (d || 1) * 0.05) },
   { label: () => 'GORE:  ' + goreName(), act: () => front.list('GORE', GORE_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
@@ -4553,47 +4622,16 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=50').then(Lg => {
-  LG = Lg;
-  const W = 1600, c = document.createElement('canvas'), ps = [...$('warning').querySelectorAll('p, small')].map(e => e.textContent.trim());
-  let g = c.getContext('2d'), y = 0, draw = false;
-  const x0 = 120, maxW = W - 2 * x0;
-  const para = (text, px, col, weight = 500, gap = 1.42) => {
-    g.font = `${weight} ${px}px Roboto, "Helvetica Neue", Arial, sans-serif`; g.fillStyle = col; g.textBaseline = 'top'; g.textAlign = 'left';
-    let line = '';
-    for (const w of text.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { if (draw) g.fillText(line, x0, y); y += px * gap; line = w; } else line = t; }
-    if (line) { if (draw) g.fillText(line, x0, y); y += px * gap; }
-    y += px * 0.6;
-  };
-  const text = () => { para(ps[0], 46, '#ece6de'); para(ps[1], 46, '#ece6de', 700); para(ps[2] ?? '', 36, '#9a938b', 400); };
-  // measure first, then size the panel to fit
-  text();
-  const head = 208, H = Math.ceil(head + 62 + y + 40); c.width = W; c.height = H;
-  Lg.drawPanel(c, 'CONTENT WARNING');
-  g = c.getContext('2d'); y = head * Math.min(1, H / 1200) + 62; draw = true; text();
-  const w = $('warning'); w.classList.add('drawn'); c.setAttribute('aria-hidden', 'true'); w.prepend(c);
-  const b = $('start'), plate = st => { const k2 = document.createElement('canvas'); k2.width = 1024; k2.height = 192; Lg.drawButton(k2, 'TAP TO START', st); return 'url(' + k2.toDataURL() + ')'; };
-  const idle = plate('idle'), hover = plate('hover');
-  b.classList.add('drawn'); b.style.backgroundImage = idle;
-  b.addEventListener('pointerenter', () => { b.style.backgroundImage = hover; });
-  b.addEventListener('pointerleave', () => { b.style.backgroundImage = idle; });
-}).catch(() => {});
-// Tap to start: the browser won't play sound or go into VR before you press
-// something. With a headset there, it goes straight into VR for the intro.
-let xrOK = false;
-navigator.xr?.isSessionSupported?.('immersive-vr').then(ok => {
-  xrOK = ok;
-  $('vrNote').textContent = ok ? 'Headset found: it starts in VR.' : 'No headset found: playing on this screen.';
-}).catch(() => {});
-async function enterVR() {
-  const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+import('./logos.js?v=51').then(Lg => { LG = Lg; }).catch(() => {});
+// You're put into VR by boot.js (the request has to happen on the tap, before any of
+// this has loaded); this sets the game up for it, and for leaving it again.
+function startVR(session) {
   session.addEventListener('end', () => {
     inVR = false; drop(vrHands[0]); drop(vrHands[1]);
     for (const h of vrHands) h.glove.visible = false;
     camera.position.set(0, 1.65, 0); rig.rotation.y = 0; rig.position.y = 0; yaw = pitch = 0;
     $('hud').hidden = !started || front.active; resize();
   });
-  await renderer.xr.setSession(session);
   drop(desk); inVR = true; freecam = false; desk.glove.visible = false;
   for (const h of vrHands) h.glove.visible = false;
   $('hud').hidden = true;
@@ -4601,15 +4639,6 @@ async function enterVR() {
   UI.follow = 30;   // keep the in-game menu in front until the headset pose arrives
   camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
 }
-$('start').addEventListener('click', async () => {
-  sfx.init();
-  const vr = xrOK ? enterVR() : null;   // (asked for right away, while the tap still counts)
-  $('screen').hidden = true;
-  if (vr) { try { await vr; } catch (err) { console.warn('VR', err); } }
-  if (!inVR) { camera.position.set(0, 1.65, 0); camera.rotation.set(0, 0, 0); yaw = pitch = 0; }
-  front.intro();
-});
-
 function resize() {
   if (renderer.xr.isPresenting) return;
   renderer.setSize(innerWidth, innerHeight, false);
@@ -4627,6 +4656,7 @@ function frame(time) {
     rig.updateMatrixWorld(true);
     if (!handsInFront) { handsInFront = true; for (const h of vrHands) front.scene.add(h.glove); }
     front.update(dt, frontInput());
+    if (score.on) score.update(dt, null);
     renderer.render(front.scene, camera);
     return;
   }
@@ -4683,6 +4713,7 @@ function frame(time) {
     syncItems();
     if (items.list.length) { items.disturb(world.particles); items.update(dt); itemHits(); }
     updateTVs(dt, time);
+    scoreTick(dt);
     updateNav(dt);
     for (const t of tools) {
       if (t.flashT > 0 && (t.flashT -= dt) <= 0) t.flash.visible = false;
@@ -4715,6 +4746,7 @@ function frame(time) {
   renderer.render(scene, camera);
 }
 // Get the see-through-hole materials ready now, so the first hole doesn't stall the headset.
+await step(0.75, 'Warming up the shaders');
 {
   const was = Dummy.gore.guts; Dummy.gore.guts = true;
   const d = new Dummy(world, scene, gore, 0, 0, 0, {}), at = new V3(0, 0, 0.105);
@@ -4729,8 +4761,14 @@ function frame(time) {
   gore.emitters.length = 0; gore.life.fill(0); Dummy.gore.guts = was;
   window.warmed = d;
 }
+await step(0.97, 'Ready');
 renderer.setAnimationLoop(frame);
+// in VR already (boot.js started it on your tap), or on the flatscreen: either way, the intro
+sfx.init();
+if (renderer.xr.isPresenting) startVR(renderer.xr.getSession()); else { camera.position.set(0, 1.65, 0); camera.rotation.set(0, 0, 0); yaw = pitch = 0; }
+$('screen').hidden = true;
+front.intro();
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, score, setFollow, SNAP, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

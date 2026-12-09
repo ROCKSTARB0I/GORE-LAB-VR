@@ -2,7 +2,7 @@
 // shows: worked out from where it is in the body, so you see whatever the
 // blade really went through.
 import * as THREE from '../vendor/three.module.js';
-import { ANATOMY } from './insides.js?v=50';
+import { ANATOMY } from './insides.js?v=51';
 
 const V3 = THREE.Vector3;
 // Slice geo (moved by `at`, if given) with the plane through c facing n.

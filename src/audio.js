@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=50';
+import { buffers, warm } from './sfxgen.js?v=51';
 let ac = null, noiseBuf = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -20,7 +20,8 @@ function impulse(secs, damp) {
 }
 function ctx() {
   if (!ac) {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
+    ac = window.__boot?.ac ?? new (window.AudioContext || window.webkitAudioContext)();   // (made on the tap that started the game)
+    ac.resume?.();
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -340,6 +341,8 @@ export const music = {
   stopMenu(fade = 1) { mfStop(MF.intro, fade); mfStop(MF.menu, fade); MF.intro = MF.menu = null; },
   stopAll(fade = 0.3) { this.stopMenu(fade); mfStop(MF.song, fade); MF.song = null; },
   now() { return ac ? ac.currentTime : 0; },
+  // the music output (after the volume), for the live score
+  out() { ensureMusic(); return musicGain; },
   get current() { return mCur; },
   get buses() { return mBuses; },
   get volume() { return mVol; },
