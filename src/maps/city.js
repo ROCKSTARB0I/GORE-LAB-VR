@@ -661,6 +661,8 @@ export default {
     k.det.box('plastic', 0xd83a3a, 9.3, 0.05, 0.72, { x: -10.2, y: 1.03, z: -20.6, b: 0.015 }); k.solid(-14.85, 0, -20.95, -5.55, 1.05, -20.25);
     for (let i = 0; i < 9; i++) { const x = -14.2 + i * 1.0; k.det.cyl('chrome', 0xffffff, 0.03, 0.62, { x, z: -19.85, seg: 6 }); k.det.cyl('vinyl', 0xa8161a, 0.19, 0.09, { x, y: 0.62, z: -19.85, seg: 12 }); k.solid(x - 0.18, 0, -20.03, x + 0.18, 0.7, -19.67); }
     k.fillShelf(level(-14.7, -5.7, -20.85, -20.35, 1.055, PI, 0.5), { ...DINER, magazine: 1, jar: 1 }, 0.4);
+    // the TV at the end of the counter, angled at the booths
+    k.place('tv', -14.25, 1.055, -20.6, 0.35);
     // pie case, coffee machine
     k.det.box('glass', 0xa8b8c0, 0.8, 0.45, 0.45, { x: -6.3, y: 1.28, z: -20.6, b: 0.01 }); k.det.box('plain', 0xffe0b0, 0.7, 0.02, 0.35, { x: -6.3, y: 1.12, z: -20.6, glow: 1.0 });
     k.det.box('steel', 0xc0c4c8, 2.4, 0.9, 0.7, { x: -12.0, y: 0.45, z: -23.3, b: 0.02 });   // flat-top
@@ -879,7 +881,7 @@ export default {
     for (const [x, z] of [[-23.4, -8.5], [23.4, -8.5], [5.5, -23.4], [5.5, 23.4]]) { k.det.cyl('plastic', 0xffa020, 0.07, 0.1, { x, y: 0.82, z, seg: 10, glow: 2.2 }); k.lamp(x, 1.0, z, 0xffa030, 0.5, 3); k.halo(x, 0.9, z, 0xffa040, 0.3); }
     // sidewalk furniture
     k.place('busstop', 17.2, 0.15, -1.6, PI);
-    k.place('payphone', -1.9, 0.15, -2.6, HP); k.place('bench', -10.4, 0.15, -15.6, 0); k.place('bench', 14.2, 0.15, -1.2, PI);
+    k.place('payphone', -1.9, 0.15, -2.6, HP); k.place('bench', -10.4, 0.15, -15.6, 0); k.place('bench', 17.2, 0.15, -1.45, PI);   // (not in front of the hardware door)
     k.place('mailbox', 11.9, 0.15, -2.8, -HP); k.place('newsbox', -7.6, 0.15, -1.0, PI); k.place('newsbox', -8.15, 0.15, -0.98, PI + 0.06);
     k.place('hydrant', 11.9, 0.15, 5.4, 0); k.place('hydrant', -17.2, 0.15, -3.4, 0.4);
     for (const [x, z] of [[-6.2, -1.15], [-14.2, -15.9]]) k.place('trashcan', x, 0.15, z, R(0, TAU));
