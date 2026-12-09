@@ -2,8 +2,8 @@
 // lifts in a strip, the raw muscle under it is laid bare as it goes, and when
 // it runs out (or you yank it) the strip comes away.
 import * as THREE from '../vendor/three.module.js';
-import { Particle } from './physics.js?v=54';
-import { underSkinMat, cuffSkinMat } from './insides.js?v=54';
+import { Particle } from './physics.js?v=55';
+import { underSkinMat, cuffSkinMat } from './insides.js?v=55';
 
 const V3 = THREE.Vector3, POINTS = 7, STEPS = 3, ACROSS = 6;
 const a = new V3(), b = new V3(), c = new V3(), n = new V3(), n2 = new V3(), side = new V3(), tan = new V3(), q = new THREE.Quaternion();

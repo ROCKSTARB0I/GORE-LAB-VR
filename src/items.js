@@ -4,7 +4,7 @@
 // wakes: four particles held rigid carry it, it falls, tumbles and gets thrown, and
 // once it has lain still a moment it goes back to sleep where it ended up.
 import * as THREE from '../vendor/three.module.js';
-import { Particle } from './physics.js?v=54';
+import { Particle } from './physics.js?v=55';
 
 const V3 = THREE.Vector3, MAX_AWAKE = 40;
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), mb = new THREE.Matrix4(), mq = new THREE.Quaternion(), mv = new V3();
@@ -68,7 +68,7 @@ export class Items {
       let v = 0;
       for (const p of it.parts) v = Math.max(v, p.pos.distanceToSquared(p.prev));
       v = Math.sqrt(v) / Math.max(1e-4, this.world.dt);
-      it.speed = v;
+      it.prevSpeed = it.speed ?? 0; it.speed = v;   // (the speed just before a hit slowed it)
       it.still = v < 0.06 ? it.still + dt : 0;
       if (it.pos.y < -2) { this.sleep(it); if (it.home) { it.pos.copy(it.home.p); it.quat.copy(it.home.q); this.set(it, it.pos, it.quat); } continue; }
       if (it.still > 1.2) this.sleep(it);

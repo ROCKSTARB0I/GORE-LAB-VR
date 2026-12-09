@@ -1,22 +1,22 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=54';
-import { Dummy, faceTex } from './ragdoll.js?v=54';
-import { Gore } from './gore.js?v=54';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=54';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=54';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=54';
-import { hasWeapon, buildWeapon } from './weapons.js?v=54';
-import { setCutRenderer, warmCuts } from './cut.js?v=54';
-import { Front } from './front.js?v=54';
-import { MapKit, setItemTransform } from './mapkit.js?v=54';
-import { Items } from './items.js?v=54';
-import * as AV from './avatar.js?v=54';
-import * as TVM from './tv.js?v=54';
-import { sfx, music } from './audio.js?v=54';
-import { score } from './score.js?v=54';
-import { Explosions } from './explode.js?v=54';
-import { Life } from './life.js?v=54';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=54';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=55';
+import { Dummy, faceTex } from './ragdoll.js?v=55';
+import { Gore } from './gore.js?v=55';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=55';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=55';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=55';
+import { hasWeapon, buildWeapon } from './weapons.js?v=55';
+import { setCutRenderer, warmCuts } from './cut.js?v=55';
+import { Front } from './front.js?v=55';
+import { MapKit, setItemTransform } from './mapkit.js?v=55';
+import { Items } from './items.js?v=55';
+import * as AV from './avatar.js?v=55';
+import * as TVM from './tv.js?v=55';
+import { sfx, music } from './audio.js?v=55';
+import { score } from './score.js?v=55';
+import { Explosions } from './explode.js?v=55';
+import { Life } from './life.js?v=55';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=55';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -515,7 +515,7 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=54').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=55').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -895,6 +895,39 @@ function lifeTick(dt) {
   for (const e of ev) if (e.type === 'takeoff' && wingsCd <= 0) { wingsCd = 0.12; sfx.wings?.(e.pos, e.n ?? 3, e.kind === 'pigeon' || e.kind === 'crow', !!e.calm); }
   sfx.buzz?.(life.buzzLevel(headPos()));
 }
+// hit by something you threw, not hard enough to hurt: a flinch, a glare, a 'stop it!'
+// Keep it up and they've had enough: shoppers leave, everyone else runs.
+function pelted(d, b, mine) {
+  const f = d.folk;
+  if (d.asleep) folkSleep(d, false);
+  if (!f) { if (d.state === 'stand' && Math.random() < 0.7) Dummy.say(d, 'pelted'); return; }   // the test dummies complain too
+  const head = headPos();
+  f.src = mine ? { x: head.x, z: head.z } : { x: b.b.pos.x, z: b.b.pos.z };
+  if (!mine) { f.fear = Math.max(f.fear, 0.4); return; }   // knocked off a shelf by something else: just a fright
+  const now = performance.now();
+  if (now - (f.peltAt ?? 0) > 25000) f.pelts = 0;
+  f.peltAt = now; f.pelts = (f.pelts ?? 0) + 1;
+  if (f.state === 'flee' || f.state === 'hide' || f.state === 'handsup') { folkSay(d, 'panicked', 0.5); return; }
+  folkSay(d, f.pelts >= 3 ? 'panicked' : 'pelted', 0.9);
+  if (f.pelts >= 3) { f.fear = Math.max(f.fear, 0.8); f.annoyT = 0; }          // enough: get away from this person
+  else if (f.pelts === 2) { f.annoyT = 6; if (f.role === 'shopper') f.fear = Math.max(f.fear, 0.36); }   // a shopper decides to go home
+  else f.annoyT = 4;
+}
+// something you threw flew past their head or landed at their feet
+function nearMiss(it) {
+  for (const d of dummies) {
+    const f = d.folk;
+    if (!f || !d.alive || d.state !== 'stand' || it.missed?.has(d)) continue;
+    const hd = Math.sqrt(segSeg(it.pos, it.pos, d.p.pelvis.pos, d.p.head.pos)), fd = Math.hypot(it.pos.x - d.p.pelvis.pos.x, it.pos.z - d.p.pelvis.pos.z);
+    if (hd > 0.8 && !(fd < 0.9 && it.pos.y < 0.4)) continue;
+    // only once it's gone past (still coming at them, it may yet hit)
+    const p0 = it.parts[0]; tv2.subVectors(p0.pos, p0.prev); tv3.subVectors(it.pos, d.p.chest.pos); tv3.y = 0;
+    if (tv2.x * tv3.x + tv2.z * tv3.z < 0 && !(it.pos.y < 0.4)) continue;
+    (it.missed ??= new Set()).add(d);
+    if (d.asleep) folkSleep(d, false);
+    if (f.state === 'calm' || f.state === 'return' || f.state === 'annoyed') { const head = headPos(); f.src = { x: head.x, z: head.z }; f.fear = Math.max(f.fear, 0.36); f.annoyT = Math.max(f.annoyT ?? 0, 3); }
+  }
+}
 function folkSay(d, ev, chance = 1) { if (Math.random() < chance) Dummy.say(d, ev); }
 function folkTick(dt) {
   shopperTick(dt); bagsTick();
@@ -941,7 +974,8 @@ function folkTick(dt) {
       else if (f.state === 'flee' && f.to) next = 'flee';
       else next = 'flee';
     } else if (f.fear >= 0.3) next = f.state === 'hide' || f.state === 'flee' ? 'hide' : 'alarm';
-    else next = f.state === 'calm' ? 'calm' : 'return';
+    else if (f.annoyT > 0) next = 'annoyed';
+    else next = f.state === 'calm' || f.state === 'annoyed' && f.role === 'shopper' && (f.pelts ?? 0) < 2 ? 'calm' : 'return';   // one can at a shopper: they carry on shopping
     if (next !== f.state) {
       const was = f.state; f.state = next; f.st = 0;
       if (next === 'alarm' && was === 'calm') folkSay(d, 'startled', 0.7);
@@ -949,13 +983,18 @@ function folkTick(dt) {
       if (next === 'flee') { f.to = fleeSpot(d, f.src && dist > 3 ? f.src : head); folkSay(d, 'panicked'); f.say = 4 + Math.random() * 3; }
       if (next === 'calm') { d.pose = null; f.t = 0; }
     }
-    f.st = (f.st ?? 0) + dt;
+    f.st = (f.st ?? 0) + dt; f.annoyT = (f.annoyT ?? 0) - dt;
     // and do it
     d.goal = null; d.goalSpeed = 1; d.hold = true; d.pose = null;
     switch (f.state) {
       case 'handsup':
         d.faceYaw = toYou; d.pose = 'handsUp';
         if (f.say <= 0) { folkSay(d, 'pleading', 0.6); f.say = 6 + Math.random() * 4; }
+        break;
+      case 'annoyed':   // turn round and glare at you; keep your distance
+        d.faceYaw = toYou;
+        if (dist < 1.4) { d.goal = { x: me.x - dx / dist * 0.9, z: me.z - dz / dist * 0.9 }; d.goalSpeed = 0.6; }
+        f.serving = null;
         break;
       case 'alarm':   // stop dead and stare at whatever it was; back off if you come close
         d.faceYaw = dist < 6 || !f.src ? toYou : Math.atan2(f.src.x - me.x, f.src.z - me.z);
@@ -1162,20 +1201,45 @@ function remoteFire(t, what) {
 }
 // a thrown thing that lands hard on someone hurts
 function itemHits() {
+  const now = performance.now();
   for (const it of items.awake) {
-    if (it.held || !(it.speed > 4.5)) continue;
+    if (it.held || !(Math.max(it.speed, it.prevSpeed ?? 0) > 1.4) || !it.parts) continue;
+    const mine = now - (it.thrownAt ?? -1e9) < 4000, m = it.mass ?? 1, v = Math.max(it.speed, it.prevSpeed ?? 0), big = Math.max(it.half.x, it.half.y, it.half.z);
+    // a light one: a bump and a nudge, no harm done, but they know you threw it
+    if (v <= 4.5 || m * v < 1.2) {
+      if (it.hitCd > now) continue;
+      for (const d of dummies) {
+        if (!d.alive) continue;
+        let hb = null;
+        for (const b of d.bones) { const r = (b.name === 'head' ? 0.12 : b.r) + big * 0.6 + 0.06; if (segSeg(it.pos, it.pos, b.name === 'head' ? b.b.pos : b.a.pos, b.b.pos) <= r * r) { hb = b; break; } }
+        if (!hb) continue;
+        tv.subVectors(it.parts[0].pos, it.parts[0].prev).normalize();
+        const k = Math.min(0.9, m * v * 0.25) * world.dt;
+        for (const p of [hb.a, hb.b]) if (!p.pinned) p.prev.addScaledVector(tv, -k);
+        for (const p of it.parts) p.prev.lerp(p.pos, 0.6);   // it loses most of its speed on them
+        sfx.thud(it.pos); it.hitCd = now + 500;
+        (it.missed ??= new Set()).add(d);   // a hit, not a miss
+        pelted(d, hb, mine);
+        break;
+      }
+      if (mine && v > 2.2) nearMiss(it);
+      continue;
+    }
     for (const d of dummies) {
       if (it.hitCd > performance.now()) break;
       for (const b of d.bones) {
-        const r = (b.name === 'head' ? 0.12 : b.r) + Math.max(it.half.x, it.half.y, it.half.z) * 0.6;
+        const r = (b.name === 'head' ? 0.12 : b.r) + big * 0.6 + 0.06;
         if (segSeg(it.pos, it.pos, b.name === 'head' ? b.b.pos : b.a.pos, b.b.pos) > r * r) continue;
         const v = it.speed, m = it.mass ?? 1;
         d.hit(b.name === 'head' ? b : b, Math.min(3, m * v / 12), tv.subVectors(it.parts[0].pos, it.parts[0].prev).normalize().multiplyScalar(Math.min(4, m * v * 0.3)), it.pos.clone(), { blunt: true, quiet: m * v < 6 });
         sfx.thud(it.pos); it.hitCd = performance.now() + 400;
         if (it.hit === 'sharp' && v > 6) { d.addWound(b, it.pos, tv, 'stab'); gore.spray(it.pos, tv, 10, 3, 0.6); }
+        (it.missed ??= new Set()).add(d);
+        if (d.folk && d.alive && mine) { d.folk.pelts = (d.folk.pelts ?? 0) + 2; d.folk.peltAt = performance.now(); const hp = headPos(); d.folk.src = { x: hp.x, z: hp.z }; }
         break;
       }
     }
+    if (mine) nearMiss(it);
   }
 }
 {
@@ -2395,7 +2459,7 @@ function drop(h) {
   if (!held) return;
   h.held = null;
   if (held.type === 'player' || held.type === 'self') return;
-  if (held.type === 'item') { items.release(held.it, h.vel); return; }
+  if (held.type === 'item') { items.release(held.it, h.vel); held.it.thrownAt = performance.now(); held.it.missed = null; return; }
   if (held.type === 'cord') { cordLine.visible = cordGrip.visible = false; if (held.out > 0.05) sfx.sawCord?.(held.tool.a.pos, 0.6); return; }
   if (held.type === 'particle' && held.p.body instanceof Dummy && !LOOSE.has(held.p.name)) { held.p.body.heldBy = null; held.p.body.choked = false; }
   if (held.type === 'tool' && held.tool.embed) {
@@ -4593,7 +4657,7 @@ function bodyFalls(dt) {
 
 // ------------------------------------------------------------ voices
 // how long after one line starts before this can be said, when it isn't a big one
-const GAP = { throat: 0.25, agony: 0.2, cough: 0.5, breath: 0.6, retch: 0.3, startled: 4, panicked: 4.5, pleading: 5, whimper: 6 };
+const GAP = { pelted: 1.6, throat: 0.25, agony: 0.2, cough: 0.5, breath: 0.6, retch: 0.3, startled: 4, panicked: 4.5, pleading: 5, whimper: 6 };
 const ALWAYS = new Set(['broken', 'legs', 'dieSlow', 'throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
 // One voice per dummy: a big line (death, losing a limb...) cuts off whatever he was
 // saying; anything else waits until he's finished talking.
@@ -5126,7 +5190,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=54').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=55').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {

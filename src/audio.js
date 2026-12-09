@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=54';
+import { buffers, warm } from './sfxgen.js?v=55';
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -476,6 +476,7 @@ const LINES = {
   dieSlow: [0.18, 'gettingCold', 'tellMom', 'notLikeThis', 'rattle'],          // bled out
   burn: [0.34, 'fire', 'putItOut', 'itBurns'], burning: [0.34, 'highScream', 'helpHelp', 'water'], burnDie: [0.28, 'burnScream', 'cantBreathe'],
   passout: [0.18, 'goLimp', 'mmh'], wake: [0.2, 'whatHappened', 'myHead'],
+  pelted: [0.24, 'stopIt', 'whatFor', 'ow', 'stopIt', 'owOw'],   // something thrown at them: more annoyed than hurt
   startled: [0.26, 'whoa', 'ohGod', 'agh'], panicked: [0.34, 'helpMe', 'helpHelp', 'why', 'ohGodOhGod'],   // townsfolk: a shot, a body
   pleading: [0.24, 'noMore', 'why', 'ohGodOhGod', 'ohGod'], whimper: [0.14, 'ohGod', 'mmh', 'nngh'],
   grabbed: [0.26, 'putMeDown', 'letGoOfMe', 'whoa'], attack: [0.26, 'grunt', 'grunt', 'overHere', 'mine'], taunt: [0.26, 'cantHide', 'missed'], bomber: [0.3, 'forTheLab', 'inPieces'],
