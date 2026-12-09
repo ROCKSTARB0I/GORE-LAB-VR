@@ -1,8 +1,8 @@
 // What keeps a body going, and what a wound does to it: organs that can be hit,
 // a limited amount of blood, breath, and pain that doesn't just go away.
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=52';
-import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn } from './insides.js?v=52';
+import { segSeg } from './physics.js?v=53';
+import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn } from './insides.js?v=53';
 
 const V3 = THREE.Vector3;
 const a = new V3(), b = new V3(), c = new V3(), dir = new V3(), out = new V3(), q = new THREE.Quaternion(), Z = new V3(0, 0, 1);

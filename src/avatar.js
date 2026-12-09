@@ -31,8 +31,8 @@
 //    -Z forward, eyes 0.03 m above its origin. The real head's frame carries a `fit`.
 //  - neck frame (body.neckFrame): the middle of the shirt collar, +Y up, -Z forward (chest).
 import * as THREE from '../vendor/three.module.js';
-import { toolMats } from './handtools.js?v=52';
-import { stumpGeos, stumpMats } from './insides.js?v=52';
+import { toolMats } from './handtools.js?v=53';
+import { stumpGeos, stumpMats } from './insides.js?v=53';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -44,10 +44,12 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 // A right hand is the same shape mirrored in X.
 const FINGERS = [
   // name, MCP joint, yaw (toward the thumb), [proximal, middle, distal] lengths, half widths at [MCP, PIP, DIP, tip]
-  { name: 'index', at: [0.0283, 0.0025, -0.0418], yaw: 0.075, len: [0.0420, 0.0250, 0.0222], r: [0.0104, 0.0097, 0.0086, 0.0078] },
+  // The fingers are built fanned out a little more than a relaxed hand holds them (like any rigged hand),
+  // so each has its own surface from a third of the way up its first bone; poseBones turns them back in.
+  { name: 'index', at: [0.0283, 0.0025, -0.0418], yaw: 0.145, len: [0.0420, 0.0250, 0.0222], r: [0.0104, 0.0097, 0.0086, 0.0078] },
   { name: 'middle', at: [0.0089, 0.0025, -0.0442], yaw: 0.012, len: [0.0455, 0.0285, 0.0235], r: [0.0107, 0.0100, 0.0088, 0.0080] },
-  { name: 'ring', at: [-0.0104, 0.0022, -0.0425], yaw: -0.05, len: [0.0430, 0.0270, 0.0225], r: [0.0101, 0.0094, 0.0083, 0.0076] },
-  { name: 'little', at: [-0.0284, 0.0005, -0.0352], yaw: -0.13, len: [0.0340, 0.0205, 0.0200], r: [0.0090, 0.0084, 0.0075, 0.0069] },
+  { name: 'ring', at: [-0.0104, 0.0022, -0.0425], yaw: -0.11, len: [0.0430, 0.0270, 0.0225], r: [0.0101, 0.0094, 0.0083, 0.0076] },
+  { name: 'little', at: [-0.0284, 0.0005, -0.0352], yaw: -0.24, len: [0.0340, 0.0205, 0.0200], r: [0.0090, 0.0084, 0.0075, 0.0069] },
 ];
 const THUMB = {
   name: 'thumb', at: [0.0205, -0.0088, 0.0245],
@@ -79,16 +81,21 @@ const chainSide = (c, k) => new V3().crossVectors(c.up[k], c.d[k]).normalize(); 
 // smooth-unioned (or carved, k < 0) into the shape in order.
 let prims = [];
 let PRIMS = prims;
+// which finger (0-3) the next primitives belong to; -1 = the rest of the hand. Each finger is
+// smooth-joined to the hand on its own and only hard-joined to its neighbours, so the sides
+// of neighbouring fingers never melt together (see handSDF).
+let GROUP = -1;
+const FGROUPS = [0, 1, 2, 3].map(() => ({ prims: [], cx: 0, cy: 0, cz: 0, R: 0 }));
 function seg(a, b, ra, rb, up, asp, k = 0.004) {
   const d = new V3().subVectors(b, a), L = d.length(); d.normalize();
   const u = up.clone().addScaledVector(d, -up.dot(d)).normalize(), x = new V3().crossVectors(u, d);
   PRIMS.push({ t: 0, ax: a.x, ay: a.y, az: a.z, dx: d.x, dy: d.y, dz: d.z, ux: u.x, uy: u.y, uz: u.z, xx: x.x, xy: x.y, xz: x.z, L, ra, rb, ia: 1 / asp, sa: Math.sqrt(asp), k,
-    cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: (a.z + b.z) / 2, R: L / 2 + Math.max(ra, rb) });
+    cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: (a.z + b.z) / 2, R: L / 2 + Math.max(ra, rb), g: GROUP });
 }
 function ell(c, r, d = new V3(0, 0, -1), up = new V3(0, 1, 0), k = 0.004) {
   d = d.clone().normalize(); const u = up.clone().addScaledVector(d, -up.dot(d)).normalize(), x = new V3().crossVectors(u, d);
   PRIMS.push({ t: 1, ax: c.x, ay: c.y, az: c.z, dx: d.x, dy: d.y, dz: d.z, ux: u.x, uy: u.y, uz: u.z, xx: x.x, xy: x.y, xz: x.z, r0: r[0], r1: r[1], r2: r[2], k,
-    cx: c.x, cy: c.y, cz: c.z, R: Math.max(...r) });
+    cx: c.x, cy: c.y, cz: c.z, R: Math.max(...r), g: GROUP });
 }
 function primDist(P, px, py, pz) {
   const vx = px - P.ax, vy = py - P.ay, vz = pz - P.az;
@@ -153,6 +160,7 @@ function buildPrims() {
   const Y = new V3(0, 1, 0);
   CHAINS.forEach((c, i) => {
     const thumb = i === 4, J = c.J, r = c.r;
+    GROUP = thumb ? -1 : i;
     for (let k = 0; k < 3; k++) {
       const d = c.d[k], up = c.up[k], side = chainSide(c, k);
       const a = J[k].clone(), b = J[k + 1].clone();
@@ -160,7 +168,7 @@ function buildPrims() {
       const tip = k === 2;
       if (tip) b.addScaledVector(d, -r[3] * 0.92);
       // the shaft narrows a little between knuckles
-      const ra = r[k] * (k === 0 ? 0.98 : 0.93), rb = tip ? r[3] : r[k + 1] * 0.92;
+      const ra = r[k] * (k === 0 ? 0.90 : 0.93), rb = tip ? r[3] : r[k + 1] * 0.92;
       seg(a, b, ra, rb, up, c.asp[k], k === 0 ? (thumb ? 0.010 : 0.007) : 0.0035);
       // fleshy pad on the palm side of every segment
       const L = c.len[k], mid = J[k].clone().addScaledVector(d, L * (tip ? 0.58 : 0.5));
@@ -172,14 +180,16 @@ function buildPrims() {
       void side;
     }
   });
+  GROUP = -1;
   // thenar (the thumb's ball) and hypothenar pads, pads under the knuckles, webs
   const T = CHAINS[4];
   ell(T.J[0].clone().lerp(T.J[1], 0.42).add(new V3(-0.0075, -0.0028, 0.002)), [0.0190, 0.0138, 0.032], T.d[0], new V3(0.25, 1, 0), 0.013);
   ell(new V3(-0.0265, -0.0068, 0.004), [0.0128, 0.0105, 0.034], new V3(0.08, 0, -1), Y, 0.012);
   for (const c of CHAINS.slice(0, 4)) ell(c.J[0].clone().add(new V3(0, -0.0072, 0.002)), [0.0102, 0.0072, 0.0125], c.d[0], Y, 0.006);
+  // the webs between the fingers: low, on the palm side, ending about a third of the way up the first finger bone
   for (let i = 0; i < 3; i++) {
     const a = CHAINS[i], b = CHAINS[i + 1], m = a.J[0].clone().lerp(b.J[0], 0.5);
-    ell(m.add(new V3(0, -0.0028, -0.0135)), [0.0085, 0.0042, 0.0125], a.d[0].clone().add(b.d[0]), Y, 0.006);
+    ell(m.add(new V3(0, -0.0030, -0.0060)), [0.0085, 0.0040, 0.0080], a.d[0].clone().add(b.d[0]), Y, 0.006);
   }
   // the web between thumb and index
   {
@@ -190,9 +200,19 @@ function buildPrims() {
   for (const c of CHAINS.slice(0, 4)) ell(c.J[0].clone().add(new V3(0, 0.0032, 0.0035)), [0.0084, 0.0082, 0.0095], c.d[0], Y, 0.005);
   // the knob of the ulna on the back of the wrist, little-finger side
   ell(new V3(-0.0222, 0.0070, 0.057), [0.0050, 0.0042, 0.0062], new V3(0, 0, -1), Y, 0.007);
+  // the fingers' primitives go in their own lists, each with a bounding sphere
+  for (const P of prims.splice(0)) (P.g >= 0 ? FGROUPS[P.g].prims : prims).push(P);
+  for (const G of FGROUPS) {
+    const n = G.prims.length; G.cx = G.cy = G.cz = 0;
+    for (const P of G.prims) { G.cx += P.cx / n; G.cy += P.cy / n; G.cz += P.cz / n; }
+    for (const P of G.prims) G.R = Math.max(G.R, hyp3(P.cx - G.cx, P.cy - G.cy, P.cz - G.cz) + P.R);
+  }
 }
 
 // The whole hand + bare forearm. k-weighted smooth union; the palm hollow is carved.
+// Each finger is smooth-joined to the palm (FJOIN), but the fingers are only hard-joined
+// to each other: union of (hand + finger i), so the gap between two fingers is never filled in.
+const FJOIN = 0.007;
 export function handSDF(px, py, pz) {
   let d = palmDist(px, py, pz);
   d = smin(d, armDist(px, py, pz), 0.012);
@@ -203,6 +223,20 @@ export function handSDF(px, py, pz) {
     if (lb > d + k) continue;
     d = smin(d, primDist(P, px, py, pz), k);
   }
+  let out = d;
+  for (let g = 0; g < 4; g++) {
+    const G = FGROUPS[g], lim = d + FJOIN;
+    if (hyp3(px - G.cx, py - G.cy, pz - G.cz) - G.R * 1.2 > lim) continue;   // too far to change anything
+    let f = Infinity;
+    for (let i = 0; i < G.prims.length; i++) {
+      const P = G.prims[i], k = P.k;
+      const cx = px - P.cx, cy = py - P.cy, cz = pz - P.cz;
+      if (Math.sqrt(cx * cx + cy * cy + cz * cz) - P.R * 1.2 > Math.min(f, lim) + k) continue;
+      f = smin(f, primDist(P, px, py, pz), k);
+    }
+    out = Math.min(out, smin(d, f, FJOIN));
+  }
+  d = out;
   // the hollow of the palm
   const hx = (px - 0.0015) / 0.021, hy = (py + 0.0238) / 0.0118, hz = (pz + 0.008) / 0.024;
   const hk0 = Math.sqrt(hx * hx + hy * hy + hz * hz), hk1 = Math.sqrt(hx * hx / 0.021 ** 2 + hy * hy / 0.0118 ** 2 + hz * hz / 0.024 ** 2);
@@ -448,9 +482,9 @@ function simplify(pos, idx, target) {
 let HAND = null;
 // The shape takes a second or two to make, so it's kept in localStorage; any change to the
 // numbers above makes a new key (old ones are removed).
-const SHAPE_VERSION = 3;
+const SHAPE_VERSION = 4;   // 4: fingers no longer melt into each other (separate finger groups, lower webs)
 function shapeKey(opts) {
-  const str = JSON.stringify([SHAPE_VERSION, FINGERS, THUMB, PALM, FOREARM_END, opts.cell ?? 0, opts.tris ?? 0]) + handSDF.toString() + buildPrims.toString() + palmDist.toString() + armDist.toString() + armSection.toString();
+  const str = JSON.stringify([SHAPE_VERSION, FINGERS, THUMB, PALM, FOREARM_END, opts.cell ?? 0, opts.tris ?? 0]) + handSDF.toString() + buildPrims.toString() + primDist.toString() + palmDist.toString() + armDist.toString() + armSection.toString();
   let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return 'goreLabHandShape:' + (h >>> 0).toString(36);
 }
@@ -544,18 +578,28 @@ function weightsAt(p) {
     const th = hand * tw0;
     w[15] += th * (1 - k1); w[16] += th * k1 * (1 - k2); w[17] += th * k1 * k2;
     const rest = hand - th;
-    // fingers: which one (soft, so the webs stretch between neighbours) and how far out
-    let sumA = 0; const A = [0, 0, 0, 0], F = [0, 0, 0, 0];
+    // fingers: which one and how far out. In the palm and the webs the share is soft, so the webs
+    // stretch evenly between neighbours; from the webs out each vertex belongs only to the finger
+    // whose surface it is on, so a finger never drags its neighbour's side along.
+    const E = [0, 0, 0, 0]; let en = Infinity, sn = 0;
+    for (let i = 0; i < 4; i++) {
+      let e = Infinity;
+      for (let k = 0; k < 3; k++) { const q = segInfo(i, k, p), ee = q.dist - lerp(CHAINS[i].r[k], CHAINS[i].r[k + 1], q.t); if (ee < e) e = ee; }
+      E[i] = e; if (e < en) { en = e; sn = tv.subVectors(p, CHAINS[i].J[0]).dot(CHAINS[i].d[0]); }
+    }
+    const sharp = sstep(0.004, 0.013, sn);
+    let sumA = 0, sumB = 0; const A = [0, 0, 0, 0], B = [0, 0, 0, 0], F = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       const C = CHAINS[i];
       tv.subVectors(p, C.J[0]); const s = tv.dot(C.d[0]), lat = tw.copy(tv).addScaledVector(C.d[0], -s).length();
       const dorsal = tv.dot(C.up[0]) > 0;
       A[i] = Math.exp(-((lat / 0.0095) ** 2)) + 1e-9; sumA += A[i];
+      B[i] = Math.max(0, 1 - (E[i] - en) / 0.0025) ** 2; sumB += B[i];
       F[i] = sstep(-0.0065, 0.0085, s - (dorsal ? -0.0005 : 0.0065));
     }
     const cup = sstep(-0.004, -0.021, p.x) * sstep(0.045, 0.015, p.z);
     for (let i = 0; i < 4; i++) {
-      const C = CHAINS[i], n = rest * A[i] / sumA;
+      const C = CHAINS[i], n = rest * lerp(A[i] / sumA, B[i] / sumB, sharp);
       // knuckle: palm | half-turned helper | first finger bone
       const kh = 0.75 * bell(F[i]);
       const palm = n * (1 - F[i]) * (1 - kh), f = n * F[i] * (1 - kh);
@@ -1116,7 +1160,9 @@ export function initAvatar(renderer) {
 const AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
 const qa = new Q(), qb = new Q(), qc = new Q();
 // how each finger bends: spread when open, closing toward the thumb side in a fist
-const SPREAD = [0.07, 0.0, -0.06, -0.15], CONVERGE = [-0.03, 0.02, 0.07, 0.14], TILT = [0.0, 0.06, 0.13, 0.22];
+// (turns away from the thumb side, relative to the fanned-out shape the hand is built in: FINGERS' yaws.
+// The open hand keeps a little of that fan so the fingers read as separate; a fist closes them right up.)
+const SPREAD = [0.112, 0.0, -0.096, -0.216], CONVERGE = [0.04, 0.02, 0.01, 0.03], TILT = [0.0, 0.06, 0.13, 0.22];
 const FLEX_AXIS = CHAINS.map((c, i) => {
   const ax = new V3().crossVectors(c.d[0], c.up[0]).normalize();
   return i < 4 ? ax.applyAxisAngle(c.up[0], TILT[i]) : ax;
@@ -2500,7 +2546,7 @@ function attachToHand(root, id) {
     const g = buildAccessory(id); ud.wrist.add(g); ud.items[id] = g;
   } else {
     const fi = ['index', 'middle', 'ring', 'little'].indexOf(spec.finger ?? 'ring'), c = CHAINS[fi], t = 0.40;
-    const r = lerp(c.r[0], c.r[1], t) * 0.95 * 0.93 + 0.0004;
+    const r = lerp(c.r[0], c.r[1], t) * 0.95 * 0.93 * 0.95 + 0.0004;   // (the first finger bone's base is slimmer than r[0])
     const g = buildAccessory(id, { fingerR: r });
     // ring axis along the finger, its top on the back of the finger
     const holder = new THREE.Group(); holder.add(g);

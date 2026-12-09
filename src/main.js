@@ -1,21 +1,22 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=52';
-import { Dummy, faceTex } from './ragdoll.js?v=52';
-import { Gore } from './gore.js?v=52';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=52';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=52';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=52';
-import { hasWeapon, buildWeapon } from './weapons.js?v=52';
-import { setCutRenderer, warmCuts } from './cut.js?v=52';
-import { Front } from './front.js?v=52';
-import { MapKit, setItemTransform } from './mapkit.js?v=52';
-import { Items } from './items.js?v=52';
-import * as AV from './avatar.js?v=52';
-import * as TVM from './tv.js?v=52';
-import { sfx, music } from './audio.js?v=52';
-import { score } from './score.js?v=52';
-import { Explosions } from './explode.js?v=52';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=52';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=53';
+import { Dummy, faceTex } from './ragdoll.js?v=53';
+import { Gore } from './gore.js?v=53';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=53';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=53';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=53';
+import { hasWeapon, buildWeapon } from './weapons.js?v=53';
+import { setCutRenderer, warmCuts } from './cut.js?v=53';
+import { Front } from './front.js?v=53';
+import { MapKit, setItemTransform } from './mapkit.js?v=53';
+import { Items } from './items.js?v=53';
+import * as AV from './avatar.js?v=53';
+import * as TVM from './tv.js?v=53';
+import { sfx, music } from './audio.js?v=53';
+import { score } from './score.js?v=53';
+import { Explosions } from './explode.js?v=53';
+import { Life } from './life.js?v=53';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=53';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -40,6 +41,7 @@ AV.initAvatar(renderer);   // build and paint the realistic hands, body and head
 await step(0.55, 'Building the world');
 
 const scene = new THREE.Scene();
+const life = new Life(scene);   // birds, flies, rats, moths (life.js)
 scene.background = new THREE.Color(0x20242b);
 const rig = new THREE.Group(); scene.add(rig);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 100);
@@ -434,6 +436,7 @@ function setMap(key, fromNet = false) {
   // in a multiplayer game the host picks the map for everyone
   if (net.on && !net.host && !fromNet) { if (started) banner('HOST PICKS', 'Only the host can change the map', 2); return; }
   if (net.on && net.host) send({ t: 'map', map: key });
+  if (theTV?.on) theTV.power(false);   // a new map's TVs start off
   const def = MAPS[key];
   setHalf(def.half ?? 8); setCeil(def.ceil ?? WALL_H);
   sfx.ambience?.(S.follow ? null : def.amb);
@@ -464,7 +467,11 @@ function setMap(key, fromNet = false) {
   hemi.color.setHex(def.hemi[0]); hemi.groundColor.setHex(def.hemi[1]); hemi.intensity = def.hemi[2];
   sun.color.setHex(def.sun[0]); sun.intensity = def.sun[1];
   world.boxes = [TABLE, ...boxes];
-  placeStart(def); world._gridOf = null; buildNav();   // (the table just moved: the box grid is rebuilt)
+  placeStart(def); world._gridOf = null; buildNav();
+  try {
+    life.setMap(key, { bounds: { minX: -HALF, maxX: HALF, minZ: -HALF, maxZ: HALF }, boxes: world.boxes, indoor: key === 'lab' || key === 'basement' || undefined,
+      lights: mapKit?.lamps, lightAt: mapKit ? (x, y, z, c) => mapKit.lightAt(x, y, z, c) : null });
+  } catch (e) { console.error(e); }   // (the table just moved: the box grid is rebuilt)
   gore.clear(); booms.clear(); gore.wallH = def.wallH ?? def.ceil ?? WALL_H;
   S.map = key; saveSettings(); drawMenu(); drawPanel(); drawMainMenu();
   if (started) fullReset();
@@ -475,10 +482,12 @@ function fullReset() {
   clearAll();
   resetItems();
   // a remote by the TV, if there is one
-  if (tvSets[0]) { const it = tvSets[0].it, f = tv3.set(0, 0, 1).applyQuaternion(it.quat).setY(0).normalize(); makeTool('remote', it.pos.x + f.x * 1.3, 0.6, it.pos.z + f.z * 1.3); }
+  for (const s of tvSets) { const it = s.it, f = tv3.set(0, 0, 1).applyQuaternion(it.quat).setY(0).normalize(); makeTool('remote', it.pos.x + f.x * 1.3, 0.6, it.pos.z + f.z * 1.3); }   // a remote for each TV
   const sp = START.spots;
-  if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
+  if (BARE.has(S.map)) { /* people live here: no test dummies */ }
+  else if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
   else { spawnBarrel(3.5, -5.5); spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4); }
+  spawnFolk();
   P.hp = 100;
   P.y = 0; P.vy = 0; P.vx = 0; P.vz = 0; P.onGround = true; world._gridOf = null;   // feet on the floor, not on whatever you were standing on before
   // in multiplayer everyone starts on their own spot instead of inside each other
@@ -506,7 +515,7 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=52').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=53').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -539,6 +548,8 @@ function boxFree(x0, z0, x1, z1) {
   if (Math.min(x0, z0) < -HALF + 0.3 || Math.max(x1, z1) > HALF - 0.3) return false;
   return !world.boxes.some(b => b !== TABLE && b.max.y > 0.05 && b.min.y < 1.7 && b.max.x > x0 && b.min.x < x1 && b.max.z > z0 && b.min.z < z1);
 }
+// maps that are a place, not a test range: no weapon table, no balls, no test dummies
+const BARE = new Set(['city']);
 function placeStart(def) {
   if (!def.playerStart) {
     Object.assign(START, { x: 0, z: 1.5, yaw: 0, spots: null });
@@ -546,6 +557,7 @@ function placeStart(def) {
   }
   const [x, z, yaw] = def.playerStart;
   Object.assign(START, { x, z, yaw, spots: def.dummySpots ?? null });
+  if (BARE.has(def.key)) { placeTable(0, 0, 0, false); return; }
   // the table runs forward on your left (or right), squared up to the nearest quarter turn
   const q = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2), f = new V3(-Math.sin(q), 0, -Math.cos(q)), r = new V3(Math.cos(q), 0, -Math.sin(q));
   const along = Math.abs(f.x) > 0.5 ? 1 : 0;
@@ -605,17 +617,445 @@ function updateNav(dt) {
     (d.steer ??= new V3()).set((nxt % n + 0.5) * NAV.cell - HALF, 0, (Math.floor(nxt / n) + 0.5) * NAV.cell - HALF);
   }
 }
+// ------------------------------------------------------------ TOWNSFOLK
+// People who live in a map: clerks behind their counters, a cook at the grill, people walking the
+// block, campers round the fire. They aren't fighters. Violence scares them: they flinch and stare,
+// put their hands up when you point a gun at them, duck down behind the counter, or run for it and
+// hide. Left alone long enough, they calm down and go back to what they were doing.
+const FOLK_SKIN = [0xe8c4a8, 0xd9ae8c, 0xc08a64, 0x9a6844, 0x6e4a30, 0xf0d2bc, 0xb47a52];
+const FOLK_HAIR = [0x1a1410, 0x2a1e14, 0x4a3020, 0x6a4424, 0x8a7a68, 0xb09060, 0x101010, null];
+const FOLK_SHIRT = { mart: 0xa8282c, hardware: 0xd06a1c, pawn: 0x30343c, diner: 0x6aa8b8, cook: 0xe6e2d8 };
+const FOLK_STREET = [0x3a4a5a, 0x5a3a3a, 0x2f4a38, 0x6a6458, 0x2a2a30, 0x7a5a3a, 0x445066, 0x5c4a62];
+const FOLK = {
+  city: [
+    { role: 'clerk', at: [-11.8, 0.6, Math.PI / 2], shirt: 'mart', shop: 'mart' },        // the 24/7 mart, behind the register
+    { role: 'clerk', at: [21.9, 0.48, 0], shirt: 'hardware', shop: 'hardware' },               // hardware, at the key machine
+    { role: 'clerk', at: [-8.5, 17.2, Math.PI / 2], shirt: 'pawn', shop: 'pawn' },         // pawn shop, behind the cases
+    { role: 'clerk', at: [-9.4, -21.55, 0], shirt: 'diner', shop: 'diner' },                // Rosie's: behind the counter
+    { role: 'cook', at: [-12.0, -22.5, Math.PI], shirt: 'cook' },            // and at the flat-top
+    { role: 'walker', route: [[-20.5, -2.4], [-15.8, -2.4], [-14.8, -3.5], [-1.2, -3.5], [10.4, -3.5], [21, -3.5]] },
+    { role: 'walker', route: [[21, -14.2], [10.6, -14.2], [-0.8, -14.2], [-21, -14.2]] },
+  ],
+  camp: [0, 1, 2].map(i => ({ role: 'camper', ring: [-1.5, -5.5, 1.65, [-0.9, 1.6, 3.7][i]] })),
+};
+// Shoppers come in off the street, look round a shop or two, pay at the counter and go.
+// region = where to browse (along shelves, found when the map loads), counter = where to pay.
+const SHOPS = {
+  city: {
+    shops: [
+      { name: 'mart', region: [-12.6, -0.2, -2.8, 5.4], counter: [-10.05, 0.95, -Math.PI / 2] },
+      { name: 'hardware', region: [12.8, -0.2, 23.7, 8.6], counter: [21.9, 2.35, Math.PI] },
+      { name: 'pawn', region: [-11.5, 13.9, -2.8, 23.4], counter: [-6.35, 17.2, -Math.PI / 2] },
+      { name: 'diner', region: null, counter: [-9.7, -19.3, Math.PI] },
+      { name: 'laundromat', region: [-23.5, -0.2, -13.4, 8.2], counter: null },
+    ],
+    exits: [[-21, -14.2], [21, -14.2], [21, -3.5], [-20.5, -2.4], [-0.9, 22.6], [10.8, 22.6]],
+    max: 3,
+  },
+};
+const SCARY = new Set(['hurtBad', 'agony', 'broken', 'dismember', 'dismemberArm', 'burn', 'burning', 'peeled', 'gutted', 'stabbed', 'throatCut', 'myArm']);
+let folkScan = 0;
+const folkOn = () => S.folk !== false;
+function spawnFolk() {
+  if (!folkOn()) return;
+  for (const o of FOLK[S.map] ?? []) {
+    let x, z, yaw;
+    if (o.ring) { const [fx, fz, r, a] = o.ring; x = fx + Math.cos(a) * r; z = fz + Math.sin(a) * r; yaw = Math.atan2(fx - x, fz - z); }
+    else if (o.route) { const i = Math.floor(Math.random() * o.route.length); [x, z] = o.route[i]; yaw = 0; }
+    else [x, z, yaw] = o.at;
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    const d = spawnDummy(x, z, { skin: pick(FOLK_SKIN), hair: pick(FOLK_HAIR), shirt: o.shirt ? FOLK_SHIRT[o.shirt] : pick(FOLK_STREET), speed: 0.9 + Math.random() * 0.2 });
+    d.yaw = yaw;
+    d.folk = { role: o.role, home: { x, z, yaw }, route: o.route, ri: o.route ? (o.route.findIndex(p => p[0] === x && p[1] === z) + 1) % o.route.length : 0, dir: 1,
+      state: 'calm', fear: 0, aimT: 0, t: Math.random() * 6, say: 0, waveCd: 0, seen: new Set(), src: null, to: null };
+    d.hold = true; d.faceYaw = yaw;
+    if (o.shop) d.folk.shop = o.shop;
+  }
+  shopsReady();
+}
+// something frightening happened at p: a shot, a blast, a scream, someone dying
+function folkAlarm(p, loud, radius, from = null) {
+  life.noise(p, Math.min(1, loud));
+  for (const d of dummies) {
+    const f = d.folk;
+    if (!f || !d.alive || d === from) continue;
+    const dist = Math.hypot(d.p.chest.pos.x - p.x, d.p.chest.pos.z - p.z);
+    if (dist > radius) continue;
+    folkSleep(d, false);
+    let k = loud * (1 - 0.6 * dist / radius);
+    if (dist > 1.5 && wallsBetween(d.p.head.pos, p)) k *= 0.45;   // heard through a wall
+    f.fear = Math.min(1.3, f.fear + k); f.src = { x: p.x, z: p.z };
+  }
+}
+// is the straight line from a to b clear to walk along (with a body's width)?
+function walkable(ax, az, bx, bz, r = 0.28) {
+  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6, ux = dx / len, uz = dz / len;
+  for (const b of world.boxes) {
+    if (b.max.y < 0.45 || b.min.y > 1.6) continue;
+    let t0 = 0, t1 = len;
+    for (const [o, u, lo, hi] of [[ax, ux, b.min.x - r, b.max.x + r], [az, uz, b.min.z - r, b.max.z + r]]) {
+      if (Math.abs(u) < 1e-6) { if (o < lo || o > hi) { t0 = 1; t1 = 0; } continue; }
+      let ta = (lo - o) / u, tb = (hi - o) / u; if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    }
+    if (t0 < t1) return false;
+  }
+  return true;
+}
+// somewhere to run to: clear to get to, and away from the danger
+function fleeSpot(d, from) {
+  const me = d.p.pelvis.pos; let best = null, bs = -Infinity;
+  for (const [r0, r1] of [[7, 16], [3, 7]]) {
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0), x = me.x + Math.sin(a) * r, z = me.z + Math.cos(a) * r;
+      if (Math.abs(x) > HALF - 1 || Math.abs(z) > HALF - 1 || !walkable(me.x, me.z, x, z)) continue;
+      const away = Math.hypot(x - from.x, z - from.z), toward = ((x - me.x) * (from.x - me.x) + (z - me.z) * (from.z - me.z)) / r;
+      const sc = away - Math.max(0, toward) * 1.5;
+      if (sc > bs) { bs = sc; best = { x, z }; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+// Far off and calm, a clerk or a camper just stays put: frozen and skipped (cheap on the Quest)
+// until you come near or something happens.
+function folkSleep(d, on) {
+  if (!!d.asleep === on) return;
+  d.asleep = on; d.syncOnce = on;
+  for (const p of d.all) {
+    if (on) { if (!p.pinned) { p.pinned = true; p.zz = true; } }
+    else if (p.zz) { p.pinned = false; p.zz = false; p.prev.copy(p.pos); }
+  }
+}
+// ---- getting about: a breadth-first search over the nav grid, then pulled tight into a few waypoints
+const NAVP = { prev: null, q: null };
+function navFree(x, z) { const c = navCell(x, z); return c >= 0 && !(NAV.wide ?? NAV.block)[c]; }
+function navNear(x, z) {   // the nearest free cell to a point (standing right against a shelf, say)
+  if (navFree(x, z)) return navCell(x, z);
+  for (let r = 1; r < 6; r++) for (let a = 0; a < 8; a++) { const x2 = x + Math.cos(a * Math.PI / 4) * r * NAV.cell, z2 = z + Math.sin(a * Math.PI / 4) * r * NAV.cell; if (navFree(x2, z2)) return navCell(x2, z2); }
+  return -1;
+}
+function navPath(ax, az, bx, bz) {
+  if (!NAV.on || !NAV.block) return [{ x: bx, z: bz }];
+  const n = NAV.n, B = NAV.wide ?? NAV.block, s = navNear(ax, az), g = navNear(bx, bz);
+  if (s < 0 || g < 0) return null;
+  if (!NAVP.prev || NAVP.prev.length !== n * n) { NAVP.prev = new Int32Array(n * n); NAVP.q = new Int32Array(n * n); }
+  const P = NAVP.prev, Q = NAVP.q; P.fill(-1); P[s] = s;
+  let qh = 0, qt = 0; Q[qt++] = s;
+  while (qh < qt) {
+    const c = Q[qh++]; if (c === g) break;
+    const i = c % n, k = (c - i) / n;
+    for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const i2 = i + di, k2 = k + dk; if (i2 < 0 || k2 < 0 || i2 >= n || k2 >= n) continue;
+      const c2 = k2 * n + i2; if (B[c2] || P[c2] >= 0) continue;
+      if (di && dk && (B[k * n + i2] || B[k2 * n + i])) continue;   // no cutting corners
+      P[c2] = c; Q[qt++] = c2;
+    }
+  }
+  if (P[g] < 0) return null;
+  const cells = []; for (let c = g; c !== s; c = P[c]) cells.push(c); cells.push(s); cells.reverse();
+  const at = c => ({ x: (c % n + 0.5) * NAV.cell - HALF, z: (Math.floor(c / n) + 0.5) * NAV.cell - HALF });
+  // string-pull: skip ahead to the furthest point you can walk straight to
+  const pts = cells.map(at), out = []; let cur = { x: ax, z: az }, i = 0;
+  while (i < pts.length - 1) {
+    let j = pts.length - 1;
+    while (j > i + 1 && !walkable(cur.x, cur.z, pts[j].x, pts[j].z, 0.2)) j--;
+    out.push(pts[j]); cur = pts[j]; i = j;
+  }
+  out.push({ x: bx, z: bz });
+  return out;
+}
+// where to stand to look at a shelf: free floor with something shelf-high right in front
+function shopsReady() {
+  NAV.wide = null;
+  const def = SHOPS[S.map]; if (!def || !NAV.on || !NAV.block) return;
+  // people keep a body's width off walls and shelves (which also closes the narrow back doors: shoppers use the front)
+  const n = NAV.n, B = NAV.block, W = NAV.wide = new Uint8Array(n * n);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+    if (!B[k * n + i]) continue;
+    for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const i2 = i + di, k2 = k + dk; if (i2 >= 0 && k2 >= 0 && i2 < n && k2 < n) W[k2 * n + i2] = 1; }
+  }
+  for (const sh of def.shops) {
+    sh.spots = [];
+    if (!sh.region) continue;
+    const [x0, z0, x1, z1] = sh.region;
+    for (let x = x0; x <= x1; x += 0.5) for (let z = z0; z <= z1; z += 0.5) {
+      const fr = (x2, z2) => { const c = navCell(x2, z2); return c >= 0 && !B[c]; };
+      if (!fr(x, z) || !fr(x + 0.15, z) || !fr(x - 0.15, z) || !fr(x, z + 0.15) || !fr(x, z - 0.15)) continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const px = x + dx * 0.6, pz = z + dz * 0.6;
+        if (world.boxes.some(b => b.max.y > 1.0 && b.min.y < 0.9 && px > b.min.x && px < b.max.x && pz > b.min.z && pz < b.max.z)) { sh.spots.push([x, z, Math.atan2(dx, dz)]); break; }
+      }
+    }
+  }
+}
+// a paper bag for whatever they bought
+const bagGeo = (() => { const g = new THREE.BoxGeometry(0.22, 0.27, 0.13); g.translate(0, -0.2, 0); return g; })();
+const bagMat = new THREE.MeshStandardMaterial({ color: 0xa8865a, roughness: 0.95 });
+const bagTop = new THREE.BoxGeometry(0.23, 0.035, 0.14).translate(0, -0.08, 0);
+const bags = [];
+function giveBag(d) {
+  const m = new THREE.Mesh(bagGeo, bagMat); m.add(new THREE.Mesh(bagTop, new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.95 })));
+  scene.add(m); d.folk.bag = m; bags.push(m);
+}
+function dropBag(d) {
+  const m = d.folk?.bag; if (!m) return;
+  d.folk.bag = null; m.position.y = 0.2 + (S.map === 'city' ? 0 : 0); m.rotation.set(0, d.yaw, Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1));
+}
+function clearBags() { for (const m of bags) m.removeFromParent(); bags.length = 0; }
+function bagsTick() {
+  for (const d of dummies) {
+    const m = d.folk?.bag; if (!m) continue;
+    if (!d.alive || d.state !== 'stand' || d.folk.state === 'flee' || d.bone.rForearm.severed) { dropBag(d); continue; }
+    m.position.copy(d.p.rHand.pos); m.rotation.set(0, d.yaw, 0);
+  }
+}
+let shopperT = 4;
+function shopperTick(dt) {
+  const def = SHOPS[S.map];
+  if (!def || !folkOn() || SV.on || (shopperT -= dt) > 0) return;
+  shopperT = 9 + Math.random() * 14;
+  if (dummies.filter(d => d.folk?.role === 'shopper').length >= def.max || dummies.length >= MAX_DUMMIES - 2) return;
+  const head = headPos(), ok = def.exits.filter(([x, z]) => Math.hypot(x - head.x, z - head.z) > 12);
+  if (!ok.length) return;
+  const [x, z] = ok[Math.floor(Math.random() * ok.length)];
+  makeShopper(x, z, Math.random() < 0.3);
+}
+// someone with errands to run (or, passing, just on their way somewhere else)
+function makeShopper(x, z, passing = false) {
+  const def = SHOPS[S.map], pick = a => a[Math.floor(Math.random() * a.length)];
+  // a list of things to do: one or two shops, a few shelves in each, the counter, then off again
+  const plan = [], shops = def && !passing ? def.shops.filter(s => s.counter || s.spots?.length) : [];
+  for (const sh of [...shops].sort(() => Math.random() - 0.5).slice(0, Math.random() < 0.35 ? 2 : 1)) {
+    const n = sh.spots?.length ? 1 + Math.floor(Math.random() * 3) : 0;
+    for (let i = 0; i < n; i++) { const sp = pick(sh.spots); plan.push({ go: [sp[0], sp[1]], yaw: sp[2], pose: 'browse', wait: 3 + Math.random() * 5 }); }
+    if (sh.counter) plan.push({ go: [sh.counter[0], sh.counter[1]], yaw: sh.counter[2], pose: 'pay', wait: 3 + Math.random() * 3, pay: sh.name });
+  }
+  const exits = def?.exits ?? [[x, z]];
+  plan.push({ go: pick(exits.filter(e => Math.hypot(e[0] - x, e[1] - z) > 8).concat(exits.length ? [] : [[x, z]])) ?? exits[0], leave: true });
+  const d = spawnDummy(x, z, { skin: pick(FOLK_SKIN), hair: pick(FOLK_HAIR), shirt: pick(FOLK_STREET), speed: 0.9 + Math.random() * 0.2 });
+  d.folk = { role: 'shopper', home: { x, z, yaw: 0 }, plan, step: 0, path: null, state: 'calm', fear: 0, aimT: 0, t: 0, say: 0, waveCd: 10, seen: new Set(), src: null, to: null };
+  d.hold = true;
+  return d;
+}
+function removeFolk(d) {
+  dropBag(d); releaseBody(d); disposeDummy(d); const i = dummies.indexOf(d); if (i >= 0) dummies.splice(i, 1);
+}
+// one shopper's errands
+function shopperCalm(d, f, me, dist, toYou, dt) {
+  const def = SHOPS[S.map];
+  let st = f.plan[f.step];
+  if (!def && (!st || st.leave)) {   // nowhere to shop here: just stroll about
+    let to = null;
+    for (let i = 0; i < 12 && !to; i++) { const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 6, x = me.x + Math.sin(a) * r, z = me.z + Math.cos(a) * r; if (Math.abs(x) < HALF - 1 && Math.abs(z) < HALF - 1 && walkable(me.x, me.z, x, z)) to = [x, z]; }
+    f.plan = [{ go: to ?? [me.x, me.z], yaw: Math.random() * 6.28, pose: Math.random() < 0.5 ? 'phone' : null, wait: 2 + Math.random() * 5 }]; f.step = 0; f.path = null; st = f.plan[0];
+  }
+  if (!st) { f.plan.push({ go: def.exits[0], leave: true }); return; }
+  if (!f.path) { f.path = navPath(me.x, me.z, st.go[0], st.go[1]) ?? []; f.pi = 0; f.stuck = 0; f.best = Infinity; }
+  const wp = f.path[f.pi];
+  if (wp) {
+    const dd = Math.hypot(wp.x - me.x, wp.z - me.z), last = f.pi === f.path.length - 1;
+    if (dd < (last ? 0.45 : 0.6)) { f.pi++; f.stuck = 0; f.best = Infinity; }
+    else {
+      d.goal = wp; d.goalSpeed = 0.65;
+      if (dd < f.best - 0.25) { f.best = dd; f.stuck = 0; }
+      else if ((f.stuck += dt) > 3) {   // not getting anywhere: close enough, or find another way, or give up on it
+        if (last && dd < 1.0) { f.pi++; return; }
+        f.path = null; if ((f.tries = (f.tries ?? 0) + 1) > 2) { f.tries = 0; f.step++; }
+      }
+    }
+    return;
+  }
+  f.tries = 0;
+  // there
+  if (st.leave) { if (dist > 9) removeFolk(d); else { st.go = def.exits.reduce((a, b) => Math.hypot(b[0] - head2.x, b[1] - head2.z) > Math.hypot(a[0] - head2.x, a[1] - head2.z) ? b : a); f.path = null; } return; }
+  d.faceYaw = st.yaw; d.pose = st.pose;
+  if (st.pay) {   // the clerk has to be there, alive and not hiding
+    const clerk = dummies.find(o => o.folk?.shop === st.pay && o.alive);
+    if (!clerk || clerk.folk.state !== 'calm') { f.step++; f.path = null; return; }
+    if (clerk.folk.serving !== d) { clerk.folk.serving = d; folkSleep(clerk, false); }
+  }
+  if ((st.wait -= dt) <= 0) {
+    if (st.pay) { const clerk = dummies.find(o => o.folk?.shop === st.pay); if (clerk) clerk.folk.serving = null; if (!f.bag) giveBag(d); }
+    f.step++; f.path = null;
+  }
+}
+const head2 = new V3();
+// the wildlife: fed bodies, hands and head each frame; its events become sound
+let lifeClock = 0, wingsCd = 0;
+const lifeHands = [], lifeBodies = [];
+function lifeTick(dt) {
+  lifeClock += dt; wingsCd -= dt;
+  lifeHands.length = 0;
+  for (const h of inVR ? vrHands : [desk]) { lifeHands.push(h.pos); if (h.held?.type === 'tool') lifeHands.push(h.held.tool.b.pos); }
+  lifeBodies.length = 0;
+  for (const d of dummies) if (!d.alive && !d.gone) lifeBodies.push({ pos: d.p.chest.pos, deadFor: lifeClock - (d.diedAt ?? lifeClock - 60), top: 0.12 });
+  let ev;
+  try { ev = life.update(dt, { head: headPos(), hands: lifeHands, bodies: lifeBodies }); } catch (e) { if (!lifeTick.err) { lifeTick.err = 1; console.error(e); } return; }
+  for (const e of ev) if (e.type === 'takeoff' && wingsCd <= 0) { wingsCd = 0.12; sfx.wings?.(e.pos, e.n ?? 3, e.kind === 'pigeon' || e.kind === 'crow', !!e.calm); }
+  sfx.buzz?.(life.buzzLevel(headPos()));
+}
+function folkSay(d, ev, chance = 1) { if (Math.random() < chance) Dummy.say(d, ev); }
+function folkTick(dt) {
+  shopperTick(dt); bagsTick();
+  if (!dummies.some(d => d.folk)) return;
+  const head = headPos(), scan = (folkScan -= dt) <= 0;
+  if (scan) folkScan = 0.4;
+  // what you've got in your hands
+  const arms = [];
+  for (const h of inVR ? vrHands : [desk]) { const t = h.held?.type === 'tool' ? h.held.tool : null; if (t && !t.def.remote && !t.def.spawner) arms.push({ t, h }); }
+  head2.copy(head);
+  for (const d of [...dummies]) {
+    const f = d.folk;
+    if (!f) continue;
+    if (!d.alive) { folkSleep(d, false); if (f.state !== 'dead') { f.state = 'dead'; d.hold = false; d.pose = null; d.goal = null; } continue; }
+    if (d.state !== 'stand' || d.heldBy || d.fireT > 0) { folkSleep(d, false); f.fear = Math.max(f.fear, d.heldBy || d.state === 'down' ? 1.2 : f.fear); d.goal = null; d.pose = null; continue; }   // physics has them
+    const me = d.p.pelvis.pos, dx = head.x - me.x, dz = head.z - me.z, dist = Math.hypot(dx, dz), toYou = Math.atan2(dx, dz);
+    f.t += dt; f.say -= dt; f.waveCd -= dt;
+    // a gun pointed at me, a blade in my face, a chainsaw coming
+    let aimed = false;
+    for (const { t } of arms) {
+      if (t.def.melee) { if (dist < (t.def.saw ? 4.5 : 2.6)) f.fear = Math.min(1.3, f.fear + dt * (t.def.saw ? 0.35 : 0.12)); continue; }
+      tv.copy(NEG_Z).applyQuaternion(t.mesh.quaternion); tv2.subVectors(d.p.chest.pos, t.mesh.position);
+      const r = tv2.length(); if (r < 15 && tv2.dot(tv) / r > 0.965) aimed = true;
+    }
+    if (aimed) { f.aimT = 1.4; f.fear = Math.max(f.fear, 0.32); } else f.aimT -= dt;
+    const still = f.role !== 'walker' && f.role !== 'shopper' && f.state === 'calm' && f.fear < 0.05 && !d.heldBy && !(f.waveT > 0) && !f.serving;
+    if (d.asleep) { if (still && dist > 11) continue; folkSleep(d, false); }
+    else if (still && dist > 13 && f.t > 2 && Math.hypot(f.home.x - me.x, f.home.z - me.z) < 0.5 && ((d.poseK ?? 0) > 0.97 || (d.poseK ?? 0) < 0.03)) { folkSleep(d, true); continue; }
+    // bodies on the floor: the first sight of each one is a shock
+    if (scan) for (const o of dummies) if (o !== d && !o.alive && !f.seen.has(o)) {
+      const pd = o.p.chest.pos.distanceTo(d.p.head.pos);
+      if (pd < 8 && !wallsBetween(d.p.head.pos, o.p.chest.pos)) { f.seen.add(o); f.fear = Math.min(1.3, f.fear + (pd < 4 ? 0.7 : 0.45)); f.src = { x: o.p.chest.pos.x, z: o.p.chest.pos.z }; }
+    }
+    // calming down takes a while, and doesn't happen at all with you standing over them armed
+    f.fear = Math.max(0, f.fear - dt * (arms.length && dist < 4 ? 0.004 : f.state === 'hide' && dist < 8 ? 0.012 : 0.035));
+    if (f.fear < 0.65) f.struck = false;
+    const clerk = f.role === 'clerk' || f.role === 'cook', homeD = Math.hypot(f.home.x - me.x, f.home.z - me.z);
+    // what to do now
+    let next;
+    if (f.aimT > 0 && dist < 15 && !f.struck) next = 'handsup';
+    else if (f.fear >= 0.65 || f.struck) {
+      if (clerk && dist > 2.6 && f.state !== 'flee') next = 'hide';                   // down behind the counter
+      else if (f.state === 'hide' && dist > 6.5) next = 'hide';
+      else if (f.state === 'flee' && f.to) next = 'flee';
+      else next = 'flee';
+    } else if (f.fear >= 0.3) next = f.state === 'hide' || f.state === 'flee' ? 'hide' : 'alarm';
+    else next = f.state === 'calm' ? 'calm' : 'return';
+    if (next !== f.state) {
+      const was = f.state; f.state = next; f.st = 0;
+      if (next === 'alarm' && was === 'calm') folkSay(d, 'startled', 0.7);
+      if (next === 'handsup') { folkSay(d, 'pleading', 0.8); f.say = 5 + Math.random() * 3; }
+      if (next === 'flee') { f.to = fleeSpot(d, f.src && dist > 3 ? f.src : head); folkSay(d, 'panicked'); f.say = 4 + Math.random() * 3; }
+      if (next === 'calm') { d.pose = null; f.t = 0; }
+    }
+    f.st = (f.st ?? 0) + dt;
+    // and do it
+    d.goal = null; d.goalSpeed = 1; d.hold = true; d.pose = null;
+    switch (f.state) {
+      case 'handsup':
+        d.faceYaw = toYou; d.pose = 'handsUp';
+        if (f.say <= 0) { folkSay(d, 'pleading', 0.6); f.say = 6 + Math.random() * 4; }
+        break;
+      case 'alarm':   // stop dead and stare at whatever it was; back off if you come close
+        d.faceYaw = dist < 6 || !f.src ? toYou : Math.atan2(f.src.x - me.x, f.src.z - me.z);
+        if (dist < 1.8) { d.goal = { x: me.x - dx / dist * 1.2, z: me.z - dz / dist * 1.2 }; d.goalSpeed = 0.7; }
+        break;
+      case 'hide':
+        if (clerk && homeD > 0.5 && f.fear >= 0.65 && !f.to) { d.goal = f.home; d.goalSpeed = 1.9; break; }
+        d.faceYaw = toYou + Math.PI; d.pose = 'cower';
+        if (f.say <= 0 && dist < 10) { folkSay(d, 'whimper', 0.7); f.say = 8 + Math.random() * 6; }
+        break;
+      case 'flee':
+        if (!f.to || f.st > 9) f.to = null;
+        if (f.to && Math.hypot(f.to.x - me.x, f.to.z - me.z) > 0.8) { d.goal = f.to; d.goalSpeed = 2.0; }
+        else { f.to = dist > 8 ? null : fleeSpot(d, head); f.st = 0; if (!f.to) f.state = 'hide'; }
+        if (f.say <= 0) { folkSay(d, 'panicked', 0.8); f.say = 4 + Math.random() * 4; }
+        break;
+      case 'return': {   // back to where they belong
+        if (f.role === 'shopper') {   // shaken: forget the shopping and go home
+          const ex = SHOPS[S.map]?.exits ?? [[f.home.x, f.home.z]];
+          f.plan = [{ go: ex.reduce((a, b) => Math.hypot(b[0] - head.x, b[1] - head.z) > Math.hypot(a[0] - head.x, a[1] - head.z) ? b : a), leave: true }];
+          f.step = 0; f.path = null; f.state = 'calm'; break;
+        }
+        const to = f.route ? nearestStop(f, me) : f.home;
+        if (Math.hypot(to.x - me.x, to.z - me.z) > 0.5) { d.goal = to; d.goalSpeed = 0.75; } else f.state = 'calm';
+        break;
+      }
+      case 'calm': if (f.role === 'shopper') shopperCalm(d, f, me, dist, toYou, dt); else folkCalm(d, f, me, dist, toYou, homeD, dt); break;
+    }
+  }
+}
+function nearestStop(f, me) {
+  let bi = 0, bd = Infinity;
+  f.route.forEach(([x, z], i) => { const dd = Math.hypot(x - me.x, z - me.z); if (dd < bd) { bd = dd; bi = i; } });
+  f.ri = bi; return { x: f.route[bi][0], z: f.route[bi][1] };
+}
+// the everyday: clerks mind the counter, campers warm their hands, people walk the block
+function folkCalm(d, f, me, dist, toYou, homeD, dt) {
+  const cust = f.serving;
+  if (cust && (!cust.alive || cust.folk?.state !== 'calm' || !dummies.includes(cust))) f.serving = null;
+  else if (cust && homeD < 0.6) { d.faceYaw = Math.atan2(cust.p.pelvis.pos.x - me.x, cust.p.pelvis.pos.z - me.z); d.pose = Math.sin(f.t * 1.3) > 0.3 ? 'pay' : null; return; }   // serving someone: ringing it up
+  const near = dist < 4.5, facing = Math.cos(toYou - f.home.yaw) > 0.2;
+  if (f.waveCd <= 0 && dist < 3.5 && dist > 1.2 && (f.role !== 'clerk' || facing)) { f.waveCd = 50 + Math.random() * 30; f.waveT = 1.8; }
+  if ((f.waveT = (f.waveT ?? 0) - dt) > 0) { d.faceYaw = toYou; d.pose = 'wave'; if (f.route) return; }
+  if (f.route) {
+    if (f.pauseT > 0) { f.pauseT -= dt; d.pose = 'phone'; return; }
+    const [x, z] = f.route[f.ri];
+    if (Math.hypot(x - me.x, z - me.z) < 0.7) {
+      const n = f.route.length;
+      if (f.ri + f.dir >= n || f.ri + f.dir < 0) f.dir = -f.dir;   // there and back again
+      f.ri += f.dir;
+      if (Math.random() < 0.25) f.pauseT = 3 + Math.random() * 4;   // stop and look at their phone
+    }
+    d.goal = { x: f.route[f.ri][0], z: f.route[f.ri][1] }; d.goalSpeed = 0.62;
+    return;
+  }
+  if (homeD > 0.5) { d.goal = f.home; d.goalSpeed = 0.7; return; }
+  if ((f.waveT ?? 0) > 0) return;
+  d.faceYaw = near && f.role !== 'cook' ? toYou : f.home.yaw;
+  const cyc = f.t % 20;
+  if (f.role === 'camper') d.pose = cyc < 14 ? 'warm' : null;
+  else if (f.role === 'cook') d.pose = cyc < 15 ? 'warm' : null;   // working the grill
+  else d.pose = near ? null : cyc < 9 ? 'lean' : cyc < 13 ? null : cyc < 17 ? 'phone' : null;
+}
 // ------------------------------------------------------------ the TV
 // Every TV in the map shows the same set of channels (tv.js); the sound comes from the
 // nearest one. The remote has to be pointed at a TV to work, like a real one.
-let theTV = null, tvSets = [], tvEmit = null;
+let theTV = null, tvSets = [], tvBus = null;
+// the power button on the front panel, right of the screen, with a standby light
+const TV_BTN = new V3(0.172, -0.29, 0.198);
+const tvBtnGeo = new THREE.CylinderGeometry(0.011, 0.012, 0.008, 20).rotateX(Math.PI / 2);
+const tvBtnMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.45, metalness: 0.2 });
+const tvLedGeo = new THREE.SphereGeometry(0.0035, 10, 8);
 function setupTVs() {
-  for (const s of tvSets) s.holder.removeFromParent();
+  for (const s of tvSets) { s.holder.removeFromParent(); s.emit?.node.disconnect(); }
   tvSets = items.list.filter(it => it.kind === 'tv').map(it => {
     const holder = new THREE.Group(); holder.add(TVM.screenMesh(theTV ??= new TVM.TV())); scene.add(holder);
-    return { it, holder };
+    const btn = new THREE.Mesh(tvBtnGeo, tvBtnMat); btn.position.copy(TV_BTN); holder.add(btn);
+    const led = new THREE.Mesh(tvLedGeo, new THREE.MeshBasicMaterial({ color: 0xff2010, toneMapped: false })); led.position.set(TV_BTN.x, TV_BTN.y + 0.028, TV_BTN.z - 0.001); holder.add(led);
+    return { it, holder, btn, led, occl: 0, press: 0 };
   });
   if (!tvSets.length && theTV?.on) theTV.power(false);
+}
+// how many walls stand between your head and a point (for the TV's sound)
+function wallsBetween(a, b) {
+  let n = 0;
+  const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+  if (len < 0.6) return 0;
+  const ux = dx / len, uz = dz / len, end = len - 0.45;   // stop short of the TV's own stand
+  for (const bx of world.boxes) {
+    if (bx.max.y < 1.4 || bx.min.y > 1.2) continue;      // only things tall enough to stand between you (walls, shelves, doors)
+    let t0 = 0.3, t1 = end;
+    for (const [o, u, lo, hi] of [[a.x, ux, bx.min.x, bx.max.x], [a.z, uz, bx.min.z, bx.max.z]]) {
+      if (Math.abs(u) < 1e-6) { if (o < lo || o > hi) { t0 = 1; t1 = 0; } continue; }
+      let ta = (lo - o) / u, tb = (hi - o) / u; if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    }
+    if (t0 < t1 && (bx.max.x - bx.min.x < 0.6 || bx.max.z - bx.min.z < 0.6)) n++;   // thin and tall: a wall
+    if (n >= 3) break;
+  }
+  return n;
 }
 // ---- what Ambient Following hears: a look round four times a second
 const SNAP = { inGame: false, threat: 0, boss: false, bossKilled: false, hp: 100, dead: false, corpses: 0, living: 0, dark: 0, blood: 0, sv: false, svInter: 0 };
@@ -631,7 +1071,7 @@ function scoreTick(dt) {
       if (!d.alive) { if (dist < 9) corpses++; continue; }
       if (d.fireT > 0) score.feel('burn', 0.25);
       if (d.vit && d.vit.blood < 0.8 && dist < 3) score.feel('bleed', 0.25);   // someone bleeding out at your feet
-      if ((hunt || d.aggro) && d.state !== 'down' && d.state !== 'dying') {
+      if (((hunt && !d.folk) || d.aggro) && d.state !== 'down' && d.state !== 'dying') {
         threat += Math.max(0, 1 - dist / 14) * (d.boss || d.type === 'giant' ? 1.6 : 1);
         if ((d.boss || d.type === 'giant' || d.type === 'bomber') && dist < 22) boss = d;
       } else if (dist < 6) living++;
@@ -658,25 +1098,67 @@ function scoreTick(dt) {
   wrap('pinch', (d, was, r) => { if (r) score.event('peel', 0.5); });
   wrap('hit', (d, was, r, a) => { if (was) score.event('hit', Math.min(1, (a[1] || 0) / 30)); });
 }
+{
+  const o = Dummy.prototype.hit;
+  Dummy.prototype.hit = function (...a) { if (this.asleep) folkSleep(this, false); const r = o.apply(this, a); if (this.folk && this.alive) { this.folk.fear = 1.3; this.folk.struck = true; this.folk.src = null; } return r; };
+  const od = Dummy.prototype.die;
+  Dummy.prototype.die = function (...a) { const was = this.alive, r = od.apply(this, a); if (was && !this.alive) this.diedAt = lifeClock; if (was && !this.alive) folkAlarm(this.p.chest.pos, 0.5, 10, this); return r; };
+}
+let tvOcclT = 0;
 function updateTVs(dt, time) {
   if (!tvSets.length || !theTV) return;
-  const head = headPos(); let near = null, nd = Infinity;
-  for (const s of tvSets) { s.holder.position.copy(s.it.pos); s.holder.quaternion.copy(s.it.quat); const d = s.it.pos.distanceTo(head); if (d < nd) { nd = d; near = s; } }
-  if (!tvEmit && sfx.context()) { tvEmit = sfx.emitter(); theTV.attachAudio(sfx.context(), tvEmit.node); }
-  tvEmit?.update(near.it.pos);
+  const head = headPos(); let nd = Infinity;
+  if (!tvBus && sfx.context()) { tvBus = sfx.context().createGain(); theTV.attachAudio(sfx.context(), tvBus); }
+  const occlNow = (tvOcclT -= dt) <= 0; if (occlNow) tvOcclT = 0.25;
+  for (const s of tvSets) {
+    s.holder.position.copy(s.it.pos); s.holder.quaternion.copy(s.it.quat);
+    const d = s.it.pos.distanceTo(head); nd = Math.min(nd, d);
+    // every set in the map plays, each from where it stands
+    if (tvBus && !s.emit) { s.emit = sfx.emitter({ ref: 1.3, far: 17 }); if (s.emit) tvBus.connect(s.emit.node); }
+    if (occlNow) s.occl = d < 18 ? wallsBetween(head, s.it.pos) : 3;
+    s.emit?.update(s.it.pos, s.occl);
+    s.led.material.color.setHex(theTV.on ? 0x30ff60 : 0xff2010);
+    s.led.material.color.multiplyScalar(theTV.on ? 0.35 : 0.9);
+    // press the power button with a fingertip (or poke it with anything you're holding)
+    s.press = Math.max(0, s.press - dt);
+    if (s.press <= 0 && d < 2.2) {
+      const bw = s.btn.getWorldPosition(tv3);
+      for (const h of [...vrHands, desk]) {
+        if (h === desk && inVR) continue;
+        const tip = h.held?.type === 'tool' ? h.tip : tv2.copy(NEG_Z).applyQuaternion(h.quat).multiplyScalar(0.09).add(h.pos);
+        if (tip.distanceTo(bw) < 0.045) { theTV.power(); sfx.click?.(); s.press = 0.8; pulse(h, 0.4, 30); s.btn.position.z = TV_BTN.z - 0.003; setTimeout(() => { s.btn.position.z = TV_BTN.z; }, 180); break; }
+      }
+    }
+  }
   if (nd < 18) theTV.update(dt, time / 1000);
 }
+// THE REMOTE. Point it at a TV:
+//   trigger: tap = on / next channel, hold = power      B or Y: power      A or X: previous channel
+//   (the sticks stay for walking and turning)
+let remoteHint = false;
 function useRemote(h, t, dt) {
+  if (!remoteHint) { remoteHint = true; banner('TV REMOTE', inVR ? 'Point at the TV.  Trigger: on / next channel  \u00b7  B/Y: power  \u00b7  A/X: back a channel' : 'Point at the TV.  Click: on / next  \u00b7  hold: power', 5); }
   if (h.trigger && !h.wasTrigger) { t.press = 0; t.long = false; t.mesh.userData.blink?.(); }
   if (h.trigger) { t.press = (t.press ?? 0) + dt; if (t.press > 0.7 && !t.long) { t.long = true; remoteFire(t, 'power'); } }
   else if (h.wasTrigger && !t.long) remoteFire(t, 'click');
   h.wasTrigger = h.trigger;
+  const gp = h.src?.gamepad;
+  if (!gp) return;
+  const b = gp.buttons, face1 = !!b[4]?.pressed, face2 = !!b[5]?.pressed;
+  if (face2 && !t.f2) { t.mesh.userData.blink?.(); remoteFire(t, 'power'); }
+  if (face1 && !t.f1) { t.mesh.userData.blink?.(); remoteFire(t, 'prev'); }
+  t.f1 = face1; t.f2 = face2;
 }
 function remoteFire(t, what) {
   if (!theTV || !tvSets.length) return;
   const dir = tv3.copy(NEG_Z).applyQuaternion(t.mesh.quaternion), tip = t.mesh.position;
   if (!tvSets.some(s => { tv2.subVectors(s.it.pos, tip); const d = tv2.length(); return d < 12 && tv2.normalize().dot(dir) > 0.75; })) return;
-  if (what === 'power') theTV.power(); else if (!theTV.on) theTV.power(true); else theTV.next(1);
+  if (what === 'power') { theTV.power(); return; }
+  if (!theTV.on) { if (what === 'click') theTV.power(true); return; }
+  if (what === 'click' || what === 'right') theTV.next(1);
+  else if (what === 'prev' || what === 'left') theTV.next(-1);
+  else if (what === 'up') theTV.volumeStep(1);
+  else if (what === 'down') theTV.volumeStep(-1);
 }
 // a thrown thing that lands hard on someone hurts
 function itemHits() {
@@ -708,8 +1190,8 @@ function itemHits() {
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
-try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'follow']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
-function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow })); } catch { /* ignore */ } }
+try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'follow', 'folk']) if (k in o) S[k] = o[k]; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
+function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow, folk: S.folk !== false })); } catch { /* ignore */ } }
 // picking a track turns Ambient Following off (you've chosen your music)
 function setTrack(i) { S.track = i; if (S.follow) setFollow(false, true); else if (started) music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
 // AMBIENT FOLLOWING: the live film score takes over every bit of music but the TV's
@@ -728,7 +1210,7 @@ function setHeight(v) { S.height = Math.round(Math.max(-0.8, Math.min(0.8, v)) *
 const fmtHeight = () => (S.height >= 0 ? '+' : '\u2212') + Math.abs(S.height * 100).toFixed(0) + ' cm';
 const trackName = () => S.track < 0 ? 'Off' : music.tracks[S.track].name;
 const dummies = [], barrels = [], balls = [], tools = [];
-const MAX_DUMMIES = 12;
+const MAX_DUMMIES = 14;
 
 const DUMMY_TYPES = {
   dummy: {},
@@ -834,7 +1316,7 @@ function explode(barrel) {
 
 // explosion at c: throws everything within R, tears up dummies, sets off other explosives
 function blast(c, R = 5, rocket = false, enemy = false) {
-  sfx.boom(c); pulseAll(1, 200);
+  sfx.boom(c); pulseAll(1, 200); folkAlarm(c, 1.2, 40);
   items.push(c, R * 1.2, 9);
   booms.spawn(c, R, 0);
   gore.sparks(c, 40);
@@ -1080,6 +1562,11 @@ function removeTool(t) {
 }
 function resetItems() {
   for (const t of [...tools]) removeTool(t);
+  if (BARE.has(S.map)) {
+    for (const b of balls) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
+    balls.length = 0; for (const g of [...grenades]) removeGrenade(g);
+    return;
+  }
   DEFAULT_TOOLS.forEach((k, i) => { const p = tableSpot(-0.84 + i * 1.82 / (DEFAULT_TOOLS.length - 1), 0, tv); const t = makeTool(k, p.x, p.y, p.z); if (TBL.along) { t.a.pos.set(p.x - t.def.len / 2 * 0 , p.y, p.z + t.def.len / 2); t.b.pos.set(p.x, p.y, p.z - t.def.len / 2); t.a.prev.copy(t.a.pos); t.b.prev.copy(t.b.pos); } });
   for (const b of balls) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
   balls.length = 0;
@@ -1104,6 +1591,7 @@ const MENU = [
     ['Giant', p => spawnDummy(p.x, p.z, 'giant')],
     ['Boss: The Butcher', p => spawnDummy(p.x, p.z, 'butcher')],
     ['Boss: The Juggernaut', p => spawnDummy(p.x, p.z, 'juggernaut')],
+    ['Townsperson', p => makeShopper(p.x, p.z)],
     ['Crowd x5', p => { for (let i = 0; i < 5; i++) spawnDummy(p.x + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3); }],
     ['Zombie horde x5', p => { for (let i = 0; i < 5; i++) spawnDummy(p.x + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3, 'zombie'); }],
   ] },
@@ -1269,6 +1757,7 @@ function press(i) {
 }
 function clearAll() {
   if (SV.on) endSurvival();
+  clearBags();
   for (const d of dummies) { releaseBody(d); disposeDummy(d); }
   dummies.length = 0;
   for (const b of barrels) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
@@ -2244,7 +2733,7 @@ function hitscan(o, d) {
 
 function fire(h, t) {
   const def = t.def;
-  score.event('shot');
+  score.event('shot'); folkAlarm(headPos(), def.dmg >= 3 || def.pellets > 1 ? 0.8 : 0.6, 32);
   const steady = t.support ? 0.4 : 1;
   t.cool = def.cool; t.recoil = def.kick * (t.support ? 0.5 : 1); t.flashT = 0.05; t.flash.visible = true;
   if (t.support) pulse(t.support, 0.6, 50);
@@ -3929,6 +4418,16 @@ const HELP = [
     'Grab the weapon out of an enemy\'s hand to disarm them.',
     'B: slow-mo.   X: hostile on / off.   Y: clear everything.',
   ]],
+  ['TOWNSFOLK AND THE TV', [
+    'Downtown has shopkeepers, a cook and people out walking.',
+    'Campers stand round the fire at the camp.',
+    'They aren\'t fighters. Shots, screams and bodies scare them.',
+    'Point a gun at someone and they put their hands up.',
+    'Scared enough, they hide or run. Leave them be and they calm down.',
+    'Settings: TOWNSFOLK turns them off.',
+    'TV: press the button under the knobs (green light = on), or use the remote.',
+    'Remote: trigger = on / next channel, B or Y = power, A or X = back.',
+  ]],
 ];
 const HELP_ROWS = [
   { label: () => '◀  BACK TO MENU', act: () => { UI.help = -1; } },
@@ -4094,7 +4593,7 @@ function bodyFalls(dt) {
 
 // ------------------------------------------------------------ voices
 // how long after one line starts before this can be said, when it isn't a big one
-const GAP = { throat: 0.25, agony: 0.2, cough: 0.5, breath: 0.6, retch: 0.3 };
+const GAP = { throat: 0.25, agony: 0.2, cough: 0.5, breath: 0.6, retch: 0.3, startled: 4, panicked: 4.5, pleading: 5, whimper: 6 };
 const ALWAYS = new Set(['broken', 'legs', 'dieSlow', 'throatCut', 'die', 'burnDie', 'heart', 'passout', 'dismember', 'dismemberArm']);
 // One voice per dummy: a big line (death, losing a limb...) cuts off whatever he was
 // saying; anything else waits until he's finished talking.
@@ -4119,6 +4618,7 @@ Dummy.onSay = (d, ev) => {
   d.saidAt = now;
   if (ev === 'throatCut') ev = 'throat';
   d.line = sfx.voice?.(ev, d.p.chest.pos, d.type, d.s) ?? null;
+  if (SCARY.has(ev)) folkAlarm(d.p.chest.pos, 0.3, 14, d);   // screaming frightens anyone who hears it
 };
 
 // ------------------------------------------------------------ fire
@@ -4254,6 +4754,7 @@ function enemyFire(d, head) {
   if (dmg) { damagePlayer(dmg); if (Math.random() < 0.4) Dummy.say(d, 'taunt'); }
 }
 function updateArmed(d, sdt, head, dist) {
+  if (d.folk && !d.weapon) return;   // townsfolk don't go looking for weapons
   if (d.weapon) {
     holdWeapon(d, head);
     const t = d.weapon;
@@ -4409,6 +4910,7 @@ function vrMove(dt) {
     // face buttons: right A = jump, B = slow-mo; left X = hostile, Y = clear
     for (let i = 0; i < 2; i++) {
       const down = !!gp.buttons[4 + i]?.pressed;
+      if (h.held?.tool?.def.remote) { h.btn[i] = down; continue; }   // holding the remote: that hand's buttons work the TV
       if (down && !h.btn[i]) { if (!left && !i) jump(); else { panelCd = 0; press(left ? (i ? 3 : 4) : 5); } }
       h.btn[i] = down;
     }
@@ -4498,6 +5000,7 @@ function begin(key) {
 function toGame() { front.close(); hudKey = ''; $('hud').hidden = inVR; }
 function quitToMenu() {
   closeMenu(); for (const h of [...vrHands, desk]) drop(h);
+  sfx.buzz?.(0);
   $('hud').hidden = true; if (locked) document.exitPointerLock?.();
   if (SV.on) endSurvival();
   music.stopAll(0.8); score.stop(1.2); music.menuTheme(); sfx.ambience(null); if (theTV?.on) theTV.power(false);
@@ -4508,6 +5011,7 @@ const SETTINGS_ROWS = [
   { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + (d || 1) + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
   { sel: true, label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
   { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + (d || 1) * 0.1) },
+  { label: () => 'TOWNSFOLK:  ' + (folkOn() ? 'ON' : 'OFF'), act: () => { S.folk = !folkOn(); saveSettings(); if (started && !front?.active) { for (const d of [...dummies]) if (d.folk) { releaseBody(d); disposeDummy(d); dummies.splice(dummies.indexOf(d), 1); } spawnFolk(); } } },
   { sel: true, label: () => 'HEIGHT:  ' + fmtHeight(), act: d => setHeight(S.height + (d || 1) * 0.05) },
   { label: () => 'GORE:  ' + goreName(), act: () => front.list('GORE', GORE_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
   { label: () => 'ENTER A CODE', act: () => front.keyboard('ENTER A CODE', '', 12, enterCode, () => front.list('SETTINGS', SETTINGS_ROWS)) },
@@ -4622,7 +5126,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=52').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=53').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -4709,7 +5213,7 @@ function frameBody(time) {
     if (paused) updateMainMenu(); else acc += dt;
     let n = 0;
     while (acc >= TICK && n < 4) {
-      for (const d of dummies) d.tick(world.dt, head, S.hostile || d.aggro);
+      for (const d of dummies) if (!d.asleep) d.tick(world.dt, head, (S.hostile && !d.folk) || d.aggro);
       world.step();
       pushHands();
       gore.update(world.dt);
@@ -4717,12 +5221,12 @@ function frameBody(time) {
     }
     if (n === 4) acc = 0;
 
-    for (const d of dummies) d.sync();
+    for (const d of dummies) if (!d.asleep || d.syncOnce) { d.sync(); d.syncOnce = false; }
     bodyFalls(dt);
     syncItems();
     if (items.list.length) { items.disturb(world.particles); items.update(dt); itemHits(); }
     updateTVs(dt, time);
-    scoreTick(dt);
+    folkTick(dt); lifeTick(dt); scoreTick(dt);
     updateNav(dt);
     for (const t of tools) {
       if (t.flashT > 0 && (t.flashT -= dt) <= 0) t.flash.visible = false;
@@ -4779,5 +5283,5 @@ $('screen').hidden = true;
 front.intro();
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, score, setFollow, SNAP, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

@@ -1,7 +1,7 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=52';
-let ac = null, noiseBuf = null;
+import { buffers, warm } from './sfxgen.js?v=53';
+let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
 // A room's reverb: tail length in seconds and how much of it you hear. null = outdoors, dry.
@@ -119,6 +119,36 @@ export const sfx = {
   boom(pos) { play('explosion', pos, 1.2, 1, 0.08); },
   spawn() { tone('sine', 400, 1200, 0.12, 0.25); tone('triangle', 800, 1600, 0.1, 0.12); },
   tick() { tone('square', 1100, 1100, 0.03, 0.08); },
+  click() { noise(0.018, 0.22, 2600, 'bandpass'); noise(0.035, 0.1, 700); },   // a plastic button
+  // a flock going up: a flurry of soft feathered flaps, from where the birds are
+  wings(pos, n = 4, big = false, quiet = false) {
+    if (!ac) return;
+    const out = spatial(pos), t0 = ac.currentTime, flaps = Math.min(24, (quiet ? 2 : 4) + n * (quiet ? 1 : 3));
+    for (let i = 0; i < flaps; i++) {
+      const t = t0 + Math.random() * 0.75 * (0.3 + i / flaps), src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = noiseBuf; src.loopStart = Math.random() * 0.5; src.loop = true;
+      f.type = 'bandpass'; f.frequency.value = (big ? 650 : 1500) * (0.7 + Math.random() * 0.7); f.Q.value = 0.8;
+      const v = (big ? 0.2 : 0.11) * (quiet ? 0.4 : 1) * (1 - i / flaps * 0.6), d = big ? 0.09 : 0.05;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + d * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      src.connect(f).connect(g).connect(out); src.start(t); src.stop(t + d + 0.02);
+    }
+  },
+  // flies round your head: a thin wavering buzz, louder the more of them and the closer
+  buzz(level) {
+    if (!ac || !fxOut) return;
+    if (!buzzN) {
+      if (level < 0.01) return;
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 205; o2.type = 'sawtooth'; o2.frequency.value = 233; lfo.frequency.value = 5.3; lg.gain.value = 16;
+      lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency);
+      f.type = 'bandpass'; f.frequency.value = 850; f.Q.value = 1.1; g.gain.value = 0;
+      o.connect(f); o2.connect(f); f.connect(g).connect(fxOut); o.start(); o2.start(); lfo.start();
+      buzzN = { g, o, o2, f };
+    }
+    const t = ac.currentTime;
+    buzzN.g.gain.setTargetAtTime(Math.min(1, level) * 0.045, t, 0.15);
+    if (Math.random() < 0.05) { buzzN.o.frequency.setTargetAtTime(180 + Math.random() * 50, t, 0.25); buzzN.o2.frequency.setTargetAtTime(215 + Math.random() * 45, t, 0.25); buzzN.f.frequency.setTargetAtTime(650 + Math.random() * 500, t, 0.2); }
+  },
   hurt() { play('hurt', null, 0.9); },
   wave() { tone('square', 330, 330, 0.12, 0.2); setTimeout(() => tone('square', 495, 495, 0.2, 0.2), 140); },
   // a round arriving: 'flesh', 'wall' (sometimes whining off as a ricochet) or 'metal'
@@ -185,13 +215,22 @@ export const sfx = {
   sawReady() { return CS.ready; },
   context() { return ac; },
   // a sound source that stays somewhere (a TV): feed `node`, call update(pos) every frame
-  emitter() {
+  // A sound that lives somewhere in the room (the TV). It falls off with distance like a
+  // real speaker, goes duller far away, is muffled and quieter through each wall in the
+  // way (occl = how many), and is silent past `far`.
+  emitter({ ref = 1.3, far = 17 } = {}) {
     if (!ac) return null;
-    const inp = ac.createGain(), pan = ac.createStereoPanner(), g = ac.createGain();
-    inp.connect(pan).connect(g).connect(fxOut);
-    return { node: inp, update(p) {
+    const inp = ac.createGain(), lp = ac.createBiquadFilter(), pan = ac.createStereoPanner(), g = ac.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = 0.4; g.gain.value = 0;
+    inp.connect(lp).connect(pan).connect(g).connect(fxOut);
+    return { node: inp, update(p, occl = 0) {
       const dx = p.x - listener.x, dz = p.z - listener.z, dist = Math.hypot(dx, dz, p.y - listener.y), ang = Math.atan2(dx, -dz) + listener.yaw, t = ac.currentTime;
-      pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, Math.sin(ang))), t, 0.05); g.gain.setTargetAtTime(1 / (1 + dist * 0.45), t, 0.05);
+      let k = ref / Math.max(ref, ref + (dist - ref) * 1.15);                  // inverse distance from a speaker-sized source
+      k *= Math.max(0, Math.min(1, (far - dist) / (far * 0.35)));              // and gone well before the far side of the map
+      k *= Math.pow(0.3, occl);                                                // each wall takes most of it
+      const cut = occl >= 2 ? 520 : occl >= 1 ? 1000 : Math.max(5500, 18000 - dist * 650);   // walls eat the highs; so does distance
+      pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, Math.sin(ang))) * (occl ? 0.4 : 0.9), t, 0.06);   // through a wall it comes from round the doorway, roughly
+      lp.frequency.setTargetAtTime(cut, t, 0.08); g.gain.setTargetAtTime(k, t, 0.08);
     } };
   },
   sawStop() { if (CS.ready) { csOne('stop', 0.9); CS.level = 0; } },
@@ -437,6 +476,8 @@ const LINES = {
   dieSlow: [0.18, 'gettingCold', 'tellMom', 'notLikeThis', 'rattle'],          // bled out
   burn: [0.34, 'fire', 'putItOut', 'itBurns'], burning: [0.34, 'highScream', 'helpHelp', 'water'], burnDie: [0.28, 'burnScream', 'cantBreathe'],
   passout: [0.18, 'goLimp', 'mmh'], wake: [0.2, 'whatHappened', 'myHead'],
+  startled: [0.26, 'whoa', 'ohGod', 'agh'], panicked: [0.34, 'helpMe', 'helpHelp', 'why', 'ohGodOhGod'],   // townsfolk: a shot, a body
+  pleading: [0.24, 'noMore', 'why', 'ohGodOhGod', 'ohGod'], whimper: [0.14, 'ohGod', 'mmh', 'nngh'],
   grabbed: [0.26, 'putMeDown', 'letGoOfMe', 'whoa'], attack: [0.26, 'grunt', 'grunt', 'overHere', 'mine'], taunt: [0.26, 'cantHide', 'missed'], bomber: [0.3, 'forTheLab', 'inPieces'],
 };
 const voiceBufs = {};

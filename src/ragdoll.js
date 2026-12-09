@@ -2,12 +2,12 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=52';
-import { Vitals } from './vitals.js?v=52';
-import { Peel } from './skin.js?v=52';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=52';
-import { ANATOMY } from './insides.js?v=52';
-import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=52';
+import { Particle, HALF, segSeg } from './physics.js?v=53';
+import { Vitals } from './vitals.js?v=53';
+import { Peel } from './skin.js?v=53';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=53';
+import { ANATOMY } from './insides.js?v=53';
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=53';
 
 // rest pose, facing +Z
 const REST = {
@@ -18,6 +18,20 @@ const REST = {
   rElbow: [0.24, 1.17, 0], rHand: [0.26, 0.9, 0.03],
   lKnee: [-0.11, 0.52, 0.02], lFoot: [-0.12, 0.07, 0],
   rKnee: [0.11, 0.52, 0.02], rFoot: [0.12, 0.07, 0],
+};
+// Held poses for townsfolk (body space: x right, y up, z forward), blended in by poseK.
+const POSES = {
+  handsUp: (n, t) => ({ lHand: [-0.22, 1.97 + Math.sin(t * 19) * 0.008, 0.06], rHand: [0.22, 1.97 + Math.sin(t * 17 + 1) * 0.008, 0.06], lElbow: [-0.33, 1.67, 0.02], rElbow: [0.33, 1.67, 0.02], head: [0, 1.67, -0.02] })[n],
+  cower: (n, t) => ({
+    head: [0, 1.0, 0.3], neck: [0, 0.94, 0.24], chest: [0, 0.8, 0.22], lSh: [-0.18, 0.9, 0.2], rSh: [0.18, 0.9, 0.2],
+    pelvis: [0, 0.56, -0.1], lHip: [-0.1, 0.54, -0.1], rHip: [0.1, 0.54, -0.1], lKnee: [-0.14, 0.52, 0.3], rKnee: [0.14, 0.52, 0.3],
+    lHand: [-0.07, 1.1 + Math.sin(t * 23) * 0.01, 0.26], rHand: [0.07, 1.1 + Math.sin(t * 21) * 0.01, 0.26], lElbow: [-0.2, 0.98, 0.4], rElbow: [0.2, 0.98, 0.4] })[n],
+  warm: (n, t) => ({ lHand: [-0.1, 1.02 + Math.sin(t * 0.9) * 0.02, 0.44], rHand: [0.1, 1.02 + Math.sin(t * 0.9 + 2) * 0.02, 0.44], lElbow: [-0.2, 1.08, 0.18], rElbow: [0.2, 1.08, 0.18] })[n],
+  wave: (n, t) => ({ rHand: [0.3 + Math.sin(t * 9) * 0.1, 1.84, 0.12], rElbow: [0.34, 1.52, 0.06] })[n],
+  lean: (n, t) => ({ lHand: [-0.24, 1.07, 0.42], rHand: [0.24, 1.07, 0.42], lElbow: [-0.27, 1.17, 0.17], rElbow: [0.27, 1.17, 0.17], chest: [0, 1.29, 0.16], head: [0, 1.66, 0.08] })[n],
+  browse: (n, t) => ({ rHand: [0.12 + Math.sin(t * 0.7) * 0.06, 1.28 + Math.sin(t * 0.5) * 0.08, 0.44], rElbow: [0.22, 1.14, 0.2], head: [0.02, 1.65, 0.07] })[n],   // reaching along a shelf
+  pay: (n, t) => ({ rHand: [0.07, 1.1, 0.42], rElbow: [0.21, 1.08, 0.16], lHand: [-0.05, 1.12, 0.36], lElbow: [-0.2, 1.08, 0.12] })[n],
+  phone: (n, t) => ({ rHand: [0.07, 1.3, 0.3], rElbow: [0.2, 1.08, 0.1], lHand: [-0.02, 1.27, 0.3], lElbow: [-0.18, 1.07, 0.1], head: [0, 1.65, 0.07] })[n],
 };
 const RADIUS = { head: 0.11, neck: 0.07, chest: 0.1, pelvis: 0.1, lFoot: 0.06, rFoot: 0.06 };
 const TORSO = ['neck', 'chest', 'lSh', 'rSh', 'pelvis', 'lHip', 'rHip'];
@@ -705,13 +719,17 @@ export class Dummy {
     let speed = 0, want = this.yaw;
     if (this.state === 'dying') { if (Math.random() < h * 1.5) this.wanderYaw = this.yaw + (Math.random() - 0.5) * 1.2; want = this.wanderYaw; speed = 0.35; }
     else if (this.panic) { if (Math.random() < h * 2) this.wanderYaw = Math.random() * 6.28; want = this.wanderYaw; speed = 2.0; }
-    else if (this.goal) { want = Math.atan2(dx, dz); speed = dist > 0.35 ? 1.3 * this.speed : 0; }
+    else if (this.goal) { want = Math.atan2(dx, dz); speed = dist > 0.35 ? 1.3 * this.speed * (this.goalSpeed ?? 1) : 0; if (!speed && this.faceYaw != null) want = this.faceYaw; }
     else if (hostile) { want = this.steer ? Math.atan2(this.steer.x - P.pelvis.pos.x, this.steer.z - P.pelvis.pos.z) : Math.atan2(dx, dz); speed = dist > (this.gunner ? 5 : 0.95 * this.s) ? 1.15 * this.speed : 0; }
-    else {
+    else if (!this.hold) {
       this.wanderT -= h;
       if (this.wanderT <= 0) { this.wanderT = 2 + Math.random() * 4; this.wandering = Math.random() < 0.5; this.wanderYaw = Math.random() * Math.PI * 2; }
       if (this.wandering) { want = this.wanderYaw; speed = 0.55; }
     }
+    if (this.hold && !this.goal && !this.panic && this.state !== 'dying') { want = this.faceYaw ?? this.yaw; speed = 0; }   // townsfolk standing their spot
+    this.poseK = (this.poseK ?? 0) + ((this.pose && !this.panic ? 1 : 0) - (this.poseK ?? 0)) * Math.min(1, h * 4);
+    if (this.pose) this.poseNow = this.pose;
+    const POSE = this.poseK > 0.01 ? POSES[this.poseNow] : null;
     let dy = want - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.yaw += dy * Math.min(1, h * 3.5);
     const ll = v.leg('l'), lr = v.leg('r');
@@ -761,6 +779,7 @@ export class Dummy {
         case 'rElbow': if (hostile) { x = 0.22; y = 1.36; z = 0.24; } break;
         case 'head': case 'neck': case 'chest': x += Math.sin(this.time * 1.3) * 0.012; if (hostile) z += 0.05; if (this.bleedOut) { x += Math.sin(this.time * 2.3) * 0.03; if (name === 'head') z -= 0.06; } break;
       }
+      if (POSE) { const tg = POSE(name, this.time); if (tg) { const q = this.poseK; x += (tg[0] - x) * q; y += (tg[1] - y) * q; z += (tg[2] - z) * q; } }
       if (!name.endsWith('Foot') && !name.endsWith('Knee')) {
         const high = (REST[name][1] - 0.94) / 0.74;   // 0 at the hips, 1 at the head
         y -= dip + 0.15 * hunch * high * high; z += 0.24 * hunch * high * high; x += lean * high;
