@@ -31,8 +31,8 @@
 //    -Z forward, eyes 0.03 m above its origin. The real head's frame carries a `fit`.
 //  - neck frame (body.neckFrame): the middle of the shirt collar, +Y up, -Z forward (chest).
 import * as THREE from '../vendor/three.module.js';
-import { toolMats } from './handtools.js?v=53';
-import { stumpGeos, stumpMats } from './insides.js?v=53';
+import { toolMats } from './handtools.js?v=54';
+import { stumpGeos, stumpMats } from './insides.js?v=54';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;

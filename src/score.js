@@ -11,7 +11,7 @@
 //
 // Cues stream from <audio> elements (they're long; decoding them all would eat
 // the headset's memory); stingers and transitions are short and are decoded.
-import { music } from './audio.js?v=53';
+import { music } from './audio.js?v=54';
 
 const RANK = { explore: 0, unease: 1, grief: 1, horror: 2, tension: 2, menace: 3, combat: 3, triumph: 4 };
 const XFADE = 2.6;          // seconds of overlap when one cue hands over to the next

@@ -1,22 +1,22 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=53';
-import { Dummy, faceTex } from './ragdoll.js?v=53';
-import { Gore } from './gore.js?v=53';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=53';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=53';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=53';
-import { hasWeapon, buildWeapon } from './weapons.js?v=53';
-import { setCutRenderer, warmCuts } from './cut.js?v=53';
-import { Front } from './front.js?v=53';
-import { MapKit, setItemTransform } from './mapkit.js?v=53';
-import { Items } from './items.js?v=53';
-import * as AV from './avatar.js?v=53';
-import * as TVM from './tv.js?v=53';
-import { sfx, music } from './audio.js?v=53';
-import { score } from './score.js?v=53';
-import { Explosions } from './explode.js?v=53';
-import { Life } from './life.js?v=53';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=53';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=54';
+import { Dummy, faceTex } from './ragdoll.js?v=54';
+import { Gore } from './gore.js?v=54';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=54';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=54';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=54';
+import { hasWeapon, buildWeapon } from './weapons.js?v=54';
+import { setCutRenderer, warmCuts } from './cut.js?v=54';
+import { Front } from './front.js?v=54';
+import { MapKit, setItemTransform } from './mapkit.js?v=54';
+import { Items } from './items.js?v=54';
+import * as AV from './avatar.js?v=54';
+import * as TVM from './tv.js?v=54';
+import { sfx, music } from './audio.js?v=54';
+import { score } from './score.js?v=54';
+import { Explosions } from './explode.js?v=54';
+import { Life } from './life.js?v=54';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=54';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -515,7 +515,7 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=53').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=54').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -2622,7 +2622,7 @@ function updateHand(h, dt) {
       if (want && t.cool <= 0) fire(h, t);
     }
   } else if (held?.type === 'item') {
-    items.hold(held.it, h.pos, h.quat);
+    items.hold(held.it, h.pos, h.quat, dt);
   } else if (held?.type === 'cord') {
     if (!paused) holdCord(h, held);
   } else if (held?.type === 'self') {
@@ -5126,7 +5126,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=53').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=54').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {

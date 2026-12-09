@@ -4,20 +4,24 @@
 // wakes: four particles held rigid carry it, it falls, tumbles and gets thrown, and
 // once it has lain still a moment it goes back to sleep where it ended up.
 import * as THREE from '../vendor/three.module.js';
-import { Particle } from './physics.js?v=53';
+import { Particle } from './physics.js?v=54';
 
-const V3 = THREE.Vector3, MAX_AWAKE = 28;
+const V3 = THREE.Vector3, MAX_AWAKE = 40;
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), mb = new THREE.Matrix4(), mq = new THREE.Quaternion(), mv = new V3();
 
 export class Items {
   // setTransform(item, pos, quat): moves an item's picture (mapkit's setItemTransform)
   constructor(world, setTransform) { this.world = world; this.set = setTransform; this.list = []; this.awake = []; }
-  load(items) { this.clear(); this.list = items ?? []; for (const it of this.list) { it.parts = null; it.still = 0; it.held = null; } }
+  load(items) { this.clear(); this.list = items ?? []; for (const it of this.list) { it.parts = null; it.still = 0; it.held = null; it.home = { p: it.pos.clone(), q: it.quat.clone() }; } }
   clear() { for (const it of [...this.awake]) this.sleep(it); this.list = []; this.awake = []; }
 
   wake(it) {
     if (it.parts) return;
-    if (this.awake.length >= MAX_AWAKE) { const old = this.awake.find(o => !o.held); if (old) this.sleep(old); }
+    if (this.awake.length >= MAX_AWAKE) {   // too many moving: settle the one that's most nearly at rest
+      let old = null, best = Infinity;
+      for (const o of this.awake) { if (o.held) continue; const k = (o.speed ?? 0) * 4 - (o.still ?? 0); if (k < best) { best = k; old = o; } }
+      if (old) this.sleep(old);
+    }
     const h = it.half, r = Math.max(0.012, Math.min(0.11, h.x, h.y, h.z));
     const e = new V3(Math.max(0, h.x - r), Math.max(0, h.y - r), Math.max(0, h.z - r));
     // four corners of a tetrahedron inside its box (a flat thing gets a flat square)
@@ -43,6 +47,7 @@ export class Items {
   }
   sleep(it) {
     if (!it.parts) return;
+    for (const p of it.parts) p.pinned = false;
     this.world.removeBody(it);
     it.parts = null; it.held = null;
     this.awake.splice(this.awake.indexOf(it), 1);
@@ -65,7 +70,8 @@ export class Items {
       v = Math.sqrt(v) / Math.max(1e-4, this.world.dt);
       it.speed = v;
       it.still = v < 0.06 ? it.still + dt : 0;
-      if (it.still > 1.2 || it.pos.y < -2) this.sleep(it);
+      if (it.pos.y < -2) { this.sleep(it); if (it.home) { it.pos.copy(it.home.p); it.quat.copy(it.home.q); this.set(it, it.pos, it.quat); } continue; }
+      if (it.still > 1.2) this.sleep(it);
     }
   }
   // the nearest item within reach of a point
@@ -92,20 +98,37 @@ export class Items {
   grab(it, hpos, hquat) {
     this.wake(it);
     it.held = true;
+    it.hq = null; it.spin?.set(0, 0, 0);
+    for (const p of it.parts) p.pinned = true;   // the hand has it: physics mustn't move it (it used to fling them off the map)
     mq.copy(hquat).invert();
     it.relPos = it.pos.clone().sub(hpos).applyQuaternion(mq);
     it.relQuat = mq.clone().multiply(it.quat);
   }
-  hold(it, hpos, hquat) {
+  hold(it, hpos, hquat, dt = 1 / 72) {
+    // how fast the wrist is turning (rad/s), smoothed, for spin when it's let go
+    if (it.hq) {
+      mq.copy(it.hq).invert().premultiply(hquat); if (mq.w < 0) { mq.x = -mq.x; mq.y = -mq.y; mq.z = -mq.z; mq.w = -mq.w; }
+      const ang = 2 * Math.acos(Math.min(1, mq.w)), sn = Math.sqrt(Math.max(1e-9, 1 - mq.w * mq.w));
+      t3.set(mq.x / sn, mq.y / sn, mq.z / sn).multiplyScalar(ang / Math.max(1e-3, dt));
+      (it.spin ??= new V3()).lerp(t3, 0.5); if (it.spin.length() > 25) it.spin.setLength(25);
+    }
+    (it.hq ??= new THREE.Quaternion()).copy(hquat);
     it.quat.copy(hquat).multiply(it.relQuat);
     it.pos.copy(it.relPos).applyQuaternion(hquat).add(hpos);
-    for (let i = 0; i < 4; i++) { const p = it.parts[i]; p.prev.copy(p.pos); p.pos.copy(it.local[i]).applyQuaternion(it.quat).add(it.pos); }
+    for (let i = 0; i < 4; i++) { const p = it.parts[i]; p.pinned = true; p.pos.copy(it.local[i]).applyQuaternion(it.quat).add(it.pos); p.prev.copy(p.pos); }
     this.set(it, it.pos, it.quat);
   }
   // let go with the hand's velocity (m/s)
-  release(it, vel) {
-    it.held = false; it.still = 0;
-    for (const p of it.parts ?? []) p.prev.copy(p.pos).addScaledVector(vel, -this.world.dt);
+  release(it, vel, spin = it.spin) {
+    it.held = false; it.still = 0; it.hq = null;
+    if (!it.parts) return;
+    const dt = this.world.dt, v = mv.copy(vel); if (v.length() > 14) v.setLength(14);
+    for (let i = 0; i < 4; i++) {
+      const p = it.parts[i]; p.pinned = false;
+      p.pos.copy(it.local[i]).applyQuaternion(it.quat).add(it.pos);
+      p.prev.copy(p.pos).addScaledVector(v, -dt);
+      if (spin && spin.lengthSq() > 1) { t1.subVectors(p.pos, it.pos); t2.crossVectors(spin, t1); p.prev.addScaledVector(t2, -dt); }   // a flick of the wrist spins it
+    }
   }
   // a blast or a shot: wake what's near and throw it
   push(at, radius, strength) {

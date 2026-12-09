@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.js';
 
 const V3 = THREE.Vector3;
 let LOGO = null;   // the artwork (logos.js), when it's there
-const logosReady = import('./logos.js?v=53').then(m => { LOGO = m; }).catch(() => {});
+const logosReady = import('./logos.js?v=54').then(m => { LOGO = m; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 function canvasTex(w, h, draw) {
