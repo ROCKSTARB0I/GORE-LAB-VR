@@ -19,7 +19,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#e8792b">
-<link rel="stylesheet" href="style.css?v=50">
+<link rel="stylesheet" href="style.css?v=51">
 </head>
 <body>
 <canvas id="view" tabindex="0"></canvas>
@@ -45,10 +45,61 @@
     <p>It is intended for mature audiences only. Player discretion is advised.</p>
     <small>If at any point it becomes too much, take off the headset and stop playing.</small>
   </div>
-  <button id="start">TAP TO START</button>
+  <div class="row">
+    <button id="goVR">LOAD IN VR</button>
+    <button id="goFlat">LOAD IN FLATSCREEN</button>
+  </div>
   <p id="vrNote"></p>
+  <p id="loadNote" hidden>Loading…</p>
 </div>
 
-<script type="module" src="src/main.js?v=50"></script>
+<!-- These buttons work the moment the page shows: choosing VR asks for the headset right
+     away (it has to be on a tap), then the game loads inside VR with a progress bar. -->
+<script>
+(function () {
+  var vr = document.getElementById('goVR'), flat = document.getElementById('goFlat'), note = document.getElementById('vrNote');
+  if (!navigator.xr) { vr.disabled = true; note.textContent = 'No VR in this browser. Play on the flatscreen, or open this page in the Quest browser.'; }
+  else navigator.xr.isSessionSupported('immersive-vr').then(function (ok) { if (!ok) { vr.disabled = true; note.textContent = 'No headset found. Play on the flatscreen.'; } }).catch(function () {});
+  function go(mode) {
+    vr.disabled = flat.disabled = true;
+    var B = window.__boot = { mode: mode, session: null };
+    if (mode === 'vr') B.sessionP = navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] })
+      .then(function (s) { B.session = s; }).catch(function (e) { B.err = e; });
+    try { var AC = window.AudioContext || window.webkitAudioContext; B.ac = new AC(); B.ac.resume(); } catch (e) {}   // sound has to start on the tap too
+    document.getElementById('loadNote').hidden = false;
+    var s = document.createElement('script'); s.type = 'module'; s.src = 'src/boot.js?v=51'; document.body.appendChild(s);
+  }
+  vr.onclick = function () { go('vr'); };
+  flat.onclick = function () { go('flat'); };
+})();
+</script>
+<!-- then the warning and buttons get the game's own steel look -->
+<script type="module">
+import('./src/logos.js?v=51').then(function (Lg) {
+  var W = 1600, c = document.createElement('canvas'), ps = Array.from(document.querySelectorAll('#warning p, #warning small')).map(function (e) { return e.textContent.trim(); });
+  var g = c.getContext('2d'), y = 0, draw = false, x0 = 120, maxW = W - 2 * x0;
+  function para(text, px, col, weight, gap) {
+    g.font = weight + ' ' + px + 'px Roboto, "Helvetica Neue", Arial, sans-serif'; g.fillStyle = col; g.textBaseline = 'top'; g.textAlign = 'left';
+    var line = '';
+    text.split(' ').forEach(function (w) { var t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { if (draw) g.fillText(line, x0, y); y += px * gap; line = w; } else line = t; });
+    if (line) { if (draw) g.fillText(line, x0, y); y += px * gap; }
+    y += px * 0.6;
+  }
+  function text() { para(ps[0], 46, '#ece6de', 500, 1.42); para(ps[1], 46, '#ece6de', 700, 1.42); para(ps[2] || '', 36, '#9a938b', 400, 1.42); }
+  text();
+  var head = 208, H = Math.ceil(head + 62 + y + 40); c.width = W; c.height = H;
+  Lg.drawPanel(c, 'CONTENT WARNING');
+  g = c.getContext('2d'); y = head * Math.min(1, H / 1200) + 62; draw = true; text();
+  var w = document.getElementById('warning'); w.classList.add('drawn'); c.setAttribute('aria-hidden', 'true'); w.prepend(c);
+  ['goVR', 'goFlat'].forEach(function (id) {
+    var b = document.getElementById(id), label = b.textContent;
+    function plate(st) { var k = document.createElement('canvas'); k.width = 1024; k.height = 192; Lg.drawButton(k, label, st); return 'url(' + k.toDataURL() + ')'; }
+    var idle = plate(b.disabled ? 'disabled' : 'idle'), hover = plate('hover');
+    b.classList.add('drawn'); b.style.backgroundImage = idle;
+    b.addEventListener('pointerenter', function () { if (!b.disabled) b.style.backgroundImage = hover; });
+    b.addEventListener('pointerleave', function () { b.style.backgroundImage = b.disabled ? plate('disabled') : idle; });
+  });
+}).catch(function () {});
+</script>
 </body>
 </html>

@@ -52,13 +52,17 @@ button:disabled{opacity:.35;cursor:default}
 
 /* tap to start: black, the warning, one big button */
 #screen{background:#000;gap:28px}
-#start{font-size:clamp(22px,4vw,34px);letter-spacing:.18em;padding:22px 56px;border-radius:4px;background:#8e0f0a;color:#fff1ea;
+#goVR,#goFlat{font-size:clamp(22px,4vw,34px);letter-spacing:.18em;padding:22px 56px;border-radius:4px;background:#8e0f0a;color:#fff1ea;
   box-shadow:0 0 0 3px #ff2a1a inset,0 0 40px rgba(255,30,20,.35)}
-#start:hover{background:#b3120c}
+#goVR:hover,#goFlat:hover{background:#b3120c}
 
 /* drawn in the game's style once logos.js is in */
 #warning.drawn{padding:0;border:0;background:none;max-width:min(92vw,760px);width:100%}
 #warning.drawn canvas{display:block;width:100%;height:auto}
 #warning.drawn > :not(canvas){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-#start.drawn{background:center/100% 100% no-repeat transparent;color:transparent;box-shadow:none;padding:0;border-radius:0;
+#goVR.drawn,#goFlat.drawn{background:center/100% 100% no-repeat transparent;color:transparent;box-shadow:none;padding:0;border-radius:0;
   width:min(84vw,520px);height:calc(min(84vw,520px) * 0.1875)}
+#goVR:disabled,#goFlat:disabled{opacity:.45}
+#loadNote{color:#d9d2c8;letter-spacing:.2em;font-weight:700}
+/* plain look until the steel art is drawn: gunmetal with a red bar */
+#warning:not(.drawn){background:linear-gradient(#2b2f35,#16181b);border:2px solid #4a4f57;border-top:5px solid #b3120c;border-radius:4px}
