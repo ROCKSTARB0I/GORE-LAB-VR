@@ -1,0 +1,538 @@
+{
+ "cues": {
+  "explore": [
+   {
+    "file": "explore1.m4a",
+    "dur": 54.044,
+    "intensity": 0.15,
+    "tags": [
+     "sparse",
+     "piano",
+     "harp"
+    ],
+    "musicEnd": 48.044,
+    "desc": "Nocturne for piano and harp, A minor 60 BPM; ends hanging on Esus4"
+   },
+   {
+    "file": "explore2.m4a",
+    "dur": 68.243,
+    "intensity": 0.2,
+    "tags": [
+     "solo cello",
+     "strings"
+    ],
+    "musicEnd": 62.243,
+    "desc": "A lone cello line over viola fifths and a low E, E dorian 54 BPM; ends on open E"
+   },
+   {
+    "file": "explore3.m4a",
+    "dur": 55.565,
+    "intensity": 0.25,
+    "tags": [
+     "pizzicato",
+     "glock",
+     "clarinet"
+    ],
+    "musicEnd": 50.565,
+    "desc": "Pizzicato footsteps, glass glockenspiel, low clarinet, C# minor 76 BPM; ends on G# (hangs)"
+   },
+   {
+    "file": "explore4.m4a",
+    "dur": 63.631,
+    "intensity": 0.15,
+    "tags": [
+     "woodwinds",
+     "chorale",
+     "horn"
+    ],
+    "musicEnd": 57.631,
+    "desc": "Woodwind fog: slow flute/clarinet/bassoon/horn chorale over low F, F minor 50 BPM; ends on C major"
+   }
+  ],
+  "unease": [
+   {
+    "file": "unease1.m4a",
+    "dur": 53.032,
+    "intensity": 0.3,
+    "tags": [
+     "heartbeat",
+     "piano",
+     "violas"
+    ],
+    "musicEnd": 48.032,
+    "desc": "Heartbeat bass drum, low piano rubs D/Eb, sul tasto violas creeping, D minor 60 BPM"
+   },
+   {
+    "file": "unease2.m4a",
+    "dur": 50.746,
+    "intensity": 0.35,
+    "tags": [
+     "wood ticks",
+     "pizzicato",
+     "bassoon"
+    ],
+    "musicEnd": 45.746,
+    "desc": "Wood ticks like col legno, low pizzicati, a bassoon line, B minor 84 BPM"
+   },
+   {
+    "file": "unease3.m4a",
+    "dur": 52.196,
+    "intensity": 0.3,
+    "tags": [
+     "low brass",
+     "chorale"
+    ],
+    "musicEnd": 46.196,
+    "desc": "Trombones and tuba breathing pp chords, tremolo celli, scraped gong, G minor 52 BPM; ends on Ab (b9) hanging"
+   },
+   {
+    "file": "unease4.m4a",
+    "dur": 55.943,
+    "intensity": 0.4,
+    "tags": [
+     "clock",
+     "cluster",
+     "tremolo"
+    ],
+    "musicEnd": 50.943,
+    "desc": "Ticking clock while a string tremolo cluster grows, F# minor 66 BPM; ends on a rubbed bass drum"
+   }
+  ],
+  "grief": [
+   {
+    "file": "grief1.m4a",
+    "dur": 67.032,
+    "intensity": 0.2,
+    "tags": [
+     "solo cello",
+     "piano",
+     "strings"
+    ],
+    "musicEnd": 60.032,
+    "desc": "Lament for cello over piano, violins enter, D minor 56 BPM; resolves to D minor"
+   },
+   {
+    "file": "grief2.m4a",
+    "dur": 59.028,
+    "intensity": 0.2,
+    "tags": [
+     "viola",
+     "harp"
+    ],
+    "musicEnd": 52.028,
+    "desc": "Viola melody over harp arpeggios, G minor 60 BPM; resolves to G"
+   },
+   {
+    "file": "grief3.m4a",
+    "dur": 61.423,
+    "intensity": 0.15,
+    "tags": [
+     "piano",
+     "sparse"
+    ],
+    "musicEnd": 55.423,
+    "desc": "Piano alone, strings join at the end, A minor 52 BPM; ends on E (hangs)"
+   },
+   {
+    "file": "grief4.m4a",
+    "dur": 65.428,
+    "intensity": 0.25,
+    "tags": [
+     "strings",
+     "chorale"
+    ],
+    "musicEnd": 57.428,
+    "desc": "Four-part string chorale, swells and sinks, F minor 46 BPM; resolves to F minor with harp"
+   }
+  ],
+  "tension": [
+   {
+    "file": "tension1.m4a",
+    "dur": 47.033,
+    "intensity": 0.55,
+    "tags": [
+     "ostinato",
+     "strings",
+     "low brass"
+    ],
+    "musicEnd": 42.033,
+    "desc": "Cello spiccato ostinato that climbs, violas join, trombone swells, timpani, D minor 96 BPM; lands hard on A (dominant, hangs)"
+   },
+   {
+    "file": "tension2.m4a",
+    "dur": 48.07,
+    "intensity": 0.6,
+    "tags": [
+     "timpani",
+     "pizzicato",
+     "horns"
+    ],
+    "musicEnd": 43.07,
+    "desc": "Timpani 8th pulse with pizzicato basses, horn calls, tremolo strings rise, C minor 104 BPM; ends on G with cymbal"
+   },
+   {
+    "file": "tension3.m4a",
+    "dur": 48.892,
+    "intensity": 0.65,
+    "tags": [
+     "spiccato",
+     "snare",
+     "brass swells"
+    ],
+    "musicEnd": 43.892,
+    "desc": "Violin spiccato spiral rising over cello/bass pedal E, snare taps, brass swells to a dissonant hit, E minor 112 BPM"
+   },
+   {
+    "file": "tension4.m4a",
+    "dur": 49.7,
+    "intensity": 0.6,
+    "tags": [
+     "piano",
+     "toms",
+     "horns"
+    ],
+    "musicEnd": 44.7,
+    "desc": "Hammered low piano octaves in 3+3+2, toms, string swells, horn line, A minor 90 BPM; ends on low E/F cluster"
+   }
+  ],
+  "combat": [
+   {
+    "file": "combat1.m4a",
+    "dur": 47.976,
+    "intensity": 0.9,
+    "tags": [
+     "brass",
+     "drums",
+     "strings"
+    ],
+    "musicEnd": 42.976,
+    "desc": "Full orchestra battle: low brass ostinato, string 16ths, drums, horn then trumpet theme, D minor 140 BPM; big final hit"
+   },
+   {
+    "file": "combat2.m4a",
+    "dur": 51.52,
+    "intensity": 0.85,
+    "tags": [
+     "percussion",
+     "war drums"
+    ],
+    "musicEnd": 46.52,
+    "desc": "War drums ensemble (big drums, toms, anvil, timpani) over low string pulse, brass cluster swells, C 128 BPM; gong hit"
+   },
+   {
+    "file": "combat3.m4a",
+    "dur": 51.337,
+    "intensity": 0.9,
+    "tags": [
+     "strings",
+     "horn stabs"
+    ],
+    "musicEnd": 46.337,
+    "desc": "String fury: racing violin runs, driving low strings, horn stabs and theme, G minor 150 BPM; final G hit"
+   },
+   {
+    "file": "combat4.m4a",
+    "dur": 50.659,
+    "intensity": 0.85,
+    "tags": [
+     "march",
+     "snare",
+     "trumpets"
+    ],
+    "musicEnd": 45.659,
+    "desc": "Carnage march: military snare cadence, grim horn then trumpet theme, brass bass, C minor 120 BPM; final C hit"
+   }
+  ],
+  "horror": [
+   {
+    "file": "horror1.m4a",
+    "dur": 50.0,
+    "intensity": 0.6,
+    "tags": [
+     "aleatoric",
+     "clusters",
+     "no pulse"
+    ],
+    "musicEnd": 44.0,
+    "desc": "Aleatoric string tremolo clusters that slide out of tune, groaning basses, scraped gong, no pulse; ends with rubbed drum and low piano cluster"
+   },
+   {
+    "file": "horror2.m4a",
+    "dur": 53.701,
+    "intensity": 0.6,
+    "tags": [
+     "piano clusters",
+     "detuned",
+     "horns"
+    ],
+    "musicEnd": 47.701,
+    "desc": "Prepared-piano feel: low damped clusters, quarter-tone sour high notes, horn clusters, timpani rolls; ends on a slammed low cluster + gong"
+   },
+   {
+    "file": "horror3.m4a",
+    "dur": 43.29,
+    "intensity": 0.5,
+    "tags": [
+     "music box",
+     "detuned",
+     "waltz"
+    ],
+    "musicEnd": 37.29,
+    "desc": "Broken music box: glockenspiel/harp waltz that slows and sinks out of tune over a tremolo cluster, 3/4"
+   },
+   {
+    "file": "horror4.m4a",
+    "dur": 53.0,
+    "intensity": 0.55,
+    "tags": [
+     "bowed metal",
+     "bells",
+     "slides"
+    ],
+    "musicEnd": 46.0,
+    "desc": "Bowed cymbals and gong, detuned tubular-bell tolls, violas sliding down a minor third, timpani rolls; ends on a gong"
+   }
+  ],
+  "triumph": [
+   {
+    "file": "triumph1.m4a",
+    "dur": 48.281,
+    "intensity": 0.7,
+    "tags": [
+     "horns",
+     "strings",
+     "heroic"
+    ],
+    "musicEnd": 42.281,
+    "desc": "Dark heroic horns, D minor turning to F major, strings and trombones build, harp at the end, 92 BPM"
+   },
+   {
+    "file": "triumph2.m4a",
+    "dur": 40.844,
+    "intensity": 0.75,
+    "tags": [
+     "trumpet fanfare",
+     "snare"
+    ],
+    "musicEnd": 35.844,
+    "desc": "Trumpet fanfare over snare and brass choir, G minor to B-flat major, 100 BPM; full final chord"
+   },
+   {
+    "file": "triumph3.m4a",
+    "dur": 42.134,
+    "intensity": 0.8,
+    "tags": [
+     "march",
+     "full orchestra"
+    ],
+    "musicEnd": 37.134,
+    "desc": "Victory march, violins then trumpets/horns theme, C minor to E-flat major, 110 BPM; full final chord"
+   }
+  ],
+  "menace": [
+   {
+    "file": "menace1.m4a",
+    "dur": 59.529,
+    "intensity": 0.75,
+    "tags": [
+     "giant footsteps",
+     "low brass"
+    ],
+    "musicEnd": 52.529,
+    "desc": "Giant footsteps: big drum + timpani steps, anvil, low brass semitone clusters growing, D phrygian 48 BPM; gong hit"
+   },
+   {
+    "file": "menace2.m4a",
+    "dur": 59.693,
+    "intensity": 0.8,
+    "tags": [
+     "doom chorale",
+     "brass",
+     "gong"
+    ],
+    "musicEnd": 52.693,
+    "desc": "Doom chorale: low brass/horns/celli in dissonant chords getting louder, gong strokes, E-flat minor 58 BPM"
+   },
+   {
+    "file": "menace3.m4a",
+    "dur": 47.839,
+    "intensity": 0.85,
+    "tags": [
+     "ticking",
+     "accelerating",
+     "ostinato"
+    ],
+    "musicEnd": 41.839,
+    "desc": "Ticking bomb: clock ticks and a string ostinato that keep accelerating, brass swells, snare roll to a hit, A minor"
+   }
+  ]
+ },
+ "transitions": {
+  "rise1": {
+   "file": "rise1.m4a",
+   "dur": 6.0,
+   "hitAt": 3.0,
+   "desc": "Snare roll + cymbal swell + timpani roll into a big drum hit"
+  },
+  "rise2": {
+   "file": "rise2.m4a",
+   "dur": 7.0,
+   "hitAt": 4.0,
+   "desc": "String tremolo cluster crescendo bending upward into a hit with string stab"
+  },
+  "rise3": {
+   "file": "rise3.m4a",
+   "dur": 8.6,
+   "hitAt": 5.0,
+   "desc": "Long cymbal swell, accelerating toms, timpani roll and low brass into drum + gong + brass stab"
+  },
+  "fall1": {
+   "file": "fall1.m4a",
+   "dur": 7.5,
+   "desc": "Drum + gong hit, then basses slide down a fourth into a long decay"
+  },
+  "fall2": {
+   "file": "fall2.m4a",
+   "dur": 7.0,
+   "desc": "Crash and timpani roll dying away with a fading cello cluster"
+  },
+  "sting_to_horror1": {
+   "file": "sting_to_horror1.m4a",
+   "dur": 8.0,
+   "desc": "String cluster swell that sinks out of tune, scraped gong, rubbed drum"
+  },
+  "sting_to_horror2": {
+   "file": "sting_to_horror2.m4a",
+   "dur": 7.5,
+   "desc": "Low brass semitone cluster swell with bowed cymbal and timpani roll"
+  },
+  "swell1": {
+   "file": "swell1.m4a",
+   "dur": 7.5,
+   "desc": "Soft cymbal swell and quiet timpani roll that peaks at ~3.5 s and falls back"
+  },
+  "swell2": {
+   "file": "swell2.m4a",
+   "dur": 8.0,
+   "desc": "Bowed cymbal over soft stacked-fifth string harmonics"
+  }
+ },
+ "stingers": {
+  "kill1": {
+   "file": "kill1.m4a",
+   "dur": 3.0,
+   "gain": 1.0,
+   "desc": "Big drum + low brass cluster stab + timpani"
+  },
+  "kill2": {
+   "file": "kill2.m4a",
+   "dur": 2.8,
+   "gain": 1.0,
+   "desc": "Timpani + toms + full-string spiccato cluster stab"
+  },
+  "kill3": {
+   "file": "kill3.m4a",
+   "dur": 2.8,
+   "gain": 1.0,
+   "desc": "Anvil + bass drum + horn cluster stab + wood"
+  },
+  "killbig": {
+   "file": "killbig.m4a",
+   "dur": 5.5,
+   "gain": 1.0,
+   "desc": "Full orchestra cluster hit: drums, gong, anvil, brass, tremolo strings"
+  },
+  "dismember1": {
+   "file": "dismember1.m4a",
+   "dur": 3.0,
+   "gain": 1.0,
+   "desc": "Two high string spiccato cluster stabs over a big drum thud"
+  },
+  "dismember2": {
+   "file": "dismember2.m4a",
+   "dur": 3.5,
+   "gain": 1.0,
+   "desc": "Low string cluster stab, toms, trombone falls (rips downward)"
+  },
+  "decap": {
+   "file": "decap.m4a",
+   "dur": 6.5,
+   "gain": 1.0,
+   "hitAt": 3.25,
+   "desc": "Gong + brass cluster sforzando that sags then swells into a second hit at ~3.25 s"
+  },
+  "gore1": {
+   "file": "gore1.m4a",
+   "dur": 5.2,
+   "gain": 1.0,
+   "desc": "Low horn/trombone/cello cluster crescendo into a drum thud"
+  },
+  "gore2": {
+   "file": "gore2.m4a",
+   "dur": 5.0,
+   "gain": 1.0,
+   "desc": "High string cluster crescendo sliding down, rubbed drum, into timpani thud"
+  },
+  "slit": {
+   "file": "slit.m4a",
+   "dur": 3.8,
+   "gain": 1.0,
+   "desc": "Held high violin note bending down a fifth"
+  },
+  "bone": {
+   "file": "bone.m4a",
+   "dur": 1.8,
+   "gain": 1.0,
+   "desc": "Pizzicato cluster snap with wood block, claves and rim"
+  },
+  "scream": {
+   "file": "scream.m4a",
+   "dur": 3.6,
+   "gain": 1.0,
+   "desc": "Violin/viola tremolo cluster glissando shrieking upward (strings, no voice)"
+  },
+  "boss": {
+   "file": "boss.m4a",
+   "dur": 8.5,
+   "gain": 1.0,
+   "hitAt": 4.55,
+   "desc": "Gong + drum + D-Eb-Ab low brass cluster, timpani roll into a second hit at ~4.55 s"
+  },
+  "wavestart": {
+   "file": "wavestart.m4a",
+   "dur": 4.9,
+   "gain": 1.0,
+   "hitAt": 1.4,
+   "desc": "Snare roll into full brass/drum hit at 1.4 s"
+  },
+  "wavedone": {
+   "file": "wavedone.m4a",
+   "dur": 7.5,
+   "gain": 1.0,
+   "desc": "Brass chord resolving (Dsus to D major) with timpani"
+  },
+  "death": {
+   "file": "death.m4a",
+   "dur": 8.0,
+   "gain": 1.0,
+   "desc": "Descending trombones/horns D-C-Bb-A-F# onto low gong and timpani"
+  },
+  "heal": {
+   "file": "heal.m4a",
+   "dur": 5.0,
+   "gain": 1.0,
+   "desc": "Soft rising harp pentatonic with string fifth and glockenspiel"
+  },
+  "discover": {
+   "file": "discover.m4a",
+   "dur": 5.0,
+   "gain": 1.0,
+   "desc": "Mysterious whole-tone glockenspiel and harp shimmer"
+  }
+ },
+ "format": {
+  "cues": "AAC-LC 112 kbps stereo 48 kHz, ~-18 LUFS integrated, through-composed (no loop), dur includes reverb tail; musicEnd = last note, tail after",
+  "transitions": "AAC-LC 128 kbps stereo; hitAt = seconds to the downbeat hit (start the next cue there)",
+  "stingers": "AAC-LC 128 kbps stereo, peaks at about -1.8 dBTP, key-neutral; gain = suggested playback gain"
+ }
+}
