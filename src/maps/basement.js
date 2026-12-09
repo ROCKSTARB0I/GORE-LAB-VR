@@ -19,7 +19,7 @@ export default {
   bg: 0x050505, fog: [0x070605, 7, 26],
   hemi: [0xa89880, 0x3a342e, 1.6], sun: [0xffd8a8, 0.85],
   verb: { secs: 1.2, wet: 0.38, damp: 0.7 }, amb: 'basement',
-  playerStart: [2, -1.2, 0],
+  playerStart: [2.6, -1.2, 0],   // on the open floor, clear of the duct and the shelves
   dummySpots: [[-2.0, -4.6], [-0.2, -3.9], [1.2, -4.8], [2.8, -3.8], [4.6, -4.6], [6.0, -3.9], [0.8, -2.0]],
   survivalSpots: [[-7.5, -7.8], [-1.2, -8.2], [7.5, -8.2], [-2.5, -1.2], [-7.5, -2.0], [-8, 4.4], [-3, 9.5], [-8.5, 10.6], [1.9, 9.0], [6.5, 9.3], [6.0, 3.4], [9.8, -4.0]],
   build(k) {
