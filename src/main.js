@@ -1,21 +1,21 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=51';
-import { Dummy, faceTex } from './ragdoll.js?v=51';
-import { Gore } from './gore.js?v=51';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=51';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=51';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=51';
-import { hasWeapon, buildWeapon } from './weapons.js?v=51';
-import { setCutRenderer, warmCuts } from './cut.js?v=51';
-import { Front } from './front.js?v=51';
-import { MapKit, setItemTransform } from './mapkit.js?v=51';
-import { Items } from './items.js?v=51';
-import * as AV from './avatar.js?v=51';
-import * as TVM from './tv.js?v=51';
-import { sfx, music } from './audio.js?v=51';
-import { score } from './score.js?v=51';
-import { Explosions } from './explode.js?v=51';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=51';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=52';
+import { Dummy, faceTex } from './ragdoll.js?v=52';
+import { Gore } from './gore.js?v=52';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=52';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=52';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=52';
+import { hasWeapon, buildWeapon } from './weapons.js?v=52';
+import { setCutRenderer, warmCuts } from './cut.js?v=52';
+import { Front } from './front.js?v=52';
+import { MapKit, setItemTransform } from './mapkit.js?v=52';
+import { Items } from './items.js?v=52';
+import * as AV from './avatar.js?v=52';
+import * as TVM from './tv.js?v=52';
+import { sfx, music } from './audio.js?v=52';
+import { score } from './score.js?v=52';
+import { Explosions } from './explode.js?v=52';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=52';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -506,7 +506,7 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=51').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=52').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -4622,10 +4622,12 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=51').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=52').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
+  // controllers that connected before the game had loaded: hook them up now
+  vrHands.forEach((h, i) => { const src = BOOT.connected?.[i]; if (src && !h.src) h.ctrl.dispatchEvent({ type: 'connected', data: src }); });
   session.addEventListener('end', () => {
     inVR = false; drop(vrHands[0]); drop(vrHands[1]);
     for (const h of vrHands) h.glove.visible = false;
@@ -4649,7 +4651,14 @@ addEventListener('resize', resize); resize();
 // ------------------------------------------------------------ main loop
 let last = 0, acc = 0;
 let handsInFront = false;
+// One bad frame must never freeze the headset: in VR an error here would stop the
+// headset drawing for good while the game carried on underneath.
+let frameErrs = 0;
 function frame(time) {
+  try { frameBody(time); }
+  catch (e) { if (frameErrs++ < 5) console.error(e); last = time; }
+}
+function frameBody(time) {
   const dt = Math.min(0.05, (time - last) / 1000 || 0.016); last = time;
   if (!front?.active && handsInFront) { handsInFront = false; for (const h of vrHands) scene.add(h.glove); }
   if (front?.active) {

@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.js';
 
 const V3 = THREE.Vector3;
 let LOGO = null;   // the artwork (logos.js), when it's there
-const logosReady = import('./logos.js?v=51').then(m => { LOGO = m; }).catch(() => {});
+const logosReady = import('./logos.js?v=52').then(m => { LOGO = m; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 function canvasTex(w, h, draw) {
@@ -380,6 +380,7 @@ export class Front {
   // ---- every frame. input: [{ o, d, down }] rays (world space), down = trigger/click went down this frame
   update(dt, input) {
     if (!this.active) return;
+    input = (input || []).filter(Boolean);   // (a controller that isn't connected yet gives nothing)
     this.t += dt;
     this.fadeNow += (this.fadeTo - this.fadeNow) * Math.min(1, dt * 4);
     this.camera.getWorldPosition(this.fade.position);

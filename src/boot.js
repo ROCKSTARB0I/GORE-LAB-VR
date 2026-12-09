@@ -33,7 +33,7 @@ const plateT = new THREE.CanvasTexture(plateC); plateT.colorSpace = THREE.SRGBCo
 const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), new THREE.MeshBasicMaterial({ map: plateT, transparent: true, toneMapped: false }));
 plate.position.set(0, 1.6, B.mode === 'vr' ? -2.6 : -1.45); scene.add(plate);   // (on a monitor it can sit closer)
 let logo = null, k = 0, what = 'Loading', tip = Math.floor(Math.random() * TIPS.length), tipT = 0;
-import('./logos.js?v=51').then(L => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; L.drawGoreLab(c, { layer: 'all' }); logo = c; draw(); }).catch(() => {});
+import('./logos.js?v=52').then(L => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; L.drawGoreLab(c, { layer: 'all' }); logo = c; draw(); }).catch(() => {});
 function draw() {
   const g = plateC.getContext('2d'), W = plateC.width, H = plateC.height;
   g.clearRect(0, 0, W, H);
@@ -61,7 +61,7 @@ const loop = () => {
       plate.position.copy(p).addScaledVector(d, 2.6); plate.position.y = Math.max(1.2, p.y - 0.05); plate.lookAt(p.x, plate.position.y, p.z); placed = true;
     }
   }
-  renderer.render(scene, cam);
+  try { renderer.render(scene, cam); } catch (e) { console.error(e); }
   while (waiting.length) waiting.shift()();
 };
 renderer.setAnimationLoop(loop);
@@ -71,12 +71,30 @@ B.step = (amount, label) => { k = amount; what = label; draw(); return new Promi
 // ---- into VR (the session was asked for on the tap), then load the game
 (async () => {
   if (B.mode === 'vr') {
-    try { await B.sessionP; if (B.session) await renderer.xr.setSession(B.session); } catch (e) { B.err = e; }
+    // make the controllers before VR starts, so three.js hooks up the real ones as they arrive;
+    // the game reads which is which from here (it loads after they've already connected)
+    B.connected = [null, null];
+    for (const i of [0, 1]) { const c = renderer.xr.getController(i); c.addEventListener('connected', e => { B.connected[i] = e.data; }); c.addEventListener('disconnected', () => { B.connected[i] = null; }); }
+    try {
+      await B.sessionP;
+      const ss = B.session;
+      if (ss) {
+        // three.js only hears about controllers that arrive AFTER it takes the session; on the
+        // Quest they're already there by now (three.js took a while to download), so catch its
+        // listener and hand it the ones that are already connected
+        let onSources = null;
+        const add = ss.addEventListener.bind(ss);
+        ss.addEventListener = (type, fn, o) => { if (type === 'inputsourceschange') onSources = fn; return add(type, fn, o); };
+        await renderer.xr.setSession(ss);
+        ss.addEventListener = add;
+        if (onSources && ss.inputSources?.length) onSources({ type: 'inputsourceschange', session: ss, added: [...ss.inputSources], removed: [] });
+      }
+    } catch (e) { B.err = e; }
     if (!renderer.xr.isPresenting) { B.mode = 'flat'; document.getElementById('vrNote').textContent = 'Could not start VR' + (B.err ? ': ' + B.err.message : '') + '. Loading on the flatscreen.'; }
   }
   document.getElementById('screen').hidden = true;
   await B.step(0.02, 'Loading the game');
-  try { await import('./main.js?v=51'); }
+  try { await import('./main.js?v=52'); }
   catch (e) { console.error(e); what = 'Something went wrong loading. Reload the page.'; draw(); }
 })();
 addEventListener('resize', () => { if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); } });

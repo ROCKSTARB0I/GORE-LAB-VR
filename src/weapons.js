@@ -3,7 +3,7 @@
 // y = up, x = to the right. Each weapon's parts are joined together, one shape
 // for each material, so even the detailed ones are cheap to draw in a headset.
 import * as THREE from '../vendor/three.module.js';
-import { toolMats, loft } from './handtools.js?v=51';
+import { toolMats, loft } from './handtools.js?v=52';
 
 const V2 = THREE.Vector2, V3 = THREE.Vector3, X = new V3(1, 0, 0), Y = new V3(0, 1, 0);
 const PI = Math.PI, mix = (a, b, t) => a + (b - a) * t, smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
