@@ -422,7 +422,7 @@ export class Front {
       this.ray.set(r.o, r.d);
       const hit = this.ray.intersectObjects(this.hits, false)[0];
       if (L && r.vr) {
-        L.l.visible = true; L.l.position.copy(r.o); L.l.lookAt(tmp.copy(r.o).add(r.d)); L.l.scale.set(1, 1, hit ? hit.distance : 3);
+        L.l.visible = !!hit; L.l.position.copy(r.o); L.l.lookAt(tmp.copy(r.o).add(r.d)); L.l.scale.set(1, 1, hit ? hit.distance : 3);
         L.dot.visible = !!hit; if (hit) L.dot.position.copy(hit.point);
       } else if (L) L.l.visible = L.dot.visible = false;
       if (hit) { best = hit.object; if (r.down) { this.sound?.hit?.(); this._press(hit.object); } }

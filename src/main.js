@@ -7,7 +7,7 @@ import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=57';
 import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=57';
 import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=57';
 import { setCutRenderer, warmCuts } from './cut.js?v=57';
-import { Front } from './front.js?v=57';
+import { Front } from './front.js?v=57.1';
 import { MapKit, setItemTransform } from './mapkit.js?v=57';
 import { Items } from './items.js?v=57';
 import * as AV from './avatar.js?v=57';
@@ -2844,7 +2844,7 @@ function updateHand(h, dt) {
   if (h.ctrl) {
     h.active = !!h.src && h.ctrl.visible;
     h.ctrl.getWorldPosition(h.pos); h.ctrl.getWorldQuaternion(h.quat);
-    h.ray.visible = !h.held || paused;
+    h.ray.visible = paused && !!h.uiAim;   // the pointer line: only while it's on a menu
     h.glove.visible = h.active;
     readFingers(h);
   } else {
@@ -4267,11 +4267,11 @@ function hurtHand(h, dt) {
   const k = injuries.limb[handLimb(h)];
   if (h.snag) snagged(h, k);
   h.lost = k.off; h.limp = k.out > 0 && !k.off;
-  if (k.off) { if (h.held) drop(h); h.glove.visible = false; if (h.ray) h.ray.visible = paused; return; }
+  if (k.off) { if (h.held) drop(h); h.glove.visible = false; if (h.ray) h.ray.visible = paused && !!h.uiAim; return; }
   if (h.limp) {
     // It just hangs there, swinging, unless your other hand has hold of it.
     if (h.held) drop(h);
-    if (h.ray) h.ray.visible = paused;
+    if (h.ray) h.ray.visible = paused && !!h.uiAim;
     const g = [...vrHands, desk].find(x => x.held?.type === 'self' && x.held.limb === handLimb(h) && x.held.how === 'out');
     const i = handLimb(h) === 'ra' ? 1 : -1, yaw = bodyYaw(), head = headPos();
     hlA.set(head.x + Math.cos(yaw) * i * 0.21, head.y - 0.38, head.z - Math.sin(yaw) * i * 0.21);
@@ -5124,9 +5124,11 @@ function updateMainMenu() {
   };
   if (inVR) {
     vrHands.forEach((h, i) => {
-      if (!h.active) { UI.dots[i].visible = false; return; }
+      if (!h.active) { UI.dots[i].visible = false; h.uiAim = false; return; }
       if (h.limp) { h.ctrl.getWorldPosition(h.pos); h.ctrl.getWorldQuaternion(h.quat); }   // a limp arm doesn't stop you using the menu
       const hit = point(i, h.pos, tv.copy(NEG_Z).applyQuaternion(h.quat));
+      h.uiAim = !!hit && hit.row >= 0;
+      if (h.uiAim) { const L = Math.max(0.05, hit.point.distanceTo(h.pos)); h.ray.scale.z = L / 1.2; h.ray.position.z = -L / 2; }   // (ends on the menu)
       if (h.trigger && !h.menuWas) menuActivate(hit);
       h.menuWas = h.trigger;
     });
