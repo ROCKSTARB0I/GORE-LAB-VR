@@ -515,6 +515,13 @@ const HINTS = {
     snags: [[-7.2, -5.0]],
     lights: [[-10.4, 3.55, 2.2], [-1.1, 4.45, 13.7], [9.72, 2.45, -9.6], [2.0, 0.55, -21.1], [-8.6, 0.8, 19.2]],
   },
+  prison: { dark: true, indoor: true },
+  hunt: {   // the deer hunt: crows on the pine tops, juncos and sparrows on the ground round the camp and the feeders
+    cruise: 18, birds: [['crow', 2], ['junco', 4], ['sparrow', 3]], pines: true,
+    ground: [[-11, 21, 2, null], [-4, 25, 1.8, null], [5.8, -5.6, 1.2, null], [-9, -11.6, 1, null], [11.3, 6.4, 1, null], [-1.5, -9.5, 1.4, null], [-13, 18.5, 1.4, null]],
+    lines: [[-16.5, 3.42, 18.3, -16.5, 3.42, 22.2, null], [18.5, 5.74, -1.6, 18.5, 5.74, 1.6, null], [-13.6, 2.52, 16.2, -10.8, 2.52, 16.2, null]],
+    perches: [[5, 3.12, -7], [-9, 2.35, -12.5]],
+  },   // (mostly a roofed block: no birds; moths round the lights)
   basement: {
     dark: true, indoor: true, rats: 6,
     lights: [[-7.5, 1.95, -2], [-5.4, 2.0, -6.4], [0.6, 2.0, -8.4], [7.6, 2.0, -9.0], [1.8, 2.0, -4.3], [-1.6, 2.0, -0.4], [-7.6, 2.0, 4.4], [-2.4, 2.0, 4.6], [-2.6, 1.8, 9.6], [1.9, 2.0, 11.3], [7.4, 1.85, 9.0], [-8, 2.3, -10.9]],

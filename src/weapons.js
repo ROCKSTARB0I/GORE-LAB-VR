@@ -3,7 +3,7 @@
 // y = up, x = to the right. Each weapon's parts are joined together, one shape
 // for each material, so even the detailed ones are cheap to draw in a headset.
 import * as THREE from '../vendor/three.module.js';
-import { toolMats, loft } from './handtools.js?v=57';
+import { toolMats, loft } from './handtools.js?v=58';
 
 const V2 = THREE.Vector2, V3 = THREE.Vector3, X = new V3(1, 0, 0), Y = new V3(0, 1, 0);
 const PI = Math.PI, mix = (a, b, t) => a + (b - a) * t, smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
@@ -29,7 +29,10 @@ function outline(pts, Kind = THREE.Shape) {
 }
 
 class Build {
-  constructor() { this.parts = {}; }
+  // info: where the hand goes (grip.js reads it): every moulded grip (upright), trigger and guard
+  constructor() { this.parts = {}; this.tagged = {}; this.cur = null; this.info = { uprights: [], triggers: [] }; }
+  // the magazine: built apart from the gun so it can come out (reloading)
+  mag(fn) { this.cur = 'mag'; fn(this); this.cur = null; return this; }
   // Adds a shape. Its picture is laid on from whichever side each bit faces, with the
   // grain running along the weapon. worn: lighten the bevelled corners.
   add(mat, g, { worn = true, uv = true, shade = 1, tall = false } = {}) {
@@ -45,7 +48,7 @@ class Build {
         C[j * 3] = C[j * 3 + 1] = C[j * 3 + 2] = k;
       }
     }
-    (this.parts[mat] ??= []).push([P.array, N.array, U, C]);
+    ((this.cur ? this.tagged : this.parts)[mat] ??= []).push([P.array, N.array, U, C]);
     return this;
   }
   // a side-on outline, w thick, with bevelled edges
@@ -96,6 +99,7 @@ class Build {
   // the same thing standing up (a grip): [y, f, half width, half depth, squareness]
   upright(mat, rings, o = {}) {
     const Zv = new V3(0, 0, 1);
+    this.info.uprights.push({ mat, rings, x: o.x ?? 0 });
     return this.add(mat, loft(rings.map(([y, f, rx, rz, n = 2.8]) => ({ at: new V3(o.x ?? 0, y, -f), x: rx, y: rz, n, side: X, up: Zv })), o.seg ?? 20), { worn: false, tall: true, ...o });
   }
   // bent wire or tube through points [f, y, x]
@@ -104,6 +108,7 @@ class Build {
     return this.add(mat, new THREE.TubeGeometry(c, o.n ?? pts.length * 5, r, o.seg ?? 7, !!o.closed), { worn: false, ...o });
   }
   guard(f0, f1, top, drop, mat = 'park') {
+    this.info.triggers.push({ m: (f0 + f1) / 2, top, drop, f0, f1 });
     const m = (f0 + f1) / 2, w = (f1 - f0) / 2, pts = [];
     for (let i = 0; i <= 10; i++) { const a = i / 10 * PI; pts.push([m + Math.cos(a) * w, top - Math.sin(a) ** 0.6 * drop]); }
     this.wire(mat, pts, 0.0023, { n: 24 });
@@ -165,8 +170,8 @@ class Build {
     }
     return this;
   }
-  done() {
-    return Object.entries(this.parts).map(([mat, list]) => {
+  done(parts = this.parts) {
+    return Object.entries(parts).map(([mat, list]) => {
       const g = new THREE.BufferGeometry();
       for (const [k, [name, size]] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]].entries()) {
         const out = new Float32Array(list.reduce((n, q) => n + q[k].length, 0)); let o = 0;
@@ -202,7 +207,7 @@ const MAKE = {
     b.side('poly', [[-0.034, 0.030, 0.002], [-0.040, 0.022, 0.003], [-0.030, 0.012, 0.004], [0.030, 0.006], [0.072, 0.008, 0.003], [0.078, 0.014, 0.003], [0.160, 0.0145, 0.002], [0.164, 0.029, 0.001]], 0.0255, { bevel: 0.002 });
     b.ribs('poly', 4, 0.105, 0.0095, 0.0200, 0.0035, 0.0135);
     b.upright('grip', [[0.014, -0.004, 0.0126, 0.026, 3.2], [0.000, -0.005, 0.0130, 0.0235], [-0.022, -0.009, 0.0146, 0.0235], [-0.050, -0.015, 0.0150, 0.0245], [-0.076, -0.021, 0.0150, 0.0250], [-0.083, -0.0225, 0.0146, 0.0245]]);
-    b.side('poly', [[0.005, -0.081], [0.0075, -0.091, 0.003], [-0.047, -0.0925, 0.003], [-0.049, -0.083]], 0.0285);
+    b.mag(b => { b.side('poly', [[0.005, -0.081], [0.0075, -0.091, 0.003], [-0.047, -0.0925, 0.003], [-0.049, -0.083]], 0.0285); b.box('park', 0.02, 0.0790, 0.024, 0, -0.0435, -0.016); b.box('brass', 0.0090, 0.0045, 0.0168, 0, -0.0035, -0.016); });
     b.guard(0.016, 0.064, 0.009, 0.026, 'poly');
     b.box('park', 0.0040, 0.0060, 0.0080, 0, 0.0610, 0.160); b.side('park', [[-0.016, 0.057], [0.000, 0.057], [-0.003, 0.0655], [-0.014, 0.0655]], 0.0165); b.box('dark', 0.0036, 0.0040, 0.0140, 0, 0.0650, -0.0075);
     b.add('cord', new THREE.SphereGeometry(0.0013, 8, 6).translate(0, 0.0620, -0.1555), { worn: false });
@@ -236,7 +241,9 @@ const MAKE = {
     for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b.box('dark', 0.0012, 0.0075, 0.0120, s * 0.0180, 0.0420, 0.130 + i * 0.0165, { r: 0.0035 });
     b.barrel('blued', 0.208, 0.270, 0.0085, 0.0045, { y: 0.042 });
     b.tube('park', [[0.210, 0.0150], [0.214, 0.0175], [0.238, 0.0175], [0.242, 0.0150]], { y: 0.042, seg: 24 }); for (let i = 0; i < 3; i++) b.tube('dark', [[0.219 + i * 0.006, 0.0179], [0.221 + i * 0.006, 0.0179]], { y: 0.042, seg: 24 });
+    b.mag(b => {
     b.side('blued', [[0.102, -0.010], [0.134, -0.010], [0.140, -0.160, 0.002], [0.110, -0.163, 0.002]], 0.0220); b.side('poly', [[0.106, -0.157], [0.143, -0.154], [0.145, -0.168, 0.003], [0.105, -0.171, 0.003]], 0.0270); b.ribs('blued', 1, 0.118, 0.0060, 0.0240, 0.125, -0.085);
+    });
     pistolGrip(b); b.guard(0.016, 0.068, 0.004, 0.026, 'poly');
     b.wire('park', [[-0.052, 0.055, 0.0165], [-0.12, 0.054, 0.0165], [-0.21, 0.050, 0.0165]], 0.0038).wire('park', [[-0.052, 0.055, -0.0165], [-0.12, 0.054, -0.0165], [-0.21, 0.050, -0.0165]], 0.0038);
     b.side('grip', [[-0.202, 0.064, 0.006], [-0.202, -0.030, 0.008], [-0.216, -0.036, 0.006], [-0.220, 0.062, 0.008]], 0.0420, { bevel: 0.004, round: 3 });
@@ -258,8 +265,10 @@ const MAKE = {
     b.side('park', [[0.160, 0.068], [0.205, 0.068], [0.205, 0.079, 0.002], [0.168, 0.077]], 0.0140); b.box('park', 0.0180, 0.0070, 0.0065, 0, 0.0800, 0.164);
     // the curved magazine, with its ribs
     const mag = (w, a, c, m) => { const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push([0.094 + a + 0.085 * t * t, 0.012 - 0.175 * t + 0.016 * t * t]); } for (let i = 10; i >= 0; i--) { const t = i / 10; pts.push([0.040 + c + 0.085 * t * t, 0.010 - 0.170 * t - 0.012 * t * t]); } b.side(m, pts, w, { bevel: 0.0018 }); };
+    b.mag(b => {
     mag(0.0240, 0, 0, 'park');
     for (const s of [-1, 1]) for (const k of [0.25, 0.5, 0.75]) { const pts = []; for (let i = 1; i <= 8; i++) { const t = i / 8 * 0.93; pts.push([mix(0.040, 0.094, k) + 0.085 * t * t, mix(0.010 - 0.170 * t - 0.012 * t * t, 0.012 - 0.175 * t + 0.016 * t * t, k), s * 0.0118]); } b.wire('park', pts, 0.0016, { n: 16, seg: 6 }); }
+    });
     b.side('park', [[0.026, 0.012], [0.038, 0.012], [0.040, -0.010, 0.002], [0.034, -0.014, 0.002]], 0.0120);
     pistolGrip(b, -0.016, 0.010, 'walnut'); b.guard(0.000, 0.040, 0.010, 0.030);
     b.solid('walnut', [[-0.068, 0.038, 0.0150, 0.0200, 3], [-0.078, 0.037, 0.0168, 0.0230, 2.8], [-0.140, 0.028, 0.0170, 0.0270, 2.6], [-0.220, 0.014, 0.0185, 0.0400, 2.6], [-0.292, 0.002, 0.0195, 0.0520, 2.8], [-0.298, 0.001, 0.0190, 0.0510, 2.8]], { len: 2.4 });
@@ -392,7 +401,7 @@ const MAKE = {
     b.barrel('park', 0.935, 1.015, 0.0180, 0.0062, { y: 0.050, seg: 26 }); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) b.box('dark', 0.0020, 0.0180, 0.0100, s * 0.0174, 0.050, 0.952 + i * 0.019, { r: 0.003 });
     // the bolt
     b.wire('nickel', [[-0.036, 0.048, 0.016], [-0.040, 0.040, 0.034], [-0.046, 0.020, 0.050]], 0.0042, { seg: 10 }); b.add('poly', new THREE.SphereGeometry(0.0100, 18, 14).translate(0.0530, 0.0150, 0.0475), { worn: false }); b.tube('nickel', [[-0.104, 0.0090], [-0.100, 0.0115], [-0.066, 0.0115]], { y: 0.050 });
-    b.side('park', [[0.048, -0.004], [0.112, -0.006], [0.116, -0.074, 0.004], [0.050, -0.070, 0.004]], 0.0240); b.ribs('park', 3, 0.066, 0.016, 0.0256, 0.050, -0.036);
+    b.mag(b => { b.side('park', [[0.048, -0.004], [0.112, -0.006], [0.116, -0.074, 0.004], [0.050, -0.070, 0.004]], 0.0240); b.ribs('park', 3, 0.066, 0.016, 0.0256, 0.050, -0.036); });
     // scope: rings, turrets, coated glass
     b.rail(-0.050, 0.180, 0.0655);
     b.tube('park', [[-0.165, 0.0215], [-0.150, 0.0235], [-0.110, 0.0235], [-0.098, 0.0160], [0.180, 0.0160], [0.220, 0.0285], [0.290, 0.0285], [0.290, 0.0255], [0.180, 0.0130], [-0.160, 0.0190]], { loop: true, y: 0.110, seg: 32 });
@@ -521,7 +530,7 @@ function magazine(b, mat, ff, fb, top, deep, bow, w) {
   return b.side(mat, pts, w, { bevel: 0.0018 });
 }
 // the trigger on its own (the guard() helper puts a wire guard round it as well)
-const trigger = (b, m, top, drop, mat = 'blued') => b.side(mat, [[m - 0.004, top + 0.004], [m + 0.004, top + 0.004], [m + 0.0015, top - drop * 0.35, 0.004], [m + 0.005, top - drop * 0.72, 0.001], [m + 0.0015, top - drop * 0.74, 0.001], [m - 0.003, top - drop * 0.35, 0.004]], 0.0055, { bevel: 0.0008 });
+const trigger = (b, m, top, drop, mat = 'blued') => (b.info.triggers.push({ m, top, drop, own: true }), b).side(mat, [[m - 0.004, top + 0.004], [m + 0.004, top + 0.004], [m + 0.0015, top - drop * 0.35, 0.004], [m + 0.005, top - drop * 0.72, 0.001], [m + 0.0015, top - drop * 0.74, 0.001], [m - 0.003, top - drop * 0.35, 0.004]], 0.0055, { bevel: 0.0008 });
 // a thin glass shell turned on a lathe, broken off along a jagged line: r(f) outside, wall(f) thick, rows from f0 up to brk(angle)
 function brokenShell(r, wall, f0, f1, brk, C = 48) {
   const rows = []; for (let f = f0; f < f1; f += 0.0055) rows.push(f); rows.push(f1);
@@ -557,11 +566,43 @@ Object.assign(MAKE, {
     b.side('tan', [[-0.030, 0.028, 0.002], [-0.036, 0.020, 0.003], [-0.026, 0.010, 0.004], [0.028, 0.005], [0.064, 0.007, 0.003], [0.070, 0.013, 0.003], [0.121, 0.0135, 0.002], [0.125, 0.027, 0.001]], 0.0235, { bevel: 0.002 });
     b.ribs('tan', 2, 0.098, 0.0095, 0.0185, 0.0035, 0.0122);
     b.upright('tangrip', [[0.012, -0.004, 0.0118, 0.0240, 3.2], [0.000, -0.005, 0.0122, 0.0222], [-0.020, -0.009, 0.0138, 0.0225], [-0.042, -0.0135, 0.0140, 0.0232], [-0.054, -0.016, 0.0136, 0.0228]]);
-    b.side('poly', [[0.0045, -0.052], [0.0060, -0.060, 0.003], [-0.004, -0.064, 0.003], [-0.040, -0.0655, 0.003], [-0.041, -0.054]], 0.0262);
+    b.mag(b => { b.side('poly', [[0.0045, -0.052], [0.0060, -0.060, 0.003], [-0.004, -0.064, 0.003], [-0.040, -0.0655, 0.003], [-0.041, -0.054]], 0.0262); b.box('park', 0.019, 0.0500, 0.022, 0, -0.0290, -0.014); b.box('brass', 0.0086, 0.0045, 0.0154, 0, -0.0035, -0.014); });
     b.guard(0.016, 0.060, 0.009, 0.024, 'tan');
     b.box('park', 0.0034, 0.0050, 0.0060, 0, 0.0555, 0.121); b.side('park', [[-0.017, 0.0525], [-0.002, 0.0525], [-0.005, 0.0600], [-0.015, 0.0600]], 0.0150); b.box('dark', 0.0032, 0.0035, 0.0130, 0, 0.0590, -0.0095);
     for (const [x, y, f] of [[0, 0.0560, 0.1178], [0.0045, 0.0570, -0.0158], [-0.0045, 0.0570, -0.0158]]) b.add('white', new THREE.SphereGeometry(0.0011, 8, 6).scale(1, 1, 0.5).translate(x, y, -f), { worn: false });
     b.box('park', 0.0270, 0.0040, 0.020, 0, 0.0245, 0.034, { r: 0.0015 }).pin('park', 0.0026, 0.0250, 0, 0.0185, 0.048).pin('park', 0.0016, 0.0248, 0, 0.0160, 0.006).pin('park', 0.0038, 0.0272, 0, 0.0030, 0.0150);
+  },
+  // a conducted-energy pistol: a fat yellow body and black grip, the cartridge (two barbed probes on
+  // thin wires) clipped on the front, a laser and a light under the nose, a safety switch each side
+  taser(b) {
+    // the body: tall at the front where the cartridge clips in, a rounded back
+    b.side('hiviz', [[-0.030, 0.010], [0.112, 0.010], [0.118, 0.016, 0.003], [0.118, 0.056, 0.003], [0.108, 0.062, 0.006], [-0.012, 0.062, 0.010], [-0.034, 0.050, 0.008], [-0.036, 0.022, 0.006]], 0.0330, { bevel: 0.0045, round: 2 });
+    b.side('poly', [[-0.026, 0.024], [0.090, 0.024], [0.090, 0.050, 0.004], [-0.022, 0.050, 0.006]], 0.0342, { bevel: 0.002 });   // the black side panels
+    b.ribs('hiviz', 5, 0.004, 0.004, 0.0346, 0.012, 0.037);   // grip ridges on the panel
+    // the battery pack is the grip
+    b.upright('poly', [[0.012, -0.004, 0.0128, 0.0250, 3.2], [0.000, -0.006, 0.0132, 0.0236], [-0.022, -0.010, 0.0142, 0.0238], [-0.046, -0.015, 0.0146, 0.0244], [-0.062, -0.019, 0.0140, 0.0238]]);
+    b.side('hiviz', [[-0.040, -0.058], [0.008, -0.058], [0.010, -0.066, 0.003], [-0.044, -0.068, 0.003]], 0.0300);   // the pack's base
+    b.guard(0.016, 0.062, 0.010, 0.025, 'poly');
+    // safety switch, both sides, and the arc switch on the back
+    for (const x of [-1, 1]) b.box('hiviz', 0.004, 0.006, 0.016, x * 0.0175, 0.040, 0.002, { r: 0.002 });
+    b.box('dark', 0.026, 0.010, 0.010, 0, 0.050, -0.036, { r: 0.002 });
+    b.box('red', 0.010, 0.006, 0.004, 0, 0.050, -0.042, { r: 0.001 });
+    // under the nose: the light and the laser
+    b.box('poly', 0.022, 0.012, 0.030, 0, 0.007, 0.100, { r: 0.003 });
+    b.add('glass', new THREE.CylinderGeometry(0.0042, 0.0042, 0.002, 14).rotateX(PI / 2).translate(-0.004, 0.007, -0.1155), { worn: false, uv: false });
+    b.add('red', new THREE.CylinderGeometry(0.0022, 0.0022, 0.002, 10).rotateX(PI / 2).translate(0.006, 0.007, -0.1155), { worn: false, uv: false });
+    // the drive-stun electrodes either side of where the cartridge sits
+    for (const y of [0.016, 0.054]) for (const x of [-1, 1]) b.pin('nickel', 0.0022, 0.004, x * 0.0175, y, 0.116);
+    // the cartridge: a black block with a yellow band, two probe bays in its face
+    b.mag(b => {
+      b.side('poly', [[0.117, 0.012], [0.158, 0.012], [0.161, 0.016, 0.002], [0.161, 0.054, 0.002], [0.158, 0.058], [0.117, 0.058]], 0.0350, { bevel: 0.0025 });
+      b.box('hiviz', 0.0356, 0.0075, 0.026, 0, 0.035, 0.134);
+      for (const y of [0.024, 0.046]) {
+        b.add('dark', new THREE.CylinderGeometry(0.0052, 0.0052, 0.003, 14).rotateX(PI / 2).translate(0, y, -0.1615), { worn: false, uv: false });
+        b.add('nickel', new THREE.ConeGeometry(0.0022, 0.006, 8).rotateX(-PI / 2).translate(0, y, -0.1600), { worn: false, uv: false });   // the barb, sat in its bay
+      }
+      for (const x of [-1, 1]) b.box('dark', 0.002, 0.004, 0.010, x * 0.0177, 0.035, 0.150);   // release tabs
+    });
   },
   // a steel-framed hammer gun: the top of the slide is cut away to show the barrel, walnut grips, a lanyard loop
   service(b) {
@@ -581,7 +622,7 @@ Object.assign(MAKE, {
     b.upright('blued', [[0.014, -0.010, 0.0112, 0.0250, 3], [0.000, -0.011, 0.0115, 0.0238], [-0.024, -0.016, 0.0118, 0.0244], [-0.052, -0.022, 0.0118, 0.0252], [-0.080, -0.028, 0.0116, 0.0256], [-0.088, -0.0295, 0.0110, 0.0250]]);
     b.upright('walnut', [[0.008, -0.011, 0.0140, 0.0170, 3], [-0.004, -0.012, 0.0148, 0.0195], [-0.030, -0.017, 0.0152, 0.0205], [-0.060, -0.023, 0.0152, 0.0210], [-0.080, -0.027, 0.0148, 0.0205], [-0.084, -0.028, 0.0138, 0.0185]]);
     b.pin('brass', 0.0032, 0.0312, 0, -0.045, -0.020, true);
-    b.side('blued', [[-0.003, -0.086], [-0.002, -0.094, 0.002], [-0.055, -0.095, 0.002], [-0.056, -0.087]], 0.0240);
+    b.mag(b => { b.side('blued', [[-0.003, -0.086], [-0.002, -0.094, 0.002], [-0.055, -0.095, 0.002], [-0.056, -0.087]], 0.0240); b.box('park', 0.019, 0.0830, 0.022, 0, -0.0455, -0.022); b.box('brass', 0.0086, 0.0045, 0.0154, 0, -0.0035, -0.022); });
     b.add('nickel', new THREE.TorusGeometry(0.0055, 0.0013, 6, 16).rotateY(PI / 2).translate(0, -0.0985, 0.048), { worn: false });
     b.box('park', 0.0285, 0.0040, 0.024, 0, 0.0265, 0.040, { r: 0.0015 }).pin('park', 0.0026, 0.0262, 0, 0.0195, 0.054).pin('park', 0.0016, 0.0262, 0, 0.0170, 0.004).pin('park', 0.0040, 0.0275, 0, 0.0000, 0.006);
   },
@@ -598,7 +639,7 @@ Object.assign(MAKE, {
     b.side('nickel', [[-0.042, 0.032, 0.002], [-0.048, 0.022, 0.004], [-0.036, 0.008, 0.004], [0.010, 0.004], [0.076, 0.004, 0.004], [0.084, 0.012, 0.003], [0.252, 0.016, 0.003], [0.256, 0.034, 0.002]], 0.0300, { bevel: 0.003 });
     b.guard(0.014, 0.078, 0.006, 0.032, 'nickel');
     b.upright('grip', [[0.012, -0.006, 0.0150, 0.0285, 3], [-0.004, -0.008, 0.0160, 0.0265], [-0.032, -0.015, 0.0172, 0.0268], [-0.062, -0.022, 0.0175, 0.0278], [-0.092, -0.029, 0.0172, 0.0285], [-0.100, -0.031, 0.0164, 0.0276]]);
-    b.side('park', [[-0.001, -0.097], [0.000, -0.106, 0.003], [-0.061, -0.107, 0.003], [-0.062, -0.098]], 0.0330);
+    b.mag(b => { b.side('park', [[-0.001, -0.097], [0.000, -0.106, 0.003], [-0.061, -0.107, 0.003], [-0.062, -0.098]], 0.0330); b.box('park', 0.024, 0.0940, 0.026, 0, -0.0510, -0.022); b.box('brass', 0.0108, 0.0045, 0.0182, 0, -0.0035, -0.022); });
     b.side('park', [[-0.034, 0.040], [-0.042, 0.044, 0.003], [-0.056, 0.066, 0.008], [-0.048, 0.078, 0.008], [-0.036, 0.070, 0.004], [-0.030, 0.058]], 0.0085, { holes: [[[-0.045, 0.064, 0.003], [-0.050, 0.068, 0.003], [-0.046, 0.073, 0.003], [-0.041, 0.069, 0.003]]] });
     for (const s of [-1, 1]) b.box('park', 0.0036, 0.0060, 0.020, s * 0.0180, 0.064, -0.020, { r: 0.002 });
     b.box('park', 0.0345, 0.0050, 0.030, 0, 0.0290, 0.045, { r: 0.002 }).pin('park', 0.0030, 0.0320, 0, 0.0200, 0.062).pin('park', 0.0045, 0.0335, 0, 0.0000, 0.010);
@@ -616,9 +657,12 @@ Object.assign(MAKE, {
     b.ribs('poly', 4, 0.100, 0.0095, 0.0200, 0.0035, 0.0135);
     b.upright('grip', [[0.014, -0.004, 0.0126, 0.026, 3.2], [0.000, -0.005, 0.0130, 0.0235], [-0.022, -0.009, 0.0146, 0.0235], [-0.050, -0.015, 0.0150, 0.0245], [-0.076, -0.021, 0.0150, 0.0250], [-0.083, -0.0225, 0.0146, 0.0245]]);
     b.side('poly', [[0.007, -0.078], [0.008, -0.086, 0.002], [-0.050, -0.087, 0.002], [-0.051, -0.079]], 0.0300);
+    b.mag(b => {
     b.side('park', [[0.0040, -0.084], [-0.019, -0.196, 0.002], [-0.049, -0.196, 0.002], [-0.036, -0.084]], 0.0215, { bevel: 0.0018 });
     for (let i = 0; i < 6; i++) { const y = -0.100 - i * 0.016, f = -0.036 - (y + 0.084) / 0.112 * 0.013 + 0.006; b.box('dark', 0.0219, 0.0032, 0.0032, 0, y, f, { r: 0.0015, bevel: 0.0003 }); }
     b.side('poly', [[-0.016, -0.192], [-0.0155, -0.205, 0.003], [-0.054, -0.205, 0.003], [-0.052, -0.192]], 0.0262);
+    b.box('park', 0.019, 0.0800, 0.022, 0, -0.0440, -0.016); b.box('brass', 0.0086, 0.0045, 0.0154, 0, -0.0035, -0.016);
+    });
     b.guard(0.016, 0.064, 0.009, 0.026, 'poly');
     b.box('park', 0.0030, 0.0060, 0.0110, -0.0140, 0.0230, -0.018, { r: 0.002, rx: 0.4 }); b.pin('park', 0.0035, 0.0290, 0, 0.0230, -0.014);
     b.box('park', 0.0040, 0.0060, 0.0080, 0, 0.0600, 0.142); b.side('park', [[-0.016, 0.057], [0.000, 0.057], [-0.003, 0.0655], [-0.014, 0.0655]], 0.0165); b.box('dark', 0.0036, 0.0040, 0.0140, 0, 0.0640, -0.0075);
@@ -718,7 +762,7 @@ Object.assign(MAKE, {
     pistolGrip(b, -0.010, 0.004); trigger(b, 0.040, 0.006, 0.022, 'park');
     b.wire('odpoly', [[0.110, 0.006], [0.106, -0.040], [0.088, -0.086], [0.050, -0.100], [0.000, -0.100], [-0.026, -0.090]], 0.0055, { n: 30, seg: 10 });
     b.side('odpoly', [[-0.052, 0.006], [-0.127, 0.006], [-0.130, -0.010, 0.003], [-0.050, -0.010, 0.003]], 0.0360, { bevel: 0.003 });
-    magazine(b, 'poly', -0.064, -0.119, 0.002, 0.140, -0.018, 0.0240); b.side('poly', [[-0.080, -0.133], [-0.139, -0.135], [-0.141, -0.144, 0.003], [-0.078, -0.142, 0.003]], 0.0280);
+    b.mag(b => { magazine(b, 'poly', -0.064, -0.119, 0.002, 0.140, -0.018, 0.0240); b.side('poly', [[-0.080, -0.133], [-0.139, -0.135], [-0.141, -0.144, 0.003], [-0.078, -0.142, 0.003]], 0.0280); });
     b.pin('park', 0.0040, 0.0460, 0, 0.0300, -0.010).pin('park', 0.0040, 0.0460, 0, 0.0300, -0.330);
   },
   // a wrecking bar: forged six-sided steel, gooseneck and split claw at one end, a chisel at the other
@@ -842,6 +886,7 @@ export const NEW_WEAPONS = {
   tomahawk: { def: { extra: true, name: 'Tomahawk', len: 0.4, melee: true, blade: 0.8, dmg: 4 }, grip: [[0, 0, -0.04], HANDLE] },
   nailbat: { def: { extra: true, name: 'Nail bat', len: 0.8, melee: true, blade: 0.55, dmg: 2.5, blunt: true }, grip: [[0, 0, -0.02], HANDLE] },
   pickaxe: { def: { extra: true, name: 'Pickaxe', len: 0.82, melee: true, blade: 0.85, dmg: 5, heavy: true }, grip: [[0, 0, -0.08], HANDLE] },
+  taser: { def: { extra: true, name: 'Taser', len: 0.17, cool: 0.4, taser: true, pellets: 1, spread: 0, dmg: 0, push: 0, kick: 0.12, sound: 'taser', muzzle: [0, 0.035, -0.162] }, grip: [[0, -0.024, 0.008], -0.22] },
   bottle: { def: { extra: true, name: 'Broken bottle', len: 0.17, melee: true, blade: 0.55, dmg: 2, thrust: true, tiltVR: 0.8, tiltDesk: 0.1 }, grip: [[0, 0, 0.032], HANDLE] },
 };
 export const WEAPON_KINDS = () => Object.keys(MAKE);
@@ -854,6 +899,7 @@ function extraMat(M, name) {
   const tint = (base, color, o = {}) => { const m = M[base].clone(); m.color.set(color); return Object.assign(m, o); };
   const make = {
     tan: () => tint('poly', 0x8d785a, { roughness: 0.72 }),
+    hiviz: () => tint('poly', 0xd8b318, { roughness: 0.55 }),
     tangrip: () => tint('grip', 0x7c6849),
     odpoly: () => tint('poly', 0x464d36, { roughness: 0.72 }),
     lead: () => tint('park', 0x9a9fa4, { roughness: 1.25, metalness: 0.5 }),
@@ -870,14 +916,26 @@ const BARRELS = b => {
   b.tube('park', [[0, 0.0140], [0.610, 0.0140]], { seg: 16 });
 };
 
-const made = {};
+const made = {}, infos = {};
 const meshes = (key, fn, g) => {
-  made[key] ??= (() => { const b = new Build(); fn(b); return b.done(); })();
+  made[key] ??= (() => { const b = new Build(); fn(b); infos[key] = b.info; return { main: b.done(), mag: b.done(b.tagged) }; })();
   const M = toolMats();
-  for (const [mat, geo] of made[key]) g.add(new THREE.Mesh(geo, M[mat] ?? extraMat(M, mat)));
+  for (const [mat, geo] of made[key].main) g.add(new THREE.Mesh(geo, M[mat] ?? extraMat(M, mat)));
+  if (made[key].mag.length) {   // the magazine, as its own piece (in the gun's own space: where it sits when it's in)
+    const m = new THREE.Group(); m.name = 'mag';
+    for (const [mat, geo] of made[key].mag) m.add(new THREE.Mesh(geo, M[mat] ?? extraMat(M, mat)));
+    g.add(m); g.userData.mag = m;
+  }
   return g;
 };
 export const hasWeapon = kind => kind in MAKE;
+// What grip.js needs to fit a hand to a weapon: { uprights: [{ mat, rings: [[y, f, half width, half depth, n]], x }],
+// triggers: [{ m (how far forward), top, drop }] } (metres, as the models are written: f forward, y up)
+export function weaponInfo(kind) {
+  if (!(kind in MAKE)) return null;
+  if (!infos[kind]) { const b = new Build(); MAKE[kind](b); infos[kind] = b.info; }
+  return infos[kind];
+}
 export function buildWeapon(kind) {
   const g = meshes(kind, MAKE[kind], new THREE.Group());
   if (kind === 'minigun') { const r = new THREE.Group(); r.position.set(0, 0, -0.16); g.add(meshes('barrels', BARRELS, r)); g.userData.barrels = r; }

@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=57';
+import { buffers, warm } from './sfxgen.js?v=58';
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -50,6 +50,29 @@ function noise(dur, vol, freq, type = 'lowpass', freqEnd = freq) {
   src.start(t); src.stop(t + dur);
 }
 
+const later = (ms, fn) => setTimeout(fn, ms);
+// ---- small bits of metal (the grenade's pin, ring and spoon). parts: [[Hz, seconds to die away, level]],
+// all inharmonic like a real piece of wire; at = seconds from now. Placed in the world if pos is given.
+function metal(pos, parts, vol, at = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + at, out = ac.createGain(); out.gain.value = vol;
+  out.connect(pos ? spatial(pos) : fxOut);
+  for (const [f, d, k] of parts) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.02);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(k, t + 0.0015); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.02);
+  }
+}
+function hiss(pos, dur, vol, freq, type = 'bandpass', freqEnd = freq, at = 0, q = 1) {
+  if (!ac) return;
+  const t = ac.currentTime + at, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noiseBuf; src.loopStart = Math.random() * 0.5; src.loop = true;
+  f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.004, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(pos ? spatial(pos) : fxOut);
+  src.start(t); src.stop(t + dur + 0.02);
+}
 function tone(type, f0, f1, dur, vol) {
   if (!ac) return;
   const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
@@ -119,7 +142,53 @@ export const sfx = {
   boom(pos) { play('explosion', pos, 1.2, 1, 0.08); },
   spawn() { tone('sine', 400, 1200, 0.12, 0.25); tone('triangle', 800, 1600, 0.1, 0.12); },
   tick() { tone('square', 1100, 1100, 0.03, 0.08); },
+  // a grenade's pin coming out: the split pin rasps through the fuse, then the ring tinks
+  pin(pos) {
+    hiss(pos, 0.045, 0.16, 3800, 'bandpass', 2200, 0, 2.5);
+    hiss(pos, 0.012, 0.4, 7000, 'highpass', 7000, 0.04);
+    metal(pos, [[3320, 0.26, 0.5], [5170, 0.17, 0.34], [7480, 0.1, 0.22], [9930, 0.06, 0.14]], 0.3, 0.04);
+  },
+  // the spoon flying off: the striker snaps over (a hard click and the spring's ping),
+  // the primer pops, and the delay fuse fizzes quietly
+  spoon(pos) {
+    hiss(pos, 0.014, 0.6, 2600, 'bandpass', 2600, 0, 1.4);
+    metal(pos, [[1730, 0.42, 0.45], [2610, 0.3, 0.3], [4390, 0.16, 0.2], [6070, 0.09, 0.1]], 0.32);
+    hiss(pos, 0.03, 0.45, 900, 'lowpass', 300, 0.035);
+    hiss(pos, 0.9, 0.05, 5200, 'bandpass', 3200, 0.06, 0.8);
+  },
+  // a pin or a spoon landing
+  clink(pos, vol = 1) { metal(pos, [[4210 + Math.random() * 600, 0.09, 0.5], [6800 + Math.random() * 800, 0.05, 0.3]], 0.16 * vol); },
   click() { noise(0.018, 0.22, 2600, 'bandpass'); noise(0.035, 0.1, 700); },   // a plastic button
+  // the taser: the gas charge throwing the probes, then the current: a hard snapping crackle about
+  // twenty times a second. zap() returns a function that cuts it off early.
+  taserPop() { noise(0.05, 0.5, 1600, 'lowpass', 500); noise(0.012, 0.5, 4200, 'bandpass'); later(25, () => noise(0.25, 0.06, 5000, 'highpass')); },
+  zap(dur = 5, vol = 0.55) {
+    if (!ac) return () => {};
+    const t0 = ac.currentTime, n = Math.floor(dur * 19), srcs = [];
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i / 19 + Math.random() * 0.006, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = noiseBuf; src.loopStart = Math.random() * 0.5; src.loop = true;
+      f.type = 'bandpass'; f.frequency.value = 2400 + Math.random() * 2600; f.Q.value = 0.7;
+      const v = vol * (0.7 + Math.random() * 0.3);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.0008); g.gain.exponentialRampToValueAtTime(0.001, t + 0.011);
+      src.connect(f).connect(g).connect(fxOut); src.start(t); src.stop(t + 0.014); srcs.push(src);
+    }
+    // under the snaps, the hum of the circuit
+    const o = ac.createOscillator(), og = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = 19 * 6;
+    og.gain.setValueAtTime(0.0001, t0); og.gain.linearRampToValueAtTime(vol * 0.05, t0 + 0.02); og.gain.setValueAtTime(vol * 0.05, t0 + dur - 0.02); og.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(og).connect(fxOut); o.start(t0); o.stop(t0 + dur); srcs.push(o);
+    return () => { const now = ac.currentTime; for (const x of srcs) { try { x.stop(now); } catch { /* already done */ } } };
+  },
+  // reloading: small steel parts sliding and locking (all synthesised)
+  dry() { noise(0.012, 0.35, 4200, 'bandpass'); tone('square', 2400, 1800, 0.012, 0.04); },   // the hammer falling on nothing
+  magOut() { noise(0.02, 0.45, 3000, 'bandpass'); later(40, () => noise(0.07, 0.16, 1300, 'bandpass', 600)); },
+  magIn() { noise(0.05, 0.14, 900, 'bandpass', 2200); later(55, () => { noise(0.018, 0.6, 3500, 'bandpass'); tone('triangle', 1900, 1500, 0.035, 0.12); }); },
+  rack() { noise(0.08, 0.32, 1800, 'bandpass', 900); later(110, () => { noise(0.025, 0.6, 3800, 'bandpass'); tone('triangle', 2300, 1700, 0.045, 0.12); }); },
+  pump() { noise(0.09, 0.38, 1100, 'bandpass', 700); later(140, () => { noise(0.09, 0.42, 900, 'bandpass', 1500); later(70, () => noise(0.02, 0.5, 3200, 'bandpass')); }); },
+  shellIn() { noise(0.045, 0.24, 1400, 'bandpass', 2600); later(35, () => tone('triangle', 1400, 1200, 0.03, 0.1)); },
+  cylOpen() { noise(0.03, 0.4, 2600, 'bandpass'); tone('triangle', 1600, 1400, 0.05, 0.08); },
+  cylClose() { noise(0.02, 0.6, 3000, 'bandpass'); tone('triangle', 1200, 1000, 0.05, 0.12); },
+  casings(n = 6) { for (let i = 0; i < n; i++) later(260 + i * (35 + Math.random() * 30), () => { tone('sine', 3600 + Math.random() * 900, 3300, 0.14, 0.045); noise(0.01, 0.08, 5200, 'bandpass'); }); },   // brass on the floor
   // a flock going up: a flurry of soft feathered flaps, from where the birds are
   wings(pos, n = 4, big = false, quiet = false) {
     if (!ac) return;
@@ -235,6 +304,47 @@ export const sfx = {
   },
   sawStop() { if (CS.ready) { csOne('stop', 0.9); CS.level = 0; } },
   beep() { tone('square', 660, 880, 0.08, 0.15); },
+  // ---- the tutorial's doors (made here, nothing recorded)
+  // the door buzzer: a relay clacks, then a harsh mains buzz (two detuned saws and a square on
+  // 120 Hz, clipped hard and pushed through a tinny speaker band), then the relay lets go
+  buzzer(dur = 1.15) {
+    ctx(); const t = ac.currentTime + 0.02, end = t + dur;
+    const sh = ac.createWaveShaper(), curve = new Float32Array(512);
+    for (let i = 0; i < 512; i++) { const x = i / 255.5 - 1; curve[i] = Math.tanh(x * 5) * 0.9; }
+    sh.curve = curve;
+    const hp = ac.createBiquadFilter(), bp = ac.createBiquadFilter(), g = ac.createGain();
+    hp.type = 'highpass'; hp.frequency.value = 220; bp.type = 'peaking'; bp.frequency.value = 1350; bp.Q.value = 1.4; bp.gain.value = 9;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.42, t + 0.012); g.gain.setValueAtTime(0.42, end - 0.03); g.gain.linearRampToValueAtTime(0.0001, end);
+    for (const [type, f, v] of [['sawtooth', 120, 0.5], ['sawtooth', 120.8, 0.4], ['square', 240, 0.22]]) {
+      const o = ac.createOscillator(), og = ac.createGain();
+      o.type = type; o.frequency.value = f; og.gain.value = v; o.connect(og).connect(sh);
+      o.start(t); o.stop(end + 0.05);
+    }
+    sh.connect(hp).connect(bp).connect(g).connect(fxOut);
+    // the armature rattling in its housing
+    const src = ac.createBufferSource(), rf = ac.createBiquadFilter(), rg = ac.createGain(), am = ac.createOscillator(), amg = ac.createGain();
+    src.buffer = noiseBuf; src.loop = true; rf.type = 'bandpass'; rf.frequency.value = 3200; rf.Q.value = 2;
+    rg.gain.value = 0; am.frequency.value = 120; amg.gain.value = 0.05; am.connect(amg).connect(rg.gain);
+    src.connect(rf).connect(rg).connect(fxOut); src.start(t); src.stop(end); am.start(t); am.stop(end);
+    noise(0.014, 0.5, 4200, 'bandpass'); later(dur * 1000 + 20, () => noise(0.02, 0.35, 2800, 'bandpass'));
+  },
+  // a heavy door sliding on its track: the motor whines up, the rollers rumble, it clunks home
+  doorSlide(dur = 1.1, shut = false) {
+    ctx(); const t = ac.currentTime, end = t + dur;
+    const o = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(48, t); o.frequency.linearRampToValueAtTime(74, t + dur * 0.4); o.frequency.linearRampToValueAtTime(60, end);
+    lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.22, t + 0.12); g.gain.setValueAtTime(0.22, end - 0.15); g.gain.linearRampToValueAtTime(0.0001, end);
+    o.connect(lp).connect(g).connect(fxOut); o.start(t); o.stop(end + 0.05);
+    const src = ac.createBufferSource(), rf = ac.createBiquadFilter(), rg = ac.createGain();
+    src.buffer = noiseBuf; src.loop = true; rf.type = 'lowpass'; rf.frequency.value = 260;
+    rg.gain.setValueAtTime(0.0001, t); rg.gain.linearRampToValueAtTime(0.5, t + 0.1); rg.gain.setValueAtTime(0.5, end - 0.12); rg.gain.linearRampToValueAtTime(0.0001, end);
+    src.connect(rf).connect(rg).connect(fxOut); src.start(t); src.stop(end + 0.05);
+    later(dur * 1000, () => {
+      noise(shut ? 0.32 : 0.18, shut ? 0.95 : 0.55, 700, 'lowpass', 90); tone('sine', shut ? 80 : 110, 40, shut ? 0.35 : 0.2, shut ? 0.55 : 0.3);
+      if (shut) later(70, () => { noise(0.02, 0.5, 3000, 'bandpass'); tone('triangle', 1500, 1100, 0.04, 0.08); });   // the latch
+    });
+  },
 };
 
 // ---------------------------------------------------------------- music
@@ -271,6 +381,7 @@ const TRACKS = [
     lead: { type: 'square', vol: 0.035, density: 0.5, len: 1.8 }, hat: '..x...x...x...x.', hatVol: 0.02 },
 ];
 let musicGain = null, mBus = null, mBuses = 0, mTimer = null, mCur = -1, mStep = 0, mNext = 0, mVol = 0.5, mMelody = null;
+let mapSong = null, mapSongOn = null, mWant = -1;   // a map's own song (music.setMapSong), the one playing, the track last asked for
 
 function rng(seed) {
   return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -374,11 +485,19 @@ export const music = {
     const mb = await mfBuf(j.menu.file);
     if (!mb || MF.menu) return;
     mfStop(MF.song, 0.4); MF.song = null; clearInterval(mTimer); mTimer = null; mCur = -1;
+    if (mapSongOn) { mapSongOn.stop(0.4); mapSongOn = null; } mWant = -1;
     if (mBus) mBus.gain.setTargetAtTime(0, ac.currentTime, 0.1);
     MF.menu = mfStart(mb, { loopStart: j.menu.loopStart, loopEnd: j.menu.loopEnd, fade: 1.2, gain: j.menu.gain ?? 1 });
   },
   stopMenu(fade = 1) { mfStop(MF.intro, fade); mfStop(MF.menu, fade); MF.intro = MF.menu = null; },
-  stopAll(fade = 0.3) { this.stopMenu(fade); mfStop(MF.song, fade); MF.song = null; },
+  stopAll(fade = 0.3) { this.stopMenu(fade); mfStop(MF.song, fade); MF.song = null; if (mapSongOn) { mapSongOn.stop(fade); mapSongOn = null; } mWant = -1; },
+  // A map's own music, made in code (maps/range.js): fn(ac, out) starts it and returns { stop(fade) }.
+  // null puts the picked track back. Whatever's playing switches over straight away.
+  setMapSong(fn) {
+    if (fn === mapSong) return;
+    mapSong = fn ?? null;
+    if (mWant >= 0) this.play(mWant);
+  },
   now() { return ac ? ac.currentTime : 0; },
   // the music output (after the volume), for the live score
   out() { ensureMusic(); return musicGain; },
@@ -389,6 +508,14 @@ export const music = {
   play(i) {
     clearInterval(mTimer); mTimer = null; mCur = -1;
     mfStop(MF.song, 0.4); MF.song = null;
+    if (mapSongOn) { mapSongOn.stop(); mapSongOn = null; }
+    mWant = i;
+    if (mapSong && i >= 0) {   // this map has its own song: it plays whatever track is picked (music off is still off)
+      if (mBus) { const old = mBus; mBus = null; old.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { old.disconnect(); mBuses--; }, 200); }
+      ensureMusic(); mCur = i;
+      try { mapSongOn = mapSong(ac, musicGain); } catch (e) { console.error(e); }
+      return;
+    }
     const ft = fileTracks();
     if (ft) {
       if (mBus) { const old = mBus; mBus = null; old.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { old.disconnect(); mBuses--; }, 200); }
@@ -619,6 +746,16 @@ sfx.place = (pan, gain, pos, vol = 1) => {
   pan.pan.value = Math.max(-1, Math.min(1, Math.sin(ang)));
   gain.gain.value = vol * 1.6 / (1 + dist * 0.3);
 };
+// a sound a map made itself (an AudioBuffer), placed in the world like the rest (no pos: in your head)
+sfx.playBuf = (buf, pos, vol = 1, rate = 1) => {
+  if (!ac || !buf) return null;
+  const src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = buf; src.playbackRate.value = rate; g.gain.value = vol;
+  src.connect(g).connect(pos ? spatial(pos) : fxOut); src.start();
+  return src;
+};
+// the sound-effects bus (after the reverb send and the limiter), for a map's own looping sounds
+sfx.bus = () => { ctx(); return fxOut; };
 sfx.setListener = (x, y, z, yaw) => { listener.x = x; listener.y = y; listener.z = z; listener.yaw = yaw; };
 sfx.loadVoices = () => { if (ac) loadVoices(); };
 // type: who's speaking (giants and bosses deeper, runners higher); scale: body size
@@ -711,6 +848,7 @@ sfx.ambience = (kind) => {
 };
 function synthAmb(kind) {
   clearTimeout(ambTimer); ambTimer = null;
+  if (kind === 'forest') return forestAmb();   // (the deer hunt's woods, made below)
   if (kind !== 'birds' && kind !== 'crickets') return;
   const next = () => {
     if (kind === 'birds') {
@@ -723,4 +861,127 @@ function synthAmb(kind) {
     }
   };
   next();
+};
+
+// ---- the autumn woods at first light (the deer hunt): wind in the trees in slow gusts, the creek
+// running over stones, and over the top songbirds, a crow now and then, a woodpecker far off.
+// One noise source feeds the beds so the usual fade-and-stop ends it all.
+function forestAmb() {
+  if (!ac || AMB.want !== 'forest') return;
+  ambStop(0.8);
+  const t = ac.currentTime, src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = noiseBuf; src.loop = true;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 3);
+  g.connect(ac.destination);
+  // wind: low rumble plus leaves hissing in the canopy
+  const wl = ac.createBiquadFilter(), wh = ac.createBiquadFilter(), wg = ac.createGain(), hg = ac.createGain();
+  wl.type = 'lowpass'; wl.frequency.value = 380; wh.type = 'bandpass'; wh.frequency.value = 2600; wh.Q.value = 0.6;
+  wg.gain.value = 0.05; hg.gain.value = 0.012;
+  src.connect(wl).connect(wg).connect(g); src.connect(wh).connect(hg).connect(g);
+  // the creek: narrow bands of noise that wobble fast, panned a little to one side
+  const cp = ac.createStereoPanner(), cg = ac.createGain(); cp.pan.value = -0.35; cg.gain.value = 0.012; cg.connect(cp).connect(g);
+  const bands = [];
+  for (const f of [900, 1500, 2300, 3400]) { const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 7; src.connect(b).connect(cg); bands.push([b, f]); }
+  src.start(t);
+  AMB.cur = { src, g, kind: 'forest' };
+  const gust = () => {   // the wind rising and falling; the creek burbling
+    if (AMB.cur?.src !== src) return;
+    const n = ac.currentTime, up = Math.random();
+    wg.gain.setTargetAtTime(0.03 + up * 0.07, n, 1.2 + Math.random() * 2);
+    hg.gain.setTargetAtTime(0.006 + up * up * 0.03, n, 1.0 + Math.random() * 2);
+    wh.frequency.setTargetAtTime(1800 + up * 1800, n, 1.5);
+    for (const [b, f] of bands) b.frequency.setTargetAtTime(f * (0.8 + Math.random() * 0.45), n, 0.06);
+    setTimeout(gust, 250 + Math.random() * 500);
+  };
+  gust();
+  const next = () => {
+    if (AMB.want !== 'forest') return;
+    const r = Math.random(), pan = Math.random() * 2 - 1;
+    if (r < 0.42) songbird(pan, 0.025 + Math.random() * 0.02);
+    else if (r < 0.62) chickadee(pan, 0.03);
+    else if (r < 0.74) crow(pan, 0.05 + Math.random() * 0.03, 1 + Math.floor(Math.random() * 3));
+    else if (r < 0.82) woodpecker(pan, 0.035);
+    else if (r < 0.9) chirp(3200 + Math.random() * 1800, 3 + Math.floor(Math.random() * 4), pan, 0.02);
+    ambTimer = setTimeout(next, 1400 + Math.random() * 3800);
+  };
+  ambTimer = setTimeout(next, 1200);
+}
+const ambPan = (pan) => { const p = ac.createStereoPanner(); p.pan.value = pan; p.connect(ac.destination); return p; };
+function whistle(out, t, f0, f1, dur, vol, vib = 0) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  if (vib) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 28 + Math.random() * 14; lg.gain.value = vib; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + dur + 0.02); }
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.3)); g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
+}
+// a little warbling phrase, different every time
+function songbird(pan, vol) {
+  const out = ambPan(pan), base = 2600 + Math.random() * 2200, n = 3 + Math.floor(Math.random() * 6);
+  let t = ac.currentTime;
+  for (let i = 0; i < n; i++) { const f = base * (0.75 + Math.random() * 0.6), d = 0.05 + Math.random() * 0.12; whistle(out, t, f, f * (0.7 + Math.random() * 0.7), d, vol * (0.6 + Math.random() * 0.4), Math.random() < 0.4 ? f * 0.04 : 0); t += d + 0.02 + Math.random() * 0.06; }
+}
+// "fee-bee": two clear notes falling a step
+function chickadee(pan, vol) {
+  const out = ambPan(pan), t = ac.currentTime, f = 3600 + Math.random() * 300;
+  whistle(out, t, f, f * 0.99, 0.32, vol); whistle(out, t + 0.42, f * 0.83, f * 0.82, 0.34, vol * 0.9);
+}
+// a crow far off: harsh, nasal caws
+function crow(pan, vol, n) {
+  const out = ambPan(pan), lp = ac.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = 1300; lp.Q.value = 1.2; lp.connect(out);
+  for (let i = 0; i < n; i++) {
+    const t = ac.currentTime + i * (0.45 + Math.random() * 0.15), o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), f = 520 + Math.random() * 60;
+    o.type = 'sawtooth'; o2.type = 'square'; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.86, t + 0.3); o2.frequency.setValueAtTime(f * 1.51, t); o2.frequency.linearRampToValueAtTime(f * 1.3, t + 0.3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.03); g.gain.setValueAtTime(vol * 0.8, t + 0.22); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    o.connect(g); o2.connect(g); g.connect(lp); o.start(t); o2.start(t); o.stop(t + 0.36); o2.stop(t + 0.36);
+  }
+}
+// a woodpecker drumming on a dead limb somewhere
+function woodpecker(pan, vol) {
+  const out = ambPan(pan), n = 12 + Math.floor(Math.random() * 10), t0 = ac.currentTime, gap = 0.045 + Math.random() * 0.015;
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * gap * (1 + i * 0.012), s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1100 + Math.random() * 200; f.Q.value = 4;
+    g.gain.setValueAtTime(vol * (1 - i / n * 0.5), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.5); s.stop(t + 0.035);
+  }
+}
+
+// ---- deer: hooves on leaves and dirt, the alarm blow, crashing off through the brush, a fawn's bleat, the fall
+function burst(pos, dur, vol, freq, type = 'lowpass', freqEnd = freq, q = 1, at = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + at, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noiseBuf; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.012, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(pos ? spatial(pos) : fxOut); src.start(t, Math.random() * 0.6); src.stop(t + dur + 0.02);
+}
+sfx.deerHoof = (pos, vol = 1) => {
+  if (!ac) return;
+  burst(pos, 0.07, 0.22 * vol, 260, 'lowpass', 120);
+  burst(pos, 0.05, 0.05 * vol, 3200, 'bandpass', 2000, 0.8);   // leaves crunching under it
+};
+sfx.deerSnort = (pos, vol = 1) => {   // the blow: a hard puff of air through the nose, often twice
+  if (!ac) return;
+  const n = Math.random() < 0.6 ? 2 : 1;
+  for (let i = 0; i < n; i++) { const at = i * (0.5 + Math.random() * 0.3); burst(pos, 0.42, 0.5 * vol, 1300, 'bandpass', 650, 1.4, at); burst(pos, 0.3, 0.25 * vol, 420, 'lowpass', 200, 1, at); }
+};
+sfx.deerBrush = (pos, vol = 1) => {   // branches whipping, dry leaves thrashed
+  if (!ac) return;
+  burst(pos, 0.35 + Math.random() * 0.2, 0.28 * vol, 2400, 'bandpass', 900, 0.7);
+  for (let i = 0; i < 4; i++) burst(pos, 0.03, 0.18 * vol, 2800 + Math.random() * 2000, 'highpass', 2000, 0.7, Math.random() * 0.3);
+  burst(pos, 0.12, 0.2 * vol, 200, 'lowpass', 90, 1, 0.05);
+};
+sfx.deerBleat = (pos, vol = 1) => {   // a fawn: thin and nasal
+  if (!ac) return;
+  const t = ac.currentTime, o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(760, t); o.frequency.linearRampToValueAtTime(640, t + 0.45);
+  l.frequency.value = 9; lg.gain.value = 18; l.connect(lg).connect(o.frequency);
+  f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 2.5;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.12 * vol, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+  o.connect(f).connect(g).connect(pos ? spatial(pos) : fxOut); o.start(t); l.start(t); o.stop(t + 0.52); l.stop(t + 0.52);
+};
+sfx.deerFall = (pos, vol = 1) => {   // a heavy body going down in the leaves
+  if (!ac) return;
+  burst(pos, 0.45, 0.55 * vol, 160, 'lowpass', 60);
+  burst(pos, 0.3, 0.16 * vol, 2600, 'bandpass', 1200, 0.7, 0.02);
+  burst(pos, 0.2, 0.3 * vol, 120, 'lowpass', 50, 1, 0.22);
 };

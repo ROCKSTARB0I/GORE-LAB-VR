@@ -1,0 +1,728 @@
+// How your hand closes round whatever it holds: where the glove sits on the tool and what
+// every finger joint does. main.js asks here first (place / pose); false = its own generic way.
+//
+// How it works. Each weapon's grip is cut into thin slices across its length, straight from the
+// model (or from the moulded-grip outlines weapons.js records), and each slice kept as its outline
+// (a convex polygon). The hand is put so its palm lies on the grip, then each finger is closed
+// joint by joint, the way a real one does: all three joints bend together until a bone meets the
+// grip, that joint stops and the ones beyond it keep closing until they meet it too. The thumb
+// comes round the other side until it touches the grip or the fingers. The index finger of a gun
+// hand is fitted three times: on the trigger face, with the trigger pulled, and lying straight
+// along the frame above the guard (finger off the trigger). All of that is worked out once for
+// each weapon, hand, glove thickness (and spot along a barrel for the hand that steadies it) and
+// kept; every frame just eases the hand's joints toward the stored pose.
+//
+// Frames: tool space as the models are written (grip at the origin, -Z forward, +Y up, +X right).
+// A grip's own frame: A runs along it toward the index finger (the web of the hand), F is the way
+// the fingers point before they curl (they cross the grip's F face first), N goes from the palm into
+// the grip. The hand's frame is the canonical left hand's (avatar.js RIG): palm down (-Y), fingers
+// along -Z, thumb toward +X; a right hand is its mirror image.
+import * as THREE from '../vendor/three.module.js';
+import { RIG, GLOVES } from './avatar.js?v=58';
+import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=58';
+import { loft } from './handtools.js?v=58';
+
+const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t;
+const X = new V3(1, 0, 0), Y = new V3(0, 1, 0);
+let G = null;
+export function init(ctx) { G = ctx; warm(); }
+
+// ================================================================ what each weapon's grip is
+// type gun: a pistol grip (or a stock's wrist) with a trigger: index on the trigger or along the frame
+//      handle: a handle you close your whole fist round (blades, bats, tools)
+//      knuckles: fingers through the rings, the bar in the palm
+// top / bot: the grip's line in tool space (top = the web of the hand's end); front: the way the fingers
+// point before they curl round it (F). drop: from top down to the middle finger. keep(p): which bits of
+// the model count as the grip. trig: the trigger's face (tool space) if not the model's own.
+// sup: where the other hand goes: under (palm up under the barrel from f0 to f1, line at height y),
+//      pump (the same, on the pump), fore (the vertical foregrip), bar (a bar across, from above).
+// Handles: the middle finger goes on main.js's GRIPS point; theta / zc / fShift move the grip in the palm.
+const P3 = (x, y, z) => new V3(x, y, z);
+const SPEC = {
+  // ---- pistols and revolvers: their moulded grips come from weapons.js (uprights)
+  pistol: { type: 'gun' }, revolver: { type: 'gun', drop: 0.03 }, spawngun: { type: 'gun' },
+  compact: { type: 'gun' }, service: { type: 'gun' }, handcannon: { type: 'gun' }, mpistol: { type: 'gun' },
+  snub: { type: 'gun', drop: 0.026 }, hunter: { type: 'gun', drop: 0.03 }, taser: { type: 'gun' },
+  // ---- long guns: a pistol grip, the other hand under the handguard
+  smg: { type: 'gun', sup: { kind: 'vert', top: P3(0, 0.036, -0.13), bot: P3(0, -0.1, -0.127) } },
+  rifle: { type: 'gun', sup: { kind: 'under', f0: 0.2, f1: 0.42, y: 0.034 } },
+  bullpup: { type: 'gun', sup: { kind: 'under', f0: 0.12, f1: 0.3, y: 0.03 } },
+  sniper: { type: 'gun', src: 'mesh', top: P3(0, 0.022, 0.05), bot: P3(0, -0.014, 0.125), front: P3(0, -1, -0.35), R: 0.06, fShift: -0.014, keep: p => p.z > 0.028 && p.y < 0.042, sup: { kind: 'under', f0: 0.22, f1: 0.5, y: 0.03 } },
+  crossbow: { type: 'gun', sup: { kind: 'under', f0: 0.1, f1: 0.3, y: 0.03 } },
+  minigun: { type: 'gun', sup: { kind: 'under', f0: 0.12, f1: 0.5, y: 0 } },
+  rocket: { type: 'gun', sup: { kind: 'fore' } }, launcher: { type: 'gun', sup: { kind: 'fore' } }, flamethrower: { type: 'gun', sup: { kind: 'fore' } },
+  // stocks you hold by the wrist
+  shotgun: { type: 'gun', src: 'mesh', top: P3(0, 0.032, 0.066), bot: P3(0, 0.004, 0.14), front: P3(0, -1, -0.35), R: 0.04, sup: { kind: 'pump', f0: 0.3, f1: 0.42, y: 0.02 } },
+  lever: { type: 'gun', src: 'mesh', top: P3(0, 0.03, 0.05), bot: P3(0, 0.016, 0.135), front: P3(0, -1, -0.3), R: 0.04, sup: { kind: 'under', f0: 0.12, f1: 0.3, y: 0.03 } },
+  sawnoff: { type: 'gun', src: 'mesh', top: P3(0, 0.03, 0.05), bot: P3(0, -0.05, 0.089), front: P3(0, 0, -1), R: 0.045, keep: p => p.z > 0.035, sup: { kind: 'under', f0: 0.08, f1: 0.18, y: 0.032 } },
+  // ---- tools held like a gun
+  chainsaw: { type: 'gun', src: 'mesh', top: P3(0, 0.06, 0.078), bot: P3(0, -0.01, 0.1215), front: P3(0, 0, -1), R: 0.03, keep: p => p.z > 0.06, trig: P3(0, 0.022, 0.073), sup: { kind: 'bar', at: P3(0, 0.1275, -0.11), A: X, N: P3(0, -1, 0) } },
+  handsaw: { type: 'gun', src: 'mesh', top: P3(0, 0.03, 0.018), bot: P3(0, -0.04, 0.026), front: P3(0, 0, -1), R: 0.04, keep: p => p.z > 0.006, noTrig: true },
+  // ---- handles
+  knife: { type: 'handle' }, machete: { type: 'handle' }, katana: { type: 'handle' }, bat: { type: 'handle' }, hammer: { type: 'handle' },
+  axe: { type: 'handle' }, sledge: { type: 'handle' }, arm: { type: 'handle', R: 0.05 }, remote: { type: 'handle', thumb: 'along' },
+  crowbar: { type: 'handle' }, pipe: { type: 'handle' }, switchblade: { type: 'handle' }, tomahawk: { type: 'handle' }, nailbat: { type: 'handle' },
+  pickaxe: { type: 'handle' }, bottle: { type: 'handle' }, cleaver: { type: 'handle' },
+  knuckles: { type: 'knuckles' },
+};
+const HANDLE_R = 0.032;   // how far from a handle's line its slices reach
+
+// the moulded grip nearest the hand (weapons.js uprights), and the trigger nearest that
+function gunInfo(kind) {
+  const info = hasWeapon(kind) ? weaponInfo(kind) : null;
+  if (!info) return null;
+  let best = null, bd = Infinity;
+  for (const u of info.uprights) {
+    const r = u.rings, top = r[0], bot = r[r.length - 1];
+    if (top[0] - bot[0] < 0.035 || top[1] > 0.15) continue;    // not a hand-sized grip, or a foregrip
+    const d = Math.hypot(top[1], top[0] - 0.01) + (u.mat === 'blued' ? 0.002 : 0);
+    if (d < bd) { bd = d; best = u; }
+  }
+  // grips moulded in two parts (a frame and the panels on it) go together
+  const grips = best ? info.uprights.filter(u => u === best || (Math.abs(u.rings[0][1] - best.rings[0][1]) < 0.02 && Math.abs(u.rings[0][0] - best.rings[0][0]) < 0.02)) : [];
+  let trig = null, td = Infinity;
+  for (const t of info.triggers) {
+    const d = best ? Math.abs(t.m - best.rings[0][1]) + Math.abs(t.top - best.rings[0][0]) * 0.5 : Math.abs(t.m);
+    if (d < td) { td = d; trig = t; }
+  }
+  return { grips, trig, info };
+}
+
+// ================================================================ slicing a shape into outlines
+const tv = new V3(), tv2 = new V3(), tv3 = new V3(), tm = new M4(), tm2 = new M4();
+// every triangle of an object's meshes, in its own space (9 numbers each)
+function trianglesOf(root) {
+  if (!root) return new Float32Array(0);
+  root.updateMatrixWorld(true);
+  const inv = new M4().copy(root.matrixWorld).invert(), out = [], v = new V3(), m = new M4();
+  const seen = o => { for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return false; return true; };
+  root.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh || !seen(o) || !o.geometry?.attributes?.position) return;
+    m.multiplyMatrices(inv, o.matrixWorld);
+    const g = o.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count;
+    for (let k = 0; k < n; k++) { v.fromBufferAttribute(P, I ? I.getX(k) : k).applyMatrix4(m); out.push(v.x, v.y, v.z); }
+  });
+  return new Float32Array(out);
+}
+// the moulded grips as triangles
+function uprightTriangles(grips) {
+  const g = new THREE.Group(), Zv = new V3(0, 0, 1);
+  for (const u of grips) g.add(new THREE.Mesh(loft(u.rings.map(([y, f, rx, rz, n = 2.8]) => ({ at: new V3(u.x, y, -f), x: rx, y: rz, n, side: X, up: Zv })), 28)));
+  const t = trianglesOf(g);
+  g.children.forEach(m => m.geometry.dispose());
+  return t;
+}
+// convex hull (monotone chain) of [x0, y0, x1, y1, ...]; counter-clockwise, flat array
+function hull(pts) {
+  const n = pts.length / 2; if (n < 3) return null;
+  const idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => pts[2 * a] - pts[2 * b] || pts[2 * a + 1] - pts[2 * b + 1]);
+  const cr = (o, a, b) => (pts[2 * a] - pts[2 * o]) * (pts[2 * b + 1] - pts[2 * o + 1]) - (pts[2 * a + 1] - pts[2 * o + 1]) * (pts[2 * b] - pts[2 * o]);
+  const lo = [], up = [];
+  for (const i of idx) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], i) <= 0) lo.pop(); lo.push(i); }
+  for (let k = idx.length - 1; k >= 0; k--) { const i = idx[k]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], i) <= 0) up.pop(); up.push(i); }
+  const h = lo.slice(0, -1).concat(up.slice(0, -1));
+  if (h.length < 3) return null;
+  const out = new Float32Array(h.length * 2); h.forEach((i, k) => { out[2 * k] = pts[2 * i]; out[2 * k + 1] = pts[2 * i + 1]; });
+  return out;
+}
+// signed distance from (x, y) to a convex counter-clockwise polygon
+function polySD(P, x, y) {
+  const n = P.length / 2; let d = Infinity, inside = true;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const ex = P[2 * i] - P[2 * j], ey = P[2 * i + 1] - P[2 * j + 1], wx = x - P[2 * j], wy = y - P[2 * j + 1];
+    const t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0, 1), dx = wx - ex * t, dy = wy - ey * t;
+    d = Math.min(d, dx * dx + dy * dy);
+    if (ex * wy - ey * wx < 0) inside = false;
+  }
+  return inside ? -Math.sqrt(d) : Math.sqrt(d);
+}
+// Cut triangles into slices across a grip's frame { O, A, F, N } (tool space), every `step` along A
+// from a0 to a1, keeping what's within R of the line (and passes keep). -> { a0, step, polys: [Float32Array | null] }
+function slice(tris, fr, a0, a1, step, R, keep) {
+  const ns = Math.floor((a1 - a0) / step + 1e-6) + 1, pts = Array.from({ length: ns }, () => []);
+  const { O, A, F, N } = fr, va = [0, 0, 0], vf = [0, 0, 0], vn = [0, 0, 0];
+  for (let t = 0; t < tris.length; t += 9) {
+    let amin = Infinity, amax = -Infinity;
+    for (let j = 0; j < 3; j++) {
+      const x = tris[t + 3 * j] - O.x, y = tris[t + 3 * j + 1] - O.y, z = tris[t + 3 * j + 2] - O.z;
+      va[j] = x * A.x + y * A.y + z * A.z; vf[j] = x * F.x + y * F.y + z * F.z; vn[j] = x * N.x + y * N.y + z * N.z;
+      if (va[j] < amin) amin = va[j]; if (va[j] > amax) amax = va[j];
+    }
+    if (amax < a0 || amin > a1) continue;
+    if ((vf[0] > R && vf[1] > R && vf[2] > R) || (vf[0] < -R && vf[1] < -R && vf[2] < -R) || (vn[0] > R && vn[1] > R && vn[2] > R) || (vn[0] < -R && vn[1] < -R && vn[2] < -R)) continue;
+    for (let i = Math.max(0, Math.ceil((amin - a0) / step)); i <= Math.min(ns - 1, Math.floor((amax - a0) / step)); i++) {
+      const ap = a0 + i * step;
+      for (let j = 0; j < 3; j++) {
+        const k = (j + 1) % 3, da = va[j] - ap, db = va[k] - ap;
+        if ((da < 0) === (db < 0) || da === db) continue;
+        const u = da / (da - db), f = vf[j] + (vf[k] - vf[j]) * u, n = vn[j] + (vn[k] - vn[j]) * u;
+        if (f * f + n * n > R * R) continue;
+        if (keep) {
+          tv.set(tris[t + 3 * j], tris[t + 3 * j + 1], tris[t + 3 * j + 2]).lerp(tv2.set(tris[t + 3 * k], tris[t + 3 * k + 1], tris[t + 3 * k + 2]), u);
+          if (!keep(tv)) continue;
+        }
+        pts[i].push(f, n);
+      }
+    }
+  }
+  return { a0, step, polys: pts.map(hull) };
+}
+// signed distance to a stack of slices at a point in the grip's frame
+function stackSD(S, a, f, n) {
+  const u = (a - S.a0) / S.step, ns = S.polys.length;
+  if (u <= 0 || u >= ns - 1) {
+    const i = u <= 0 ? 0 : ns - 1, P = S.polys[i];
+    if (!P) return 1;
+    const d = polySD(P, f, n), da = u <= 0 ? -u * S.step : (u - ns + 1) * S.step;
+    return d > 0 ? Math.hypot(d, da) : Math.max(d, da);
+  }
+  const i = Math.floor(u), w = u - i, P0 = S.polys[i], P1 = S.polys[i + 1];
+  if (!P0 && !P1) return 1;
+  if (!P0) return Math.max(polySD(P1, f, n), (1 - w) * S.step);
+  if (!P1) return Math.max(polySD(P0, f, n), w * S.step);
+  return lerp(polySD(P0, f, n), polySD(P1, f, n), w);
+}
+// several stacks together (the grip, and the frame above it)
+const unionSD = (L, a, f, n) => { let d = Infinity; for (const S of L) { const x = stackSD(S, a, f, n); if (x < d) d = x; } return d; };
+// a stack looked at from `off` further along it
+const shifted = (S, off) => ({ a0: S.a0 - off, step: S.step, polys: S.polys });
+
+// ================================================================ the hand
+const CH = RIG.CHAINS;
+const SOFT = 0.0006;    // how far skin squashes against a hard grip
+const PAD = [0.88, 0.88, 0.88];   // the palm side of a finger bone, as a share of its radius (pads included)
+const fingerR = (c, k, t) => lerp(CH[c].r[k], CH[c].r[k + 1], t);
+// the palm's surface under (x, z) (canonical frame)
+function palmY(x, z) {
+  let lo = -0.05, hi = 0;
+  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (RIG.handSDF(x, m, z) > 0) lo = m; else hi = m; }
+  return hi;
+}
+const restJ = () => ({
+  f: [0, 1, 2, 3].map(i => [RIG.REST_FLEX[i][0], RIG.REST_FLEX[i][1], 0.04 + 0.66 * RIG.REST_FLEX[i][1], RIG.CONVERGE[i]]),
+  cup: 0.16, tq: RIG.thumbKeys.TH_RELAX.q.clone(), t1: RIG.thumbKeys.TH_RELAX.f1, t2: RIG.thumbKeys.TH_RELAX.f2, swell: 0.8,
+});
+const copyJ = J => ({ f: J.f.map(a => a.slice()), cup: J.cup, tq: J.tq.clone(), t1: J.t1, t2: J.t2, swell: J.swell });
+
+// A fit: the grip's frame in the canonical hand frame, and the grip's distance function there.
+class Fit {
+  constructor(stacks, thick) { this.stacks = stacks; this.thick = thick; this.O = new V3(); this.A = new V3(); this.F = new V3(); this.N = new V3(); }
+  sd(p) { tv3.subVectors(p, this.O); return unionSD(this.stacks, tv3.dot(this.A), tv3.dot(this.F), tv3.dot(this.N)); }
+  at(a, f, n, out = new V3()) { return out.copy(this.O).addScaledVector(this.A, a).addScaledVector(this.F, f).addScaledVector(this.N, n); }
+}
+const sp = new V3();
+// lowest bone (from `from` on) of finger c that's into the grip (-1 = none)
+function fingerHit(fit, c, from = 0) {
+  const P = RIG.FK[c];
+  for (let k = from; k < 3; k++) {
+    const ts = k === 0 ? [0.3, 0.55, 0.8, 1] : k === 2 ? [0, 0.3, 0.6, 0.82] : [0, 0.35, 0.7, 1];
+    for (const t of ts) {
+      sp.copy(P[k]).lerp(P[k + 1], t);
+      const r = fingerR(c, k, t) * PAD[k] + fit.thick - SOFT;
+      if (fit.sd(sp) < r) return k;
+    }
+  }
+  return -1;
+}
+// close finger c joint by joint round the grip (J.f[c] is updated)
+function curl(fit, J, c) {
+  const F = J.f[c], G0 = RIG.GRIP[c], lim = RIG.FIST[c].map((x, k) => x + (k === 2 ? 0.15 : 0.05)), m = Math.max(...G0), rate = G0.map(x => x / m);
+  let frozen = 0;
+  const step = 0.03;
+  RIG.fk(J);
+  if (fingerHit(fit, c) >= 0) return false;   // already in it, open: leave it
+  const save = [0, 0, 0], want = [0, 0, 0];
+  for (let it = 0; it < 220 && frozen < 3; it++) {
+    let moved = false;
+    for (let k = 0; k < 3; k++) { save[k] = F[k]; want[k] = k < frozen ? F[k] : Math.min(lim[k], F[k] + rate[k] * step); if (want[k] !== F[k]) moved = true; }
+    if (!moved) break;
+    for (let k = 0; k < 3; k++) F[k] = want[k];
+    RIG.fk(J);
+    const hit = fingerHit(fit, c);
+    if (hit < 0) continue;
+    let lo = 0, hi = 1, h2 = hit;
+    for (let b = 0; b < 6; b++) {
+      const mid = (lo + hi) / 2;
+      for (let k = 0; k < 3; k++) F[k] = lerp(save[k], want[k], mid);
+      RIG.fk(J);
+      const hh = fingerHit(fit, c);
+      if (hh < 0) lo = mid; else { hi = mid; h2 = hh; }
+    }
+    for (let k = 0; k < 3; k++) F[k] = lerp(save[k], want[k], lo);
+    frozen = Math.max(frozen, h2 + 1);
+  }
+  RIG.fk(J);
+  return true;
+}
+// shortest distance between segments p0-p1 and q0-q1
+const d1 = new V3(), d2 = new V3(), rr = new V3(), c1 = new V3(), c2 = new V3();
+function segSeg(p0, p1, q0, q1) {
+  d1.subVectors(p1, p0); d2.subVectors(q1, q0); rr.subVectors(p0, q0);
+  const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(rr);
+  let s, t;
+  if (a < 1e-12 && e < 1e-12) return rr.length();
+  if (a < 1e-12) { s = 0; t = clamp(f / e, 0, 1); }
+  else {
+    const c = d1.dot(rr);
+    if (e < 1e-12) { t = 0; s = clamp(-c / a, 0, 1); }
+    else {
+      const b = d1.dot(d2), den = a * e - b * b;
+      s = den > 1e-12 ? clamp((b * f - c * e) / den, 0, 1) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) { t = 0; s = clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = clamp((b - c) / a, 0, 1); }
+    }
+  }
+  c1.copy(p0).addScaledVector(d1, s); c2.copy(q0).addScaledVector(d2, t);
+  return c1.distanceTo(c2);
+}
+// is the thumb into the grip or a finger?
+const e0 = new V3(), e1 = new V3();
+function thumbHit(fit) {
+  const T = RIG.FK[4];
+  for (let k = 1; k < 3; k++) {
+    for (const t of k === 2 ? [0, 0.3, 0.6, 0.8] : [0, 0.35, 0.7, 1]) {
+      sp.copy(T[k]).lerp(T[k + 1], t);
+      if (fit.sd(sp) < fingerR(4, k, t) * 0.9 + fit.thick - SOFT) return true;
+    }
+    const te = k === 2 ? e0.copy(T[2]).lerp(T[3], 0.85) : T[k + 1];
+    for (let c = 0; c < 4; c++) {
+      const P = RIG.FK[c];
+      for (let j = 0; j < 3; j++) {
+        const lim = CH[4].r[k + 1] * 0.92 + CH[c].r[j + 1] * 0.92 + 2 * fit.thick - SOFT;
+        if (segSeg(T[k], te, P[j], j === 2 ? e1.copy(P[2]).lerp(P[3], 0.85) : P[j + 1]) < lim) return true;
+      }
+    }
+  }
+  return false;
+}
+// the thumb's way round: 0 resting beside the hand, 1 round a handle, 2 folded over the fingers
+const TK = RIG.thumbKeys;
+function thumbAt(J, u, e) {
+  const [a, b, w] = u <= 1 ? [TK.TH_RELAX, TK.TH_GRIP, u] : [TK.TH_GRIP, TK.TH_OVER, u - 1];
+  J.tq.copy(a.q).slerp(b.q, w); J.t1 = lerp(a.f1, b.f1, w) + e; J.t2 = lerp(a.f2, b.f2, w) + e * 0.8;
+}
+// lying along the grip's side, pointing forward (on a remote's buttons)
+function thumbAlong(J, u, e) {
+  const a = TK.TH_RELAX, b = TK.TH_ALONG;
+  J.tq.copy(a.q).slerp(b.q, u); J.t1 = lerp(a.f1, b.f1, u) + e; J.t2 = lerp(a.f2, b.f2, u) + e * 0.6;
+}
+// bring the thumb round as far as it'll go (up to uMax), then close it onto whatever's there
+function wrapThumb(fit, J, uMax = 1.6, way = thumbAt) {
+  let best = 0;
+  for (let u = 0; u <= uMax + 1e-6; u += 0.05) {
+    way(J, u, -0.35); RIG.thumbFK(J);
+    if (thumbHit(fit)) break;
+    best = u;
+  }
+  let lo = -0.35, hi = 1.0;
+  way(J, best, hi); RIG.thumbFK(J);
+  if (!thumbHit(fit)) lo = hi;
+  else for (let b = 0; b < 10; b++) { const m = (lo + hi) / 2; way(J, best, m); RIG.thumbFK(J); if (thumbHit(fit)) hi = m; else lo = m; }
+  way(J, best, lo); RIG.thumbFK(J);
+  return best;
+}
+// how far the thumb is into the grip or the fingers (sum of squared depths)
+const AXES = [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)], tqa = new Q(), tq0 = new Q();
+function thumbPen(fit) {
+  const T = RIG.FK[4];
+  let pen = 0;
+  for (let k = 0; k < 3; k++) {
+    for (const t of k === 0 ? [0.7, 1] : k === 2 ? [0, 0.3, 0.6, 0.8] : [0, 0.35, 0.7, 1]) {
+      sp.copy(T[k]).lerp(T[k + 1], t);
+      const g = fit.sd(sp) - (fingerR(4, k, t) * 0.9 + fit.thick - SOFT);
+      if (g < 0) pen += g * g;
+    }
+    if (k === 0) continue;
+    const te = k === 2 ? e0.copy(T[2]).lerp(T[3], 0.85) : T[k + 1];
+    for (let c = 0; c < 4; c++) {
+      const P = RIG.FK[c];
+      for (let j = 0; j < 3; j++) {
+        const g = segSeg(T[k], te, P[j], j === 2 ? e1.copy(P[2]).lerp(P[3], 0.85) : P[j + 1]) - (CH[4].r[k + 1] * 0.92 + CH[c].r[j + 1] * 0.92 + 2 * fit.thick - SOFT);
+        if (g < 0) pen += g * g;
+      }
+    }
+  }
+  return pen;
+}
+const tpad = new V3();
+// The thumb's pad onto a goal point without going into the grip or the fingers: pattern search over the
+// turn of its hand bone (about the hand's three axes, from a few starts along its usual way round) and
+// its two joints.
+function fitThumb(fit, J, goal, starts = [0.4, 0.8, 1.2]) {
+  let bestAll = Infinity, keep = null;
+  for (const u0 of starts) {
+    thumbAt(J, u0, 0); tq0.copy(J.tq);
+    const t10 = J.t1, t20 = J.t2;
+    const ev = v => {
+      J.tq.copy(tq0);
+      for (let k = 0; k < 3; k++) J.tq.premultiply(tqa.setFromAxisAngle(AXES[k], v[k]));
+      J.t1 = clamp(t10 + v[3], -0.3, 1.5); J.t2 = clamp(t20 + v[4], -0.4, 1.5);
+      RIG.thumbFK(J);
+      tpad.copy(RIG.FK[4][2]).lerp(RIG.FK[4][3], 0.5);
+      return tpad.distanceToSquared(goal) + 300 * thumbPen(fit);
+    };
+    let x = [0, 0, 0, 0, 0], step = [0.3, 0.3, 0.3, 0.3, 0.3], best = ev(x);
+    for (let it = 0; it < 300; it++) {
+      let improved = false;
+      for (let k = 0; k < 5; k++) for (const s of [1, -1]) {
+        const y = x.slice(); y[k] += s * step[k];
+        const c = ev(y);
+        if (c < best - 1e-12) { best = c; x = y; improved = true; }
+      }
+      if (!improved) { step = step.map(v => v / 2); if (step[0] < 0.004) break; }
+    }
+    if (best < bestAll) { bestAll = best; ev(x); keep = [J.tq.clone(), J.t1, J.t2]; }
+  }
+  J.tq.copy(keep[0]); J.t1 = keep[1]; J.t2 = keep[2]; RIG.thumbFK(J);
+  return bestAll;
+}
+// the far side of the grip (from the palm) at a, in the hand's frame: where a thumb would press
+function farSide(fit, a, fShift = 0, out = new V3()) {
+  let nmax = -Infinity, fs = 0, k = 0, P = null;
+  for (const S of fit.stacks) { const i = Math.round((a - S.a0) / S.step); if (S.polys[i]) { P = S.polys[i]; break; } }
+  if (!P) return fit.at(a, 0, 0.02, out);
+  for (let i = 1; i < P.length; i += 2) nmax = Math.max(nmax, P[i]);
+  for (let i = 0; i < P.length; i += 2) if (P[i + 1] > nmax - 0.002) { fs += P[i]; k++; }
+  return fit.at(a, fs / k + fShift, nmax + CH[4].r[3] * 0.9 + fit.thick, out);
+}
+// the side of the grip away from the fingers (-F), nk of the way from the palm face to the far face:
+// where a thumb lying along the grip goes
+function backSide(fit, a, nk, out = new V3()) {
+  let fmin = Infinity, n0 = Infinity, n1 = -Infinity, P = null;
+  for (const S of fit.stacks) { const i = Math.round((a - S.a0) / S.step); if (S.polys[i]) { P = S.polys[i]; break; } }
+  if (!P) return fit.at(a, -0.02, 0.01, out);
+  for (let i = 0; i < P.length; i += 2) { fmin = Math.min(fmin, P[i]); n0 = Math.min(n0, P[i + 1]); n1 = Math.max(n1, P[i + 1]); }
+  return fit.at(a, fmin - CH[4].r[3] * 0.9 - fit.thick, lerp(n0, n1, nk), out);
+}
+// The index finger to a goal (cost, after RIG.fk): pattern search over knuckle, middle joint and spread
+// (the end joint follows the middle one, dipK of it).
+function fitIndex(J, cost, start, dipK = 0.75) {
+  const F = J.f[0];
+  const ev = v => { F[0] = clamp(v[0], -0.25, 1.65); F[1] = clamp(v[1], 0, 1.95); F[2] = clamp(v[1] * dipK, 0, 1.3); F[3] = clamp(v[2], -0.35, 0.45); RIG.fk(J); return cost(); };
+  let x = start.slice(), step = [0.25, 0.25, 0.08], best = ev(x);
+  for (let it = 0; it < 400; it++) {
+    let improved = false;
+    for (let k = 0; k < 3; k++) for (const s of [1, -1]) {
+      const y = x.slice(); y[k] += s * step[k];
+      const c = ev(y);
+      if (c < best - 1e-12) { best = c; x = y; improved = true; }
+    }
+    if (!improved) { step = step.map(v => v / 2); if (step[0] < 0.002) break; }
+  }
+  ev(x);
+  return best;
+}
+const pad = new V3(), lineP = new V3(), lineD = new V3();
+function indexPad(out = pad) { return out.copy(RIG.FK[0][2]).lerp(RIG.FK[0][3], 0.45); }
+function distToLine(p) { tv.subVectors(p, lineP); return tv.addScaledVector(lineD, -tv.dot(lineD)).lengthSq(); }
+
+// ================================================================ fitting a hand to a grip
+const thickOf = h => { const id = h.glove?.userData?.gloveId; return id && GLOVES[id] ? GLOVES[id].thick : 0; };
+const thickKey = t => Math.round(t / 0.0004);
+// a grip's frame in tool space for one hand (s: 1 left, -1 right): F fixed, or N fixed (F follows)
+function frameOf(O, A, F, N, s) {
+  A = A.clone().normalize();
+  if (N) { N = N.clone().addScaledVector(A, -N.dot(A)).normalize(); F = new V3().crossVectors(N, A).multiplyScalar(-s); }
+  else { F = F.clone().addScaledVector(A, -F.dot(A)).normalize(); N = new V3().crossVectors(A, F).multiplyScalar(-s); }
+  return { O: O.clone(), A, F, N };
+}
+// Put the grip in the hand: the palm's surface on the grip's palm-side face at a = 0 (of stack S).
+// theta turns the grip's line in the palm (index end toward the fingertips), zc is where on the
+// palm it lies (canonical z), fShift slides the grip toward the fingers (+) or the heel (-).
+function seat(fit, S, o = {}) {
+  const th = o.theta ?? 0.22;
+  fit.A.set(Math.cos(th), 0, -Math.sin(th)); fit.F.set(-Math.sin(th), 0, -Math.cos(th)); fit.N.set(0, -1, 0);
+  if (o.tilt) { fit.A.applyAxisAngle(fit.F, o.tilt); fit.N.applyAxisAngle(fit.F, o.tilt); }
+  const xm = o.xm ?? 0.0089, zc = o.zc ?? -0.012, py = palmY(xm, zc);
+  // the grip's palm-side face at the middle finger's level
+  let P = null;
+  for (let d = 0; d < 6 && !P; d++) for (const sg of [1, -1]) { const i = Math.round((0 - S.a0) / S.step) + sg * d; if (S.polys[i]) { P = S.polys[i]; break; } }
+  let nmin = 0, fc = 0;
+  if (P) {
+    nmin = Infinity; for (let i = 1; i < P.length; i += 2) nmin = Math.min(nmin, P[i]);
+    let k = 0; for (let i = 0; i < P.length; i += 2) if (P[i + 1] < nmin + 0.0015) { fc += P[i]; k++; }
+    fc /= k;
+  }
+  fc += o.fShift ?? 0;
+  fit.O.set(xm, py, zc).addScaledVector(fit.N, fit.thick - nmin).addScaledVector(fit.F, -fc);
+}
+// the tool-to-hand turn and the meeting points, for place()
+function placement(fr, fit, s) {
+  const side = s > 0 ? 'left' : 'right';
+  const Ar = RIG.toRoot(fit.A, side, new V3(), 0), Fr = RIG.toRoot(fit.F, side, new V3(), 0), Nr = RIG.toRoot(fit.N, side, new V3(), 0);
+  tm.makeBasis(fr.A, fr.F, fr.N); tm2.makeBasis(Ar, Fr, Nr).transpose();
+  const q = new THREE.Quaternion().setFromRotationMatrix(tm.multiply(tm2));
+  return { q, Ot: fr.O.clone(), Or: RIG.toRoot(fit.O, side, new V3(), 1) };
+}
+
+// ---- per kind and hand: the grip's frame and slices
+const kinds = new Map();
+function kindData(kind, mesh, s) {
+  const key = kind + (s > 0 ? 'L' : 'R');
+  if (kinds.has(key)) return kinds.get(key);
+  const sp0 = SPEC[kind];
+  if (!sp0) { kinds.set(key, null); return null; }
+  const spec = { ...sp0 }, D = { spec, kind };
+  let tris = null;
+  const meshTris = () => tris ??= trianglesOf(mesh ?? (hasWeapon(kind) ? buildWeapon(kind) : null));
+  if (spec.type === 'gun') {
+    const gi = gunInfo(kind);
+    let top, bot;
+    if (spec.top) { top = spec.top; bot = spec.bot; }
+    else { const g0 = gi.grips[0], r = g0.rings; top = P3(g0.x, r[0][0], -r[0][1]); bot = P3(g0.x, r[r.length - 1][0], -r[r.length - 1][1]); }
+    const L = top.distanceTo(bot);
+    const fr = frameOf(top, tv.subVectors(top, bot), spec.front ?? P3(0, 0, -1), null, s);
+    const gt = spec.src === 'mesh' ? meshTris() : uprightTriangles(gi.grips);
+    const grip = slice(gt, fr, -L - 0.008, 0.004, 0.004, spec.R ?? 0.045, spec.keep);
+    // the frame above the grip (the web of the hand and the thumb press against it)
+    const frame = slice(meshTris(), fr, 0.006, 0.05, 0.004, 0.05, p => p.y > top.y - 0.004);
+    D.fr = fr; D.stacks = [grip, frame]; D.L = L;
+    // the trigger: its face, where the pad goes
+    const T = gi?.trig;
+    if (!spec.noTrig && (spec.trig || T)) {
+      D.trig = spec.trig ? spec.trig.clone() : P3(0, T.top - T.drop * 0.5, -(T.m + 0.0035));
+      D.guardTop = spec.trig ? spec.trig.y + 0.012 : T.top;
+      D.guardFront = spec.trig ? -spec.trig.z + 0.03 : (T.f1 ?? T.m + 0.024);
+    } else { D.guardTop = top.y - 0.006; D.guardFront = -top.z + 0.06; }
+    // how wide the frame is just above the guard (for the finger that rests along it)
+    let hw = 0.009;
+    { const z = -(D.guardFront - 0.012), y = D.guardTop + 0.008, t = meshTris();
+      for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i + 2] - z) < 0.02 && Math.abs(t[i + 1] - y) < 0.006 && Math.abs(t[i]) < 0.04) hw = Math.max(hw, Math.abs(t[i])); }
+    D.hw = hw;
+    if (spec.sup) D.sup = supportData(spec.sup, meshTris, s, gi);
+  } else {
+    const knuck = spec.type === 'knuckles', gp = knuck ? P3(0, 0, 0.016) : P3(...(G?.GRIPS?.[kind]?.[0] ?? [0, 0, 0]));
+    const fr = knuck ? frameOf(gp, Y, P3(0, 0, -1), null, s) : frameOf(P3(0, gp.y, gp.z), P3(0, 0, -1), P3(0, -1, 0), null, s);
+    const st = knuck ? slice(meshTris(), fr, -0.06, 0.06, 0.004, 0.03, p => p.z > 0.006) : slice(meshTris(), fr, -0.16, 0.16, 0.004, spec.R ?? HANDLE_R, spec.keep);
+    D.fr = fr; D.stacks = [st];
+  }
+  kinds.set(key, D);
+  return D;
+}
+// where the other hand goes on a long gun
+function supportData(sup, meshTris, s, gi) {
+  if (sup.kind === 'under' || sup.kind === 'pump') {
+    // Palm under the handguard turned a little up the far side, the hand yawed so its knuckle line
+    // runs across the guard on a slant: fingers up the far side and forward, forearm back and down
+    // towards the body as a real support arm is. Each 2 cm along the guard gets its own slices.
+    const yaw = sup.yaw ?? 0.6, roll = sup.roll ?? 0.35;
+    const A = P3(-s * Math.sin(yaw), 0, -Math.cos(yaw)), N = P3(s * Math.sin(roll), Math.cos(roll), 0);
+    const at = f => { const fr = frameOf(P3(0, sup.y, -f), A, null, N, s); return { fr, stacks: [slice(meshTris(), fr, -0.06, 0.06, 0.004, 0.06)] }; };
+    return { kind: sup.kind, at, f0: sup.f0, f1: sup.f1 };
+  }
+  if (sup.kind === 'vert') {
+    // a vertical part held like a foregrip (the SMG's magazine)
+    const L = sup.top.distanceTo(sup.bot), fr = frameOf(sup.top, tv.subVectors(sup.top, sup.bot), P3(0, 0, -1), null, s);
+    return { kind: 'fore', fr, stacks: [slice(meshTris(), fr, -L - 0.008, 0.004, 0.004, 0.05, p => p.y < sup.top.y)], L };
+  }
+  if (sup.kind === 'fore') {
+    // a vertical foregrip (the one farthest forward of the moulded grips)
+    const u = gi.info.uprights.filter(u => u.rings[0][1] > 0.15).sort((a, b) => b.rings[0][1] - a.rings[0][1])[0];
+    if (!u) return null;
+    const r = u.rings, top = P3(u.x, r[0][0], -r[0][1]), bot = P3(u.x, r[r.length - 1][0], -r[r.length - 1][1]), L = top.distanceTo(bot);
+    const fr = frameOf(top, tv.subVectors(top, bot), P3(0, 0, -1), null, s);
+    const st = slice(uprightTriangles([u]), fr, -L - 0.008, 0.004, 0.004, 0.045);
+    const frame = slice(meshTris(), fr, 0.006, 0.04, 0.004, 0.05, p => p.y > top.y - 0.004);
+    return { kind: 'fore', fr, stacks: [st, frame], L };
+  }
+  if (sup.kind === 'bar') {
+    const fr = frameOf(sup.at, sup.A.clone().multiplyScalar(s), null, sup.N, s);
+    return { kind: 'bar', fr, stacks: [slice(meshTris(), fr, -0.06, 0.06, 0.004, 0.03)] };
+  }
+  return null;
+}
+
+// ---- solving a whole hand
+// gun hand: palm on the grip, the web up under the frame, three fingers round the grip, the thumb
+// round the other side, and the index finger three ways (trigger face, pulled, along the frame)
+function solveGun(D, s, thick) {
+  const sp = D.spec, J = restJ(), fit = new Fit(D.stacks, thick);
+  // the grip's a = 0 is its top; the middle finger goes `drop` below it
+  const drop = sp.drop ?? 0.032;
+  seat(fit, shifted(D.stacks[0], -drop), { theta: sp.theta ?? 0.12, zc: sp.zc ?? -0.006, fShift: sp.fShift ?? 0.004 });
+  fit.O.addScaledVector(fit.A, drop);
+  for (const c of [1, 2, 3]) curl(fit, J, c);
+  const out = { fit, place: placement(D.fr, fit, s) };
+  // the index finger, three ways
+  const toC = (p, o = new V3()) => { tv.subVectors(p, D.fr.O); return fit.at(tv.dot(D.fr.A), tv.dot(D.fr.F), tv.dot(D.fr.N), o); };
+  const dirC = (d, o = new V3()) => o.copy(fit.A).multiplyScalar(d.dot(D.fr.A)).addScaledVector(fit.F, d.dot(D.fr.F)).addScaledVector(fit.N, d.dot(D.fr.N)).normalize();
+  const rIdx = CH[0].r[2] * PAD[2] + thick, back = dirC(P3(0, 0, 1));   // back: the way a trigger's pulled
+  if (D.trig) {
+    const T0 = toC(D.trig).addScaledVector(back, -rIdx), T1 = T0.clone().addScaledVector(back, 0.007);
+    fitIndex(J, () => indexPad().distanceToSquared(T0), [0.75, 0.9, RIG.CONVERGE[0]]);
+    out.touch = J.f[0].slice();
+    fitIndex(J, () => indexPad().distanceToSquared(T1), [J.f[0][0], J.f[0][1], J.f[0][3]]);
+    out.pull = J.f[0].slice();
+    out.trigC = T0;
+  }
+  // off the trigger: straight along the frame on the palm side, just above the guard
+  {
+    const yL = D.guardTop + CH[0].r[1] * 0.95 + thick, zL = -(D.guardFront - 0.01), n = -(D.hw + CH[0].r[1] * 0.95 + thick);
+    tv2.set(0, yL, zL).sub(D.fr.O);
+    lineP.copy(fit.at(tv2.dot(D.fr.A), tv2.dot(D.fr.F), n));
+    dirC(P3(0, 0, -1), lineD);
+    fitIndex(J, () => distToLine(RIG.FK[0][1]) + distToLine(RIG.FK[0][2]) + 0.6 * distToLine(tv2.copy(RIG.FK[0][2]).lerp(RIG.FK[0][3], 0.7)) + 2e-5 * J.f[0][1] ** 2, [0.25, 0.15, RIG.SPREAD[0]], 0.4);
+    out.rest = J.f[0].slice();
+    out.restLine = [lineP.clone(), lineD.clone()];
+  }
+  // the thumb, round the other side (with the index finger on the trigger, as it mostly is)
+  J.f[0] = (out.touch ?? out.rest).slice();
+  RIG.fk(J);
+  out.thumbGoal = farSide(fit, sp.thumbA ?? -0.012, sp.thumbF ?? 0.008);
+  fitThumb(fit, J, out.thumbGoal);
+  out.J = copyJ(J);
+  if (!out.touch) out.touch = out.pull = out.rest;
+  return out;
+}
+// a whole fist round a handle
+function solveHandle(stacks, thick, o = {}) {
+  const fit = new Fit(stacks, thick), J = restJ();
+  seat(fit, stacks[0], o);
+  for (const c of [0, 1, 2, 3]) curl(fit, J, c);
+  RIG.fk(J);
+  if (o.thumb === 'along') wrapThumb(fit, J, 1.0, thumbAlong);
+  else {
+    const aI = tv.subVectors(RIG.FK[0][1], fit.O).dot(fit.A);
+    fitThumb(fit, J, o.thumbSide != null ? backSide(fit, aI + (o.thumbA ?? 0.03), o.thumbSide) : farSide(fit, aI + (o.thumbA ?? -0.004), o.thumbF ?? 0));
+  }
+  return { fit, J: copyJ(J) };
+}
+// knuckle-dusters: fingers bent into a fist through the rings, the tool put so each ring is round
+// the first bone of its finger, then the fingers close the rest of the way round the bar
+function solveKnuckles(D, s, thick) {
+  const J = restJ();
+  for (let c = 0; c < 4; c++) { J.f[c][0] = RIG.FIST[c][0] * 0.97; J.f[c][1] = 0.5; J.f[c][2] = 0.3; }
+  RIG.fk(J);
+  const mids = [0, 1, 2, 3].map(c => RIG.FK[c][0].clone().lerp(RIG.FK[c][1], 0.5));
+  const fit = new Fit(D.stacks, thick);
+  // the rings stand in a line along A: lay A along the first bones' line, N the way they point
+  fit.A.subVectors(mids[0], mids[3]).normalize();
+  fit.N.set(0, 0, 0);
+  for (let c = 0; c < 4; c++) fit.N.add(tv.subVectors(RIG.FK[c][1], RIG.FK[c][0]).normalize());
+  fit.N.addScaledVector(fit.A, -fit.N.dot(fit.A)).normalize();
+  fit.F.crossVectors(fit.A, fit.N);   // canonical hand: N = -(A x F)
+  // ring centres (tool: x 0, y +-0.0353 / +-0.0118, z -0.024) onto the first bones' middles
+  const ys = [0.0353, 0.0118, -0.0118, -0.0353], fr = D.fr;
+  fit.O.set(0, 0, 0);
+  ys.forEach((y, c) => { tv.set(0, y, -0.024).sub(fr.O); const a = tv.dot(fr.A), f = tv.dot(fr.F), n = tv.dot(fr.N); fit.O.add(tv2.copy(mids[c]).addScaledVector(fit.A, -a).addScaledVector(fit.F, -f).addScaledVector(fit.N, -n)); });
+  fit.O.multiplyScalar(0.25);
+  for (let c = 0; c < 4; c++) curlOuter(fit, J, c);
+  RIG.fk(J);
+  wrapThumb(fit, J, 2.0);
+  return { fit, J: copyJ(J), place: placement(fr, fit, s) };
+}
+// the middle and end joints only (the knuckle stays where it is)
+function curlOuter(fit, J, c) {
+  const F = J.f[c], lim = RIG.FIST[c];
+  for (let it = 0; it < 120; it++) {
+    const p = F[1], d = F[2];
+    F[1] = Math.min(lim[1] + 0.05, F[1] + 0.03); F[2] = Math.min(lim[2] + 0.1, F[2] + 0.022);
+    if (F[1] === p && F[2] === d) break;
+    RIG.fk(J);
+    if (fingerHit(fit, c, 1) >= 0) { F[1] = p; F[2] = d; break; }
+  }
+  RIG.fk(J);
+}
+
+// ---- the stored fits
+const sols = new Map();
+function solution(kind, mesh, s, thick, part = 'main', bucket = 0) {
+  const key = kind + '|' + s + '|' + thickKey(thick) + '|' + part + '|' + bucket;
+  if (sols.has(key)) return sols.get(key);
+  let out = null;
+  try { out = solve(kind, mesh, s, thick, part, bucket); } catch (e) { console.warn('grip.js:', kind, part, e); out = null; }
+  sols.set(key, out);
+  return out;
+}
+function solve(kind, mesh, s, thick, part, bucket) {
+  const D = kindData(kind, mesh, s);
+  if (!D) return null;
+  const sp = D.spec;
+  const handle = (stacks, fr, off, o) => {
+    const r = solveHandle(stacks.map(S => shifted(S, off)), thick, o);
+    r.fit.O.addScaledVector(r.fit.A, -off);   // back to the grip frame's own a = 0
+    r.fit.stacks = stacks;
+    r.place = placement(fr, r.fit, s);
+    return r;
+  };
+  if (part === 'main') {
+    if (sp.type === 'gun') return solveGun(D, s, thick);
+    if (sp.type === 'knuckles') return solveKnuckles(D, s, thick);
+    return handle(D.stacks, D.fr, 0, { theta: sp.theta ?? 0.1, zc: sp.zc ?? -0.014, fShift: sp.fShift, thumb: sp.thumb, thumbU: sp.thumbU });
+  }
+  // the other hand on the same handle, bucket cm further along it (toward the head: +)
+  if (sp.type === 'handle') return handle(D.stacks, D.fr, bucket / 100, { theta: sp.theta ?? 0.1, zc: sp.zc ?? -0.014, fShift: sp.fShift });
+  const U = D.sup;
+  if (!U) return null;
+  if (U.kind === 'fore') return handle(U.stacks, U.fr, -0.03, { theta: 0.12, zc: -0.006, fShift: 0.004, thumbU: 1.15 });
+  if (U.kind === 'bar') return handle(U.stacks, U.fr, 0, { theta: 0.15, zc: -0.014, thumbU: 1.4 });
+  const B = U.at(bucket / 100);
+  return handle(B.stacks, B.fr, 0, { theta: 0.05, zc: -0.004, thumbSide: 0.6, thumbA: 0.035 });
+}
+
+// ================================================================ main.js hooks
+const gq = new Q(), gp = new V3(), ga = new V3();
+// the fit a hand holding `held` uses
+function pick(h, held) {
+  if (held?.type !== 'tool' && held?.type !== 'support') return null;
+  const t = held.tool;
+  if (!t?.mesh || !SPEC[t.kind] || !h.glove?.userData?.poseJoints) return null;
+  const s = h.side === 'left' ? 1 : -1, thick = thickOf(h);
+  if (held.type === 'tool') return solution(t.kind, t.mesh, s, thick, 'main');
+  const D = kindData(t.kind, t.mesh, s);
+  if (!D) return null;
+  if (D.spec.type === 'handle') {
+    // as far from the first hand as main.js says (at least a hand's width), toward the head or the butt
+    const along = (t.supportAhead ? 1 : -1) * clamp(t.supportAlong ?? 0.12, 0.095, 0.3);
+    return solution(t.kind, t.mesh, s, thick, 'sup', Math.round(along * 100));
+  }
+  if (!D.sup) return null;
+  if (D.sup.kind === 'under' || D.sup.kind === 'pump') {
+    // slide along the handguard (or the pump) to where the hand actually is, in 2 cm steps
+    gp.copy(h.pos).sub(t.mesh.position).applyQuaternion(gq.copy(t.mesh.quaternion).invert());
+    const f = clamp(-gp.z, D.sup.f0, D.sup.f1);
+    return solution(t.kind, t.mesh, s, thick, 'sup', Math.round(f * 50) * 2);
+  }
+  return solution(t.kind, t.mesh, s, thick, 'sup', 0);
+}
+// put h.glove on the held thing; true if handled
+export function place(h, held) {
+  const sol = pick(h, held);
+  if (!sol?.place) return false;
+  const t = held.tool, g = h.glove, P = sol.place;
+  g.quaternion.copy(t.mesh.quaternion).multiply(P.q);
+  g.position.copy(P.Ot).applyQuaternion(t.mesh.quaternion).add(t.mesh.position).sub(ga.copy(P.Or).applyQuaternion(g.quaternion));
+  return true;
+}
+// set h.glove's finger pose (k = smoothing 0..1); true if handled
+const JW = restJ();
+export function pose(h, held, k) {
+  const sol = pick(h, held);
+  if (!sol?.J) return false;
+  const J = sol.J;
+  if (sol.rest && held.type === 'tool') {
+    // the index finger: off the trigger along the frame, or on it and squeezing
+    const on = !!h.trigTouch, v = on ? clamp(h.trigV ?? 0, 0, 1) : 0, a = on ? sol.touch : sol.rest, b = on ? sol.pull : sol.rest;
+    for (let c = 1; c < 4; c++) for (let j = 0; j < 4; j++) JW.f[c][j] = J.f[c][j];
+    for (let j = 0; j < 4; j++) JW.f[0][j] = lerp(a[j], b[j], v);
+    JW.cup = J.cup; JW.tq.copy(J.tq); JW.t1 = J.t1; JW.t2 = J.t2; JW.swell = J.swell;
+    h.glove.userData.poseJoints(JW, k, on ? 0.6 + 0.35 * v : 0.2, 0.95);
+  } else h.glove.userData.poseJoints(J, k, 0.95, 0.95);
+  return true;
+}
+
+// ---- fits worked out in idle moments, so the first grab doesn't wait
+function warm() {
+  if (typeof setTimeout === 'undefined') return;
+  const list = Object.keys(SPEC).filter(k => hasWeapon(k));
+  let i = 0;
+  const step = () => {
+    const t0 = performance.now();
+    while (i < list.length * 2 && performance.now() - t0 < 6) { solution(list[i >> 1], null, i & 1 ? -1 : 1, 0, 'main'); i++; }
+    if (i < list.length * 2) setTimeout(step, 60);
+  };
+  setTimeout(step, 4000);
+}
+// (for the test pages)
+export const _debug = { fitThumb, farSide, thumbPen, SPEC, kindData, solution, kinds, sols, slice, trianglesOf, stackSD, pick, RIG, thumbHit, wrapThumb, thumbAt, restJ, copyJ, fingerHit, curl, solveGun, seat, segSeg, CH };

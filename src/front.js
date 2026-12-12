@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.js';
 
 const V3 = THREE.Vector3;
 let LOGO = null;   // the artwork (logos.js), when it's there
-const logosReady = import('./logos.js?v=57').then(m => { LOGO = m; }).catch(() => {});
+const logosReady = import('./logos.js?v=58').then(m => { LOGO = m; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 function canvasTex(w, h, draw) {
@@ -66,7 +66,7 @@ export const TIPS = [
   'Grip a wound\'s edge and pull to peel the skin back.',
   'Hammers dent skulls, then burst them. The claw goes in.',
   'Saw accidents happen. Grip your cut arm to slow the bleeding.',
-  'Throw a grenade to arm it. Then get away from it.',
+  'Pull a grenade\'s pin with your other hand (desktop: P), then throw it. Then get away from it.',
   'Shoot the barrels. Or put a dummy on one first.',
   'Too tall or too short? Change your height in Settings.',
   'Cut pieces can be cut again.',
@@ -231,9 +231,15 @@ export class Front {
     // the warning stays, small and red, under the logo
     const warn = canvasTex(1024, 160, (c, g) => { g.fillStyle = 'rgba(8,8,8,0.85)'; g.fillRect(0, 0, 1024, 160); g.fillStyle = '#b3120c'; g.fillRect(0, 0, 1024, 6); g.fillStyle = '#e8e2da'; g.font = FONT(34, 800); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('C O N T E N T   W A R N I N G', 512, 44); g.fillStyle = '#bdb6ad'; g.font = FONT(27, 500); g.fillText('Extreme graphic violence, dismemberment, blood and gore, and', 512, 92); g.fillText('realistic injury, including accidental self-injury. Mature audiences only.', 512, 128); });
     this._plate(warn, 1.0, 0.156, 0, e - 0.98, z + 0.2);
-    const items = [['PLAY', () => this.maps()], ...(this.onBrawl ? [['STREET BRAWL', () => this.onBrawl()]] : []), ['MULTIPLAYER', () => this.onMultiplayer?.()], ['SHOP', () => this.onShop?.()], ['SETTINGS', () => this.onSettings?.()], ['HOW TO PLAY', () => this.onHelp?.()]];
-    const gap = items.length > 5 ? 0.17 : 0.2;
-    items.forEach(([label, act], i) => this._button(label, 0.95, 0, e + 0.06 - i * gap, z, act));
+    // first time here: nothing but the tutorial (tutorial.js sets firstTime / onTutorial)
+    if (this.firstTime?.() && this.onTutorial) {
+      this._button('START TUTORIAL', 1.25, 0, e - 0.12, z, () => this.onTutorial());
+      this.fadeTo = 0;
+      return;
+    }
+    const items = [['PLAY', () => this.maps()], ...(this.onBrawl ? [['STREET BRAWL', () => this.onBrawl()]] : []), ['MULTIPLAYER', () => this.onMultiplayer?.()], ...(this.onTutorial ? [['TUTORIAL', () => this.onTutorial()]] : []), ['SHOP', () => this.onShop?.()], ['SETTINGS', () => this.onSettings?.()], ['HOW TO PLAY', () => this.onHelp?.()]];
+    const many = items.length > 6, gap = many ? 0.145 : items.length > 5 ? 0.17 : 0.2;   // (seven: a little smaller and closer, so the tagline and the warning stay clear)
+    items.forEach(([label, act], i) => this._button(label, many ? 0.8 : 0.95, 0, e + 0.06 - i * gap, z, act));
     this.fadeTo = 0;
   }
 
@@ -341,6 +347,7 @@ export class Front {
     this._button((i + 1) + ' / ' + pages.length, 0.36, -0.12, e - 0.62, z + 0.05, () => {});
     this._button('▶', 0.24, 0.26, e - 0.62, z + 0.05, () => this.text(pages, (i + 1) % pages.length, back));
     this._button('BACK', 0.42, 0.7, e - 0.62, z + 0.05, back);
+    if (this.onTutorial) this._button('PLAY THE TUTORIAL', 0.8, 0, e - 0.84, z + 0.05, () => this.onTutorial());
   }
   // ---- a keyboard you can point at (VR has no other way to type)
   keyboard(title, value, max, done, back = () => this.menu(), keys = 'QWERTYUIOP|ASDFGHJKL|ZXCVBNM') {
@@ -422,7 +429,7 @@ export class Front {
       this.ray.set(r.o, r.d);
       const hit = this.ray.intersectObjects(this.hits, false)[0];
       if (L && r.vr) {
-        L.l.visible = !!hit; L.l.position.copy(r.o); L.l.lookAt(tmp.copy(r.o).add(r.d)); L.l.scale.set(1, 1, hit ? hit.distance : 3);
+        L.l.visible = !!hit; L.l.position.copy(r.o); L.l.lookAt(tmp.copy(r.o).add(r.d)); L.l.scale.set(1, 1, hit ? hit.distance : 3);   // (the line only shows while it's on a button)
         L.dot.visible = !!hit; if (hit) L.dot.position.copy(hit.point);
       } else if (L) L.l.visible = L.dot.visible = false;
       if (hit) { best = hit.object; if (r.down) { this.sound?.hit?.(); this._press(hit.object); } }
