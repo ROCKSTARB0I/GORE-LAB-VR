@@ -94,7 +94,7 @@ B.step = (amount, label) => { k = amount; what = label; draw(); return new Promi
   }
   document.getElementById('screen').hidden = true;
   await B.step(0.02, 'Loading the game');
-  try { await import('./main.js?v=58'); }
+  try { await import('./main.js?v=58.1'); }
   catch (e) { console.error(e); what = 'Something went wrong loading. Reload the page.'; draw(); }
 })();
 addEventListener('resize', () => { if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); } });

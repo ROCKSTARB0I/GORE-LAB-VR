@@ -267,7 +267,17 @@ const CHECKS = {
 
 // ------------------------------------------------------------------ voice lines
 // Recorded lines only, fetched when they're about to be needed. A missing file is fine.
-const VOL = 1.0, bufs = new Map();
+const VOL = 2.0, bufs = new Map();   // (the recordings sit around -26 dBFS: +6 dB, and the limiter below keeps the peaks clean)
+// the voice's own little chain: a gentle leveller, then a hard ceiling just under full scale
+let vbus = null;
+function voiceBus(ac) {
+  if (vbus?.context === ac) return vbus.input;
+  const lev = ac.createDynamicsCompressor(); lev.threshold.value = -20; lev.knee.value = 8; lev.ratio.value = 2.5; lev.attack.value = 0.005; lev.release.value = 0.15;
+  const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
+  lev.connect(lim).connect(ac.destination);
+  vbus = { context: ac, input: lev };
+  return lev;
+}
 function load(id) {
   if (!bufs.has(id)) bufs.set(id, fetch('audio/tutorial/' + id + '.mp3').then(r => r.ok ? r.arrayBuffer() : null)
     .then(b => b && audioCtx().decodeAudioData(b)).catch(() => null));
@@ -283,7 +293,7 @@ function say(line) {
   load(line.id).then(buf => {
     if (my !== T.sayId || !T.running || !buf || T.lineT > 1.5) return;   // (too late: it's being read instead)
     const ac = audioCtx(), src = ac.createBufferSource(), g = ac.createGain();
-    src.buffer = buf; g.gain.value = VOL; src.connect(g).connect(ac.destination); src.start();
+    src.buffer = buf; g.gain.value = VOL; src.connect(g).connect(voiceBus(ac)); src.start();
     T.src = src; T.lineLen = T.lineT + buf.duration + 0.35;
   });
 }

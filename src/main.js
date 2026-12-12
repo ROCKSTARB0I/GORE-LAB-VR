@@ -21,7 +21,7 @@ import * as NB from './grenade.js?v=58';
 import { Explosions } from './explode.js?v=58';
 import { Life } from './life.js?v=58';
 import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=58';
-import * as TUT from './tutorial.js?v=58';
+import * as TUT from './tutorial.js?v=58.1';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
