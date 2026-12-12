@@ -132,7 +132,8 @@ export class World {
         const y1 = pos.y - (b.min.y - r), y2 = (b.max.y + r) - pos.y;
         const z1 = pos.z - (b.min.z - r), z2 = (b.max.z + r) - pos.z;
         if (x1 <= 0 || x2 <= 0 || y1 <= 0 || y2 <= 0 || z1 <= 0 || z2 <= 0) continue;
-        const m = Math.min(x1, x2, y1, y2, z1, z2);
+        // (nothing gets underneath a box standing on the floor: a kerb, a step, a stage)
+        const m = Math.min(x1, x2, b.min.y <= 0.02 ? Infinity : y1, y2, z1, z2);
         if (m === y2) {
           const vy = pos.y - prev.y;
           pos.y += y2; prev.y = vy < -0.004 ? pos.y + vy * p.bounce : pos.y;

@@ -9,7 +9,7 @@
 //   kit.wall(...); kit.place('workbench', ...); kit.fillShelf(...); ... kit.finish();
 //   kit.items -> [{ kind, pos, quat, half, mass, hit }]; setItemTransform(item, pos, quat)
 import * as THREE from '../vendor/three.module.js';
-import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=55';
+import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=57';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -634,8 +634,9 @@ export class MapKit {
     this.items.push(it); this._addInstance(it); return it;
   }
   // baked light for loose props: a coarse grid, looked up when they move
+  // (a map with an upper floor can set kit.lightYs / kit.lightCell before finish())
   _lightGrid() {
-    const cs = 0.5, n = Math.ceil(this.half * 2 / cs) + 1, ys = [0.15, 0.6, 1.1, 1.6, 2.1], grid = new Float32Array(n * n * ys.length * 3), L = [0, 0, 0];
+    const cs = this.lightCell ?? 0.5, n = Math.ceil(this.half * 2 / cs) + 1, ys = this.lightYs ?? [0.15, 0.6, 1.1, 1.6, 2.1], grid = new Float32Array(n * n * ys.length * 3), L = [0, 0, 0];
     const [ah, al] = this.amb; _c.setHex(ah); const amb = [_c.r * al, _c.g * al, _c.b * al];
     for (let yi = 0; yi < ys.length; yi++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = -this.half + i * cs, z = -this.half + j * cs;

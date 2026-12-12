@@ -1,22 +1,22 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=55';
-import { Dummy, faceTex } from './ragdoll.js?v=55';
-import { Gore } from './gore.js?v=55';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=55';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=55';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=55';
-import { hasWeapon, buildWeapon } from './weapons.js?v=55';
-import { setCutRenderer, warmCuts } from './cut.js?v=55';
-import { Front } from './front.js?v=55';
-import { MapKit, setItemTransform } from './mapkit.js?v=55';
-import { Items } from './items.js?v=55';
-import * as AV from './avatar.js?v=55';
-import * as TVM from './tv.js?v=55';
-import { sfx, music } from './audio.js?v=55';
-import { score } from './score.js?v=55';
-import { Explosions } from './explode.js?v=55';
-import { Life } from './life.js?v=55';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=55';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=57';
+import { Dummy, faceTex, BEAT } from './ragdoll.js?v=57';
+import { Gore } from './gore.js?v=57';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=57';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=57';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=57';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=57';
+import { setCutRenderer, warmCuts } from './cut.js?v=57';
+import { Front } from './front.js?v=57';
+import { MapKit, setItemTransform } from './mapkit.js?v=57';
+import { Items } from './items.js?v=57';
+import * as AV from './avatar.js?v=57';
+import * as TVM from './tv.js?v=57';
+import { sfx, music, club } from './audio.js?v=57';
+import { score } from './score.js?v=57';
+import { Explosions } from './explode.js?v=57';
+import { Life } from './life.js?v=57';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=57';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -424,6 +424,89 @@ function renderMirror() {
   renderer.setRenderTarget(prev); renderer.xr.enabled = xr;
   mesh.visible = true;
 }
+// ---------------------------------------------------------------- CCTV
+// Security cameras that really film: each is a camera in the scene drawing into its own
+// picture, shown live on the monitors (with the camera's name, the time and a REC light).
+// Only while you're near a monitor, one camera per frame in turn (fewer in the headset).
+const CCTV = { cams: [], screens: [], i: 0, skip: 0, clock: -1, near: false };
+const CCTV_W = 640, CCTV_H = 360;
+const cctvFrag = `uniform sampler2D tFeed, tInfo; uniform float uTime, uLive; varying vec2 vUv;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec2 uv = vUv;
+  vec3 c = texture2D(tFeed, uv).rgb;
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c = pow(mix(vec3(l), c, 0.82), vec3(0.8)) * 1.9;                           // a security camera: flat colour, gain turned right up in the dark
+  c += (h21(uv * 517.0 + fract(uTime * 7.3)) - 0.5) * 0.035;                  // sensor noise
+  c *= 0.93 + 0.07 * sin(uv.y * 900.0);                                       // the screen's rows
+  vec2 q = uv - 0.5; c *= 1.0 - dot(q, q) * 0.9;                              // darker corners
+  vec4 t = texture2D(tInfo, uv); c = mix(c, t.rgb, t.a);                      // name, time, REC
+  c = mix(vec3(0.004, 0.006, 0.01), c, uLive);
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`;
+function setupCCTV(def) {
+  for (const c of CCTV.cams) c.rt.dispose();
+  for (const sc of CCTV.screens) sc.info.dispose();
+  CCTV.cams = []; CCTV.screens = []; CCTV.i = 0; CCTV.clock = -1;
+  const cc = def.cctv; if (!cc || !mapGroup) return;
+  for (const c of cc.cams) {
+    const cam = new THREE.PerspectiveCamera(c.fov ?? 70, CCTV_W / CCTV_H, 0.08, 70);
+    cam.position.set(...c.pos); cam.lookAt(new V3(...c.look)); cam.layers.enable(MIRROR_ONLY); cam.layers.disable(EYES_ONLY); cam.updateMatrixWorld();
+    const rt = new THREE.WebGLRenderTarget(CCTV_W, CCTV_H, { generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0 });
+    CCTV.cams.push({ name: c.name, cam, rt, done: false });
+  }
+  for (const s of cc.screens) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288;
+    const info = new THREE.CanvasTexture(cv);
+    const mat = new THREE.ShaderMaterial({ uniforms: { tFeed: { value: CCTV.cams[s.cam % CCTV.cams.length].rt.texture }, tInfo: { value: info }, uTime: { value: 0 }, uLive: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: cctvFrag });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat);
+    mesh.rotation.y = s.yaw ?? 0; mesh.position.set(...s.pos).add(new V3(Math.sin(s.yaw ?? 0), 0, Math.cos(s.yaw ?? 0)).multiplyScalar(0.003));
+    mapGroup.add(mesh);
+    CCTV.screens.push({ mesh, mat, cv, g: cv.getContext('2d'), info, cam: s.cam % CCTV.cams.length, pos: mesh.position.clone() });
+  }
+}
+// the writing on a screen: camera number and name top left, REC, the date and time bottom right
+function cctvInfo(sc, now, blink) {
+  const g = sc.g, W = 512, H = 288, c = CCTV.cams[sc.cam];
+  g.clearRect(0, 0, W, H);
+  g.font = 'bold 22px Menlo, "Courier New", monospace'; g.textBaseline = 'top';
+  const txt = (s, x, y, al = 'left') => { g.textAlign = al; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillText(s, x + 2, y + 2); g.fillStyle = 'rgba(235,240,235,.95)'; g.fillText(s, x, y); };
+  txt(c.name, 18, 14);
+  const p2 = n => String(n).padStart(2, '0');
+  txt(`${p2(now.getDate())}-${p2(now.getMonth() + 1)}-${now.getFullYear()}  ${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`, W - 18, H - 38, 'right');
+  if (blink) { g.fillStyle = '#e01818'; g.beginPath(); g.arc(W - 96, 27, 8, 0, Math.PI * 2); g.fill(); }
+  txt('REC', W - 18, 14, 'right');
+  sc.info.needsUpdate = true;
+}
+const cctvV = new V3();
+function updateCCTV(dt) {
+  if (!CCTV.cams.length) return;
+  const head = headPos();
+  CCTV.near = CCTV.screens.some(sc => sc.pos.distanceToSquared(head) < 100);
+  const t = performance.now() / 1000;
+  for (const sc of CCTV.screens) { sc.mat.uniforms.uTime.value = t; sc.mat.uniforms.uLive.value = CCTV.cams[sc.cam].done ? 1 : 0; }
+  if (!CCTV.near) return;
+  const sec = Math.floor(Date.now() / 500);
+  if (sec !== CCTV.clock) { CCTV.clock = sec; const now = new Date(); for (const sc of CCTV.screens) cctvInfo(sc, now, sec % 2 === 0); }
+  // the headset has a lot less to spare: a camera every third frame there (each still updates several times a second)
+  if (inVR && (CCTV.skip = (CCTV.skip + 1) % 3)) return;
+  const c = CCTV.cams[CCTV.i = (CCTV.i + 1) % CCTV.cams.length];
+  // your own head (normally only the mirror draws it) where a real one would be
+  camera.getWorldQuaternion(tq); camera.getWorldPosition(cctvV);
+  selfHead.position.set(0, -0.11, 0.085).applyQuaternion(tq).add(cctvV); selfHead.quaternion.copy(tq);
+  selfHead.visible = true;
+  const xr = renderer.xr.enabled, prev = renderer.getRenderTarget();
+  renderer.xr.enabled = false;
+  for (const sc of CCTV.screens) sc.mesh.visible = false;   // (a screen can't show a picture while it's being drawn)
+  const hid = dummies.filter(d => !d.group.visible); for (const d of hid) d.group.visible = true;   // (the cameras see people your eyes can't)
+  renderer.setRenderTarget(c.rt); renderer.clear(); renderer.render(scene, c.cam);
+  renderer.setRenderTarget(prev); renderer.xr.enabled = xr;
+  for (const d of hid) d.group.visible = false;
+  for (const sc of CCTV.screens) sc.mesh.visible = true;
+  c.done = true;
+}
 // your head as other people (and the mirror) see it
 const flipY = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI);
 let selfHead = AV.buildHead({});   // (rebuilt with your hair once the shop's loaded: see dressMe)
@@ -461,6 +544,7 @@ function setMap(key, fromNet = false) {
     items.load(mapKit.items);
   } else def.build(mapGroup, boxes);
   setupTVs();
+  setupCCTV(def);
   scene.add(mapGroup);
   panelGroup.visible = !def.kit;
   scene.background.setHex(def.bg);
@@ -474,7 +558,8 @@ function setMap(key, fromNet = false) {
   } catch (e) { console.error(e); }   // (the table just moved: the box grid is rebuilt)
   gore.clear(); booms.clear(); gore.wallH = def.wallH ?? def.ceil ?? WALL_H;
   S.map = key; saveSettings(); drawMenu(); drawPanel(); drawMainMenu();
-  if (started) fullReset();
+  CL.spk = null;
+  if (started) { fullReset(); syncClub(); }
 }
 // Back to a clean slate: bodies, props, blood, debris and weapons all go; kills stay.
 function fullReset() {
@@ -484,7 +569,7 @@ function fullReset() {
   // a remote by the TV, if there is one
   for (const s of tvSets) { const it = s.it, f = tv3.set(0, 0, 1).applyQuaternion(it.quat).setY(0).normalize(); makeTool('remote', it.pos.x + f.x * 1.3, 0.6, it.pos.z + f.z * 1.3); }   // a remote for each TV
   const sp = START.spots;
-  if (BARE.has(S.map)) { /* people live here: no test dummies */ }
+  if (BARE.has(S.map) || S.map === 'club') { /* people live here: no test dummies */ }
   else if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
   else { spawnBarrel(3.5, -5.5); spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4); }
   spawnFolk();
@@ -512,16 +597,17 @@ world.boxes.push(TABLE);
 // ------------------------------------------------------------ the big maps
 // Basement, camp, city...: built from src/maps/*.js with the map kit (rooms, props,
 // baked light), with hundreds of loose things to pick up (items.js).
-const KIT_MAPS = ['basement', 'camp', 'city'];
+const KIT_MAPS = ['basement', 'camp', 'city', 'alley', 'club'];
 const items = new Items(world, setItemTransform);
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=55').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=57').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
 }).catch(err => console.warn('map', k, err)))).then(() => {
   const cat = MENU.find(c => c.name === 'MAPS');
   if (cat) cat.items = MAP_KEYS.map(k => [() => (S.map === k ? '▶ ' : '') + MAPS[k].name, () => setMap(k)]);
+  if (MAPS.club) FOLK.club = clubFolk(MAPS.club);
 });
 // Where you start, where the weapons table goes, where the first dummies stand.
 // The open-square maps all use the old layout; a big map says where in its file.
@@ -624,7 +710,8 @@ function updateNav(dt) {
 // hide. Left alone long enough, they calm down and go back to what they were doing.
 const FOLK_SKIN = [0xe8c4a8, 0xd9ae8c, 0xc08a64, 0x9a6844, 0x6e4a30, 0xf0d2bc, 0xb47a52];
 const FOLK_HAIR = [0x1a1410, 0x2a1e14, 0x4a3020, 0x6a4424, 0x8a7a68, 0xb09060, 0x101010, null];
-const FOLK_SHIRT = { mart: 0xa8282c, hardware: 0xd06a1c, pawn: 0x30343c, diner: 0x6aa8b8, cook: 0xe6e2d8 };
+const FOLK_SHIRT = { mart: 0xa8282c, hardware: 0xd06a1c, pawn: 0x30343c, diner: 0x6aa8b8, cook: 0xe6e2d8, black: 0x141416, dj: 0x24242a };
+const CLUB_SHIRT = [0x141416, 0x141416, 0xdcdce0, 0x7a1a3a, 0x1a3a6a, 0x5a2a7a, 0x2a6a5a, 0xc8b040, 0x2a2a30, 0xb03050];
 const FOLK_STREET = [0x3a4a5a, 0x5a3a3a, 0x2f4a38, 0x6a6458, 0x2a2a30, 0x7a5a3a, 0x445066, 0x5c4a62];
 const FOLK = {
   city: [
@@ -658,18 +745,24 @@ let folkScan = 0;
 const folkOn = () => S.folk !== false;
 function spawnFolk() {
   if (!folkOn()) return;
+  if (S.map === 'club' && MAPS.club) FOLK.club = clubFolk(MAPS.club);   // a different crowd every night
   for (const o of FOLK[S.map] ?? []) {
     let x, z, yaw;
     if (o.ring) { const [fx, fz, r, a] = o.ring; x = fx + Math.cos(a) * r; z = fz + Math.sin(a) * r; yaw = Math.atan2(fx - x, fz - z); }
     else if (o.route) { const i = Math.floor(Math.random() * o.route.length); [x, z] = o.route[i]; yaw = 0; }
     else [x, z, yaw] = o.at;
     const pick = a => a[Math.floor(Math.random() * a.length)];
-    const d = spawnDummy(x, z, { skin: pick(FOLK_SKIN), hair: pick(FOLK_HAIR), shirt: o.shirt ? FOLK_SHIRT[o.shirt] : pick(FOLK_STREET), speed: 0.9 + Math.random() * 0.2 });
+    const fem = o.female ?? (o.role !== 'bouncer' && o.role !== 'security' && Math.random() < 0.45);
+    const d = spawnDummy(x, z, { skin: pick(FOLK_SKIN), hair: fem ? pick(FEM_HAIR_COL) : pick(FOLK_HAIR), shirt: o.shirt ? FOLK_SHIRT[o.shirt] : fem && !o.palette ? undefined : pick(o.palette ?? FOLK_STREET), speed: 0.9 + Math.random() * 0.2, female: fem, scale: fem ? 0.93 + Math.random() * 0.04 : 0.97 + Math.random() * 0.06 });
     d.yaw = yaw;
     d.folk = { role: o.role, home: { x, z, yaw }, route: o.route, ri: o.route ? (o.route.findIndex(p => p[0] === x && p[1] === z) + 1) % o.route.length : 0, dir: 1,
       state: 'calm', fear: 0, aimT: 0, t: Math.random() * 6, say: 0, waveCd: 0, seen: new Set(), src: null, to: null };
     d.hold = true; d.faceYaw = yaw;
     if (o.shop) d.folk.shop = o.shop;
+    if (o.style) d.folk.style = o.style;
+    if (o.base) { d.folk.baseY = o.base; d.base = o.base; for (const p of d.all) { p.pos.y += o.base; p.prev.y += o.base; } d.folk.up = o.base > 1.5; }   // up on the DJ's stage, or upstairs
+    if (o.sit) { d.folk.sit = o.sit; d.seated = true; }
+    if (o.act !== undefined) d.folk.act = o.act;
   }
   shopsReady();
 }
@@ -721,7 +814,7 @@ function fleeSpot(d, from) {
 // until you come near or something happens.
 function folkSleep(d, on) {
   if (!!d.asleep === on) return;
-  d.asleep = on; d.syncOnce = on;
+  d.asleep = on; d.syncOnce = on; if (!on) d.group.visible = true;
   for (const p of d.all) {
     if (on) { if (!p.pinned) { p.pinned = true; p.zz = true; } }
     else if (p.zz) { p.pinned = false; p.zz = false; p.prev.copy(p.pos); }
@@ -833,7 +926,8 @@ function makeShopper(x, z, passing = false) {
   }
   const exits = def?.exits ?? [[x, z]];
   plan.push({ go: pick(exits.filter(e => Math.hypot(e[0] - x, e[1] - z) > 8).concat(exits.length ? [] : [[x, z]])) ?? exits[0], leave: true });
-  const d = spawnDummy(x, z, { skin: pick(FOLK_SKIN), hair: pick(FOLK_HAIR), shirt: pick(FOLK_STREET), speed: 0.9 + Math.random() * 0.2 });
+  const fem = Math.random() < 0.5;
+  const d = spawnDummy(x, z, { skin: pick(FOLK_SKIN), hair: pick(fem ? FEM_HAIR_COL : FOLK_HAIR), shirt: fem ? undefined : pick(FOLK_STREET), speed: 0.9 + Math.random() * 0.2, female: fem });
   d.folk = { role: 'shopper', home: { x, z, yaw: 0 }, plan, step: 0, path: null, state: 'calm', fear: 0, aimT: 0, t: 0, say: 0, waveCd: 10, seen: new Set(), src: null, to: null };
   d.hold = true;
   return d;
@@ -954,8 +1048,9 @@ function folkTick(dt) {
     }
     if (aimed) { f.aimT = 1.4; f.fear = Math.max(f.fear, 0.32); } else f.aimT -= dt;
     const still = f.role !== 'walker' && f.role !== 'shopper' && f.state === 'calm' && f.fear < 0.05 && !d.heldBy && !(f.waveT > 0) && !f.serving;
-    if (d.asleep) { if (still && dist > 11) continue; folkSleep(d, false); }
-    else if (still && dist > 13 && f.t > 2 && Math.hypot(f.home.x - me.x, f.home.z - me.z) < 0.5 && ((d.poseK ?? 0) > 0.97 || (d.poseK ?? 0) < 0.03)) { folkSleep(d, true); continue; }
+    const far = S.map === 'club' ? 8 : 13, vy = Math.abs(head.y - 1.6 - (d.base ?? 0)) > 2.5 ? 6 : 0;   // (in the club: a big crowd, so only the people round you are awake; other floor counts as further)
+    if (d.asleep) { if (still && dist + vy > far - 2) continue; folkSleep(d, false); }
+    else if (still && dist + vy > far && (f.st ?? 0) > 2.5 && Math.hypot(f.home.x - me.x, f.home.z - me.z) < 0.5 && ((d.poseK ?? 0) > 0.97 || (d.poseK ?? 0) < 0.03)) { folkSleep(d, true); continue; }
     // bodies on the floor: the first sight of each one is a shock
     if (scan) for (const o of dummies) if (o !== d && !o.alive && !f.seen.has(o)) {
       const pd = o.p.chest.pos.distanceTo(d.p.head.pos);
@@ -975,6 +1070,7 @@ function folkTick(dt) {
       else next = 'flee';
     } else if (f.fear >= 0.3) next = f.state === 'hide' || f.state === 'flee' ? 'hide' : 'alarm';
     else if (f.annoyT > 0) next = 'annoyed';
+    if (next === 'flee' && (f.up || d.base > 1.5)) next = 'hide';   // upstairs (no way to find the stairs): get down where they are
     else next = f.state === 'calm' || f.state === 'annoyed' && f.role === 'shopper' && (f.pelts ?? 0) < 2 ? 'calm' : 'return';   // one can at a shopper: they carry on shopping
     if (next !== f.state) {
       const was = f.state; f.state = next; f.st = 0;
@@ -985,7 +1081,7 @@ function folkTick(dt) {
     }
     f.st = (f.st ?? 0) + dt; f.annoyT = (f.annoyT ?? 0) - dt;
     // and do it
-    d.goal = null; d.goalSpeed = 1; d.hold = true; d.pose = null;
+    d.goal = null; d.goalSpeed = 1; d.hold = true; d.pose = null; d.seated = false;
     switch (f.state) {
       case 'handsup':
         d.faceYaw = toYou; d.pose = 'handsUp';
@@ -1030,11 +1126,132 @@ function nearestStop(f, me) {
   f.route.forEach(([x, z], i) => { const dd = Math.hypot(x - me.x, z - me.z); if (dd < bd) { bd = dd; bi = i; } });
   f.ri = bi; return { x: f.route[bi][0], z: f.route[bi][1] };
 }
+// ------------------------------------------------------------ the club
+// Its regulars: a floor full of dancers (each with their own moves, all on the beat),
+// the DJ up on the stage, bar staff, people propped at the bar, a bouncer on the door.
+const CLUB_ROLES = new Set(['dancer', 'dj', 'bartender', 'patron', 'bouncer', 'sitter', 'rail', 'chatter', 'phoner', 'sinker', 'stall', 'staffer', 'queue']);
+// Who's in tonight. Rerolled every visit: the booths and the toilets are only sometimes in use.
+// Upstairs spots carry their floor height (y); people up there stay up there.
+function clubFolk(def) {
+  const out = [], dj = def.dj ?? [0, 0, 0], STY = ['pump', 'sway', 'up', 'shuffle'], R = Math.random, pick = a => a[Math.floor(R() * a.length)];
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const face = (x, z) => Math.atan2(dj[0] - x, dj[2] - z), lite = inVR;   // (the headset gets a slightly thinner crowd)
+  const add = (role, x, y, z, yaw, o = {}) => out.push({ role, at: [x, z, yaw], base: y > 0.05 ? y : undefined, palette: o.shirt ? undefined : CLUB_SHIRT, ...o });
+  const nD = def.crowd ? (lite ? 14 : 17) : 8;
+  for (const [x, z] of (def.dancers ?? []).filter((_, i) => def.crowd || i % 2 === 0).slice(0, nD)) add('dancer', x, 0, z, face(x, z) + (R() - 0.5) * 0.8, { style: pick(STY) });
+  if (def.dj) out.push({ role: 'dj', at: [dj[0], dj[2], def.djYaw ?? Math.PI], shirt: 'dj', base: dj[1], female: false });
+  for (const [x, z, yaw] of (def.bar ?? []).slice(0, def.crowd ? 3 : 2)) add('bartender', x, 0, z, yaw, { shirt: 'black' });
+  for (const [x, z, yaw] of (def.bar ?? []).slice(3, def.crowd ? 6 : 5)) add('patron', x, 0, z, yaw);
+  for (const st of def.staff ?? []) if (st[3] === 'bouncer') add('bouncer', st[0], 0, st[1], st[2], { shirt: 'black', female: false });
+    else if (def.crowd && (st[3] === 'cloakroom' || st[3] === 'id booth')) add('staffer', st[0], 0, st[1], st[2], { shirt: 'black' });
+  // the line outside, waiting to get in
+  for (const [x, z, yaw] of (def.queue ?? []).slice(0, lite ? 6 : 8)) add('queue', x, 0, z, yaw, { act: pick(['phone', 'chat', 'folded', null, 'phone']) });
+  // upstairs and round the edges
+  const KIND = { rail: 'rail', bar2: 'patron', barman: 'bartender', sit: 'sitter', stand: 'chatter' };
+  let nl = lite ? 6 : 9;
+  for (const [x, y, z, yaw, kind] of shuffle(def.lounge ?? []).sort((a, b) => (b[4] === 'barman') - (a[4] === 'barman'))) {
+    if (kind === 'barman') { add('bartender', x, y, z, yaw, { shirt: 'black' }); continue; }
+    if (nl-- > 0) add(KIND[kind] ?? 'chatter', x, y, z, yaw, kind === 'sit' ? { sit: pick(['sit', 'sitdrink', 'sitchat']) } : {});
+  }
+  const CK = { dance: 'dancer', chat: 'chatter', drink: 'patron', phone: 'phoner', rail: 'rail' };
+  for (const [x, y, z, yaw, kind] of shuffle(def.crowd ?? []).slice(0, lite ? 7 : 10)) add(CK[kind] ?? 'chatter', x, y, z, yaw, kind === 'dance' ? { style: pick(STY) } : {});
+  // private booths: some taken tonight, some empty
+  for (const b of def.booths ?? []) {
+    if (R() > 0.4) continue;
+    const n = 2 + Math.floor(R() * 2);
+    for (const [x, z, yaw] of shuffle(b.seats ?? []).slice(0, n)) add('sitter', x, b.y ?? 0, z, yaw, { sit: pick(['sit', 'sitdrink', 'sitchat', 'sitchat']), seatH: b.seatH });
+    if (b.stand?.length && R() < 0.3) { const [x, z, yaw] = b.stand[0]; add('chatter', x, b.y ?? 0, z, yaw); }
+  }
+  // the toilets: now and then someone at the sinks, in a stall, hanging about
+  for (const r of def.restrooms ?? []) {
+    const sex = /wom|lad|girl|female|her/i.test(r.name ?? '') ? true : /\bmen|gent|boy|male|him/i.test(r.name ?? '') ? false : undefined;
+    if (R() < 0.6 && r.sinks?.length) { const [x, z, yaw] = pick(r.sinks); add('sinker', x, r.y ?? 0, z, yaw, { female: sex }); }
+    if (R() < 0.35 && r.stalls?.length) { const [x, z, yaw] = pick(r.stalls); add('stall', x, r.y ?? 0, z, yaw, { female: sex }); }
+    if (R() < 0.35 && r.lean?.length) { const [x, z, yaw] = pick(r.lean); add('phoner', x, r.y ?? 0, z, yaw, { female: sex }); }
+  }
+  return out;
+}
+function clubCalm(d, f, dist, toYou, homeD) {
+  if (f.role === 'sitter') d.seated = true;   // (the sofa doesn't push a sitter off their seat)
+  if (homeD > (f.role === 'sitter' ? 0.25 : 0.5) && f.role !== 'dj') { d.goal = f.home; d.goalSpeed = 0.7; return; }
+  d.faceYaw = f.home.yaw;
+  const cyc = f.t % 24;
+  switch (f.role) {
+    case 'sitter': d.seated = true; d.pose = f.sit ?? 'sit'; break;
+    case 'rail': d.pose = cyc < 17 ? 'rail' : cyc < 21 ? 'drink' : null; break;
+    case 'chatter': d.pose = cyc < 15 ? 'chat' : cyc < 19 ? 'drink' : null; break;
+    case 'phoner': d.pose = cyc < 18 ? 'phone' : null; break;
+    case 'sinker': d.pose = cyc < 14 ? 'sink' : null; break;
+    case 'stall': d.pose = null; break;
+    case 'staffer': d.pose = dist < 3 ? null : 'folded'; if (dist < 3) d.faceYaw = toYou; break;
+    case 'queue': d.pose = f.act === 'chat' ? (cyc < 16 ? 'chat' : null) : f.act === 'phone' ? (cyc < 19 ? 'phone' : null) : f.act; if (dist < 1.6) d.faceYaw = toYou; break;
+    case 'dancer': d.pose = f.style; if (dist < 1.5) d.faceYaw = toYou; if ((f.t % 40) > 36) d.pose = f.style === 'up' ? 'pump' : 'up'; break;   // every so often, hands in the air
+    case 'dj': d.pose = 'dj'; break;
+    case 'bartender': if (dist < 2.6) { d.faceYaw = toYou; d.pose = null; } else d.pose = f.t % 14 < 9 ? 'wipe' : null; break;
+    case 'patron': d.pose = f.t % 16 < 11 ? 'lean' : 'drink'; break;
+    case 'bouncer': d.pose = 'folded'; if (dist < 5) d.faceYaw = toYou; break;
+  }
+}
+// A big crowd behind walls costs the headset as much as one in plain sight, so anyone asleep
+// (calm, away from you) with a wall or a floor between you isn't drawn. A few checked a frame.
+const OCC = { src: null, boxes: null, i: 0 };
+function occludeFolk() {
+  if (S.map !== 'club') return;
+  if (OCC.src !== world.boxes) { OCC.src = world.boxes; OCC.boxes = world.boxes.filter(b => { const e = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].sort((p, q) => q - p); return e[1] >= 1.0 && e[2] >= 0.05; }); }
+  const a = headPos(), B = OCC.boxes, n = dummies.length;
+  for (let k = 0; k < Math.min(6, n); k++) {
+    const d = dummies[OCC.i = (OCC.i + 1) % n];
+    if (!d.asleep || !d.folk) { d.group.visible = true; continue; }
+    const b = d.p.head.pos, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    let hid = false;
+    for (const bx of B) {
+      let t0 = 0.02, t1 = 0.97, ok = true;
+      for (const [o, u, lo, hi] of [[a.x, dx, bx.min.x, bx.max.x], [a.y, dy, bx.min.y, bx.max.y], [a.z, dz, bx.min.z, bx.max.z]]) {
+        if (Math.abs(u) < 1e-6) { if (o < lo || o > hi) { ok = false; break; } continue; }
+        let ta = (lo - o) / u, tb = (hi - o) / u; if (ta > tb) { const q = ta; ta = tb; tb = q; }
+        if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 >= t1) { ok = false; break; }
+      }
+      if (ok) { hid = true; break; }
+    }
+    d.group.visible = !hid;
+  }
+}
+// the club's sound and beat, every frame
+const CL = { spk: null, occl: [], occlT: 0, free: 0 };
+function clubTick(dt) {
+  const def = MAPS.club;
+  if (S.map !== 'club' || !def) return null;
+  CL.spk ??= (def.speakers ?? []).map(p => new V3(p[0], p[1], p[2]));
+  const head = headPos();
+  if ((CL.occlT -= dt) <= 0) { CL.occlT = 0.25; CL.spk.forEach((p, i) => { CL.occl[i] = p.distanceTo(head) < 46 ? Math.min(3, wallsBetween(head, p)) : 3; }); }
+  club.update(CL.spk, CL.occl);
+  const b = club.beat();
+  if (b) { BEAT.phase = b.phase; BEAT.n = b.bar; }
+  else { CL.free += dt * 124 / 60; BEAT.phase = CL.free % 1; BEAT.n = Math.floor(CL.free); }   // no music (yet): they keep time anyway
+  // far-off dancers are asleep (frozen, to save the headset), so they're bobbed to the beat as a whole instead
+  const dn = Math.pow(0.5 + 0.5 * Math.cos(BEAT.phase * Math.PI * 2), 1.6), sw = Math.sin((BEAT.n + BEAT.phase) * Math.PI);
+  for (const d of dummies) {
+    if (d.folk?.role !== 'dancer') continue;
+    if (d.asleep) { const k = d.folk.k ??= 0.6 + Math.random() * 0.6; d.group.position.set(sw * 0.025 * k * Math.cos(d.yaw), -0.05 * dn * k, -sw * 0.025 * k * Math.sin(d.yaw)); }
+    else if (d.group.position.y) d.group.position.set(0, 0, 0);
+  }
+  return b;
+}
+// the club plays its own music; everywhere else gets the playlist back
+function syncClub() {
+  if (started && S.map === 'club' && !BR.on) {
+    if (!club.on) { music.stopAll(0.6); score.stop(0.8); club.start(MAPS.club.speakers?.length ?? 2); }
+  } else if (club.on) {
+    club.stop(0.8);
+    if (started && !BR.on) { if (S.follow) score.enable(true); else if (S.track >= 0) music.play(S.track); }
+  }
+}
 // the everyday: clerks mind the counter, campers warm their hands, people walk the block
 function folkCalm(d, f, me, dist, toYou, homeD, dt) {
   const cust = f.serving;
   if (cust && (!cust.alive || cust.folk?.state !== 'calm' || !dummies.includes(cust))) f.serving = null;
   else if (cust && homeD < 0.6) { d.faceYaw = Math.atan2(cust.p.pelvis.pos.x - me.x, cust.p.pelvis.pos.z - me.z); d.pose = Math.sin(f.t * 1.3) > 0.3 ? 'pay' : null; return; }   // serving someone: ringing it up
+  if (CLUB_ROLES.has(f.role)) { clubCalm(d, f, dist, toYou, homeD); return; }
   const near = dist < 4.5, facing = Math.cos(toYou - f.home.yaw) > 0.2;
   if (f.waveCd <= 0 && dist < 3.5 && dist > 1.2 && (f.role !== 'clerk' || facing)) { f.waveCd = 50 + Math.random() * 30; f.waveT = 1.8; }
   if ((f.waveT = (f.waveT ?? 0) - dt) > 0) { d.faceYaw = toYou; d.pose = 'wave'; if (f.route) return; }
@@ -1232,6 +1449,7 @@ function itemHits() {
         if (segSeg(it.pos, it.pos, b.name === 'head' ? b.b.pos : b.a.pos, b.b.pos) > r * r) continue;
         const v = it.speed, m = it.mass ?? 1;
         d.hit(b.name === 'head' ? b : b, Math.min(3, m * v / 12), tv.subVectors(it.parts[0].pos, it.parts[0].prev).normalize().multiplyScalar(Math.min(4, m * v * 0.3)), it.pos.clone(), { blunt: true, quiet: m * v < 6 });
+        if (m * v > 2.5) d.stagger(tv.x, tv.z, Math.min(2.8, m * v * 0.11));   // knocked back a step or three by it
         sfx.thud(it.pos); it.hitCd = performance.now() + 400;
         if (it.hit === 'sharp' && v > 6) { d.addWound(b, it.pos, tv, 'stab'); gore.spray(it.pos, tv, 10, 3, 0.6); }
         (it.missed ??= new Set()).add(d);
@@ -1278,6 +1496,7 @@ const MAX_DUMMIES = 14;
 
 const DUMMY_TYPES = {
   dummy: {},
+  woman: { female: true },
   zombie: { aggro: true, noPickup: true, mute: true, skin: 0x8faa72, speed: 1.3, hair: 0x2b2f24 },
   brute: { hp: 320, tough: 3, shirt: 0x1d1f24, speed: 0.85, hair: null },
   runner: { type: 'runner', aggro: true, skin: 0xb8b0a0, speed: 2.3, hair: 0x1a1a1a, shirt: 0x5a6a5a },
@@ -1287,6 +1506,9 @@ const DUMMY_TYPES = {
   gunman: { type: 'gunman', gunner: true, aggro: true, shirt: 0x2a2a2a, hp: 90 },
   giant: { type: 'giant', scale: 1.45, hp: 600, tough: 4, speed: 0.8, aggro: true, dmg: 25, shirt: 0x4a2a2a, hair: null },
   butcher: { type: 'butcher', boss: 'THE BUTCHER', scale: 1.75, hp: 1600, tough: 6, speed: 0.85, aggro: true, dmg: 35, shirt: 0xcfc6b2, hair: null, cleaver: true },
+  // Street Brawler: shirtless, built, hands wrapped. They box: guard up, feint, throw combos.
+  fighter: { type: 'fighter', fighter: true, noPickup: true, shirtless: true, muscle: 1.22, wraps: true, aggro: true, hp: 170, tough: 1.5, speed: 1.1, dmg: 6 },
+  brick: { type: 'brick', fighter: true, noPickup: true, boss: 'THE BRICK', shirtless: true, muscle: 1.38, wraps: true, scale: 1.2, aggro: true, hp: 720, tough: 3, speed: 1.0, dmg: 10, hair: null },
   juggernaut: { type: 'juggernaut', boss: 'THE JUGGERNAUT', scale: 1.6, armor: 2, hp: 1400, tough: 6, speed: 0.75, aggro: true, dmg: 35, shirt: 0x1c2638, hair: null },
 };
 // things some enemies carry in their right hand
@@ -1317,24 +1539,29 @@ function syncItems() {
   }
 }
 function disposeDummy(d) { dropWeapon(d); if (d.item) scene.remove(d.item.mesh); d.dispose(); }
+const FEM_OK = new Set(['dummy', 'zombie', 'runner', 'gunman']), FEM_HAIR_COL = [0x2a1b10, 0x5a3a1a, 0xc9a24a, 0x1a1a1a, 0x8a3b1e, 0xe0c27a, 0x3a2418, 0x7a1f2a];
 function spawnDummy(x, z, type = 'dummy') {
-  if (dummies.length >= MAX_DUMMIES) {
+  if (dummies.length >= MAX_DUMMIES + (S.map === 'club' ? FOLK.club?.length ?? 0 : 0)) {   // (the club's crowd doesn't count)
     const i = Math.max(0, dummies.findIndex(d => !d.alive));
     releaseBody(dummies[i]); disposeDummy(dummies[i]); dummies.splice(i, 1);
   }
   if (x == null && START.spots?.length) { const sp = START.spots[Math.floor(Math.random() * START.spots.length)]; x = sp[0] + (Math.random() - 0.5) * 0.6; z = sp[1] + (Math.random() - 0.5) * 0.6; }
   x ??= (Math.random() - 0.5) * 10; z ??= -4.2 - Math.random() * 3;
   const head = headPos();
-  const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), typeof type === 'object' ? type : DUMMY_TYPES[type]);
+  // some of the ordinary ones are women (their own build, clothes, hair and face; the voice pitched up a little)
+  let o = typeof type === 'object' ? type : DUMMY_TYPES[type];
+  if (o && o.female == null && typeof type === 'string' && FEM_OK.has(type) && Math.random() < 0.35) o = { ...o, female: true };
+  if (o?.female && o.scale == null) o = { ...o, scale: 0.92 + Math.random() * 0.05 };
+  const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), o);
   d.onPeel = peelFx; d.onWrench = wrenchSound; d.onTear = tearSound; d.onSnap = at => sfx.snap(at);
-  d.onDeath = () => { addKill(); if (SV.on) SV.kills++; };
-  const o = typeof type === 'object' ? type : DUMMY_TYPES[type];
+  d.onDeath = () => { addKill(); if (SV.on) SV.kills++; if (d.brawl && BR.on) BR.kills++; };
   d.noPickup = !!o?.noPickup; d.mute = !!o?.mute;
   if (o?.gunner) { d.gunner = true; d.shootT = 2 + Math.random() * 2; giveItem(d, 'gun'); }
   if (o?.cleaver) giveItem(d, 'cleaver');
   if (o?.bomb) d.bomb = true;
   if (o?.boss) d.boss = o.boss;
   d.dmg = o?.dmg ?? 10;
+  if (o?.fighter) makeFighter(d, o);
   dummies.push(d);
   return d;
 }
@@ -1535,6 +1762,8 @@ const GUNS = {
   arm: { extra: true, name: 'Severed arm', len: 0.4, melee: true, blade: 0.35, dmg: 0.6, blunt: true, tiltDesk: 0.2 },
   sledge: { extra: true, name: 'Sledgehammer', len: 0.95, melee: true, blade: 0.85, dmg: 3, blunt: true, heavy: true },
 };
+// the newer guns and street weapons (spawn gun only: the table's full)
+for (const [k, v] of Object.entries(NEW_WEAPONS)) GUNS[k] = v.def;
 const DEFAULT_TOOLS = Object.keys(GUNS).filter(k => !GUNS[k].extra);
 // Where the hand closes on each tool (in the tool's own space) and how far the
 // fist is rolled about X so the fingers wrap the handle the way a real hand would.
@@ -1547,6 +1776,7 @@ const GRIPS = {
   sniper: [[0, -0.04, 0.02], -0.25], minigun: [[0, 0.075, 0.08], HANDLE + 0.2], launcher: [[0, -0.04, 0.02], -0.22], crossbow: [[0, -0.04, 0.05], -0.25],
   flamethrower: [[0, -0.04, 0.02], -0.22], arm: [[0, 0, -0.02], HANDLE], hammer: [[0, 0, -0.01], HANDLE], handsaw: [[0, 0, -0.012], -0.15], axe: [[0, 0, -0.05], HANDLE], sledge: [[0, 0, -0.08], HANDLE],
 };
+for (const [k, v] of Object.entries(NEW_WEAPONS)) GRIPS[k] = v.grip;
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
   wood: new THREE.MeshLambertMaterial({ color: 0x7a4a26 }), steel: new THREE.MeshLambertMaterial({ color: 0xcfd6de }),
@@ -1642,9 +1872,11 @@ function resetItems() {
 
 // ------------------------------------------------------------ spawn gun menu
 const MENU = [
-  { name: 'WEAPONS', items: Object.keys(GUNS).filter(k => k !== 'spawngun').map(k => [GUNS[k].name, p => makeTool(k, p.x, p.y + 0.35, p.z)]).concat([['Spawn gun', p => makeTool('spawngun', p.x, p.y + 0.35, p.z)]]) },
+  { name: 'GUNS', items: Object.keys(GUNS).filter(k => k !== 'spawngun' && !GUNS[k].melee).map(k => [GUNS[k].name, p => makeTool(k, p.x, p.y + 0.35, p.z)]).concat([['Spawn gun', p => makeTool('spawngun', p.x, p.y + 0.35, p.z)]]) },
+  { name: 'MELEE', items: Object.keys(GUNS).filter(k => k !== 'spawngun' && GUNS[k].melee).map(k => [GUNS[k].name, p => makeTool(k, p.x, p.y + 0.35, p.z)]) },
   { name: 'NPCS', items: [
     ['Dummy', p => spawnDummy(p.x, p.z)],
+    ['Woman', p => spawnDummy(p.x, p.z, 'woman')],
     ['Zombie', p => spawnDummy(p.x, p.z, 'zombie')],
     ['Brute', p => spawnDummy(p.x, p.z, 'brute')],
     ['Runner', p => spawnDummy(p.x, p.z, 'runner')],
@@ -1656,6 +1888,8 @@ const MENU = [
     ['Boss: The Butcher', p => spawnDummy(p.x, p.z, 'butcher')],
     ['Boss: The Juggernaut', p => spawnDummy(p.x, p.z, 'juggernaut')],
     ['Townsperson', p => makeShopper(p.x, p.z)],
+    ['Street fighter', p => spawnDummy(p.x, p.z, fighterKind())],
+    ['Boss: The Brick', p => spawnDummy(p.x, p.z, 'brick')],
     ['Crowd x5', p => { for (let i = 0; i < 5; i++) spawnDummy(p.x + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3); }],
     ['Zombie horde x5', p => { for (let i = 0; i < 5; i++) spawnDummy(p.x + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3, 'zombie'); }],
   ] },
@@ -1684,7 +1918,7 @@ MENU.push(
   ] },
   { name: 'MAPS', items: MAP_KEYS.map(k => [() => (S.map === k ? '\u25B6 ' : '') + MAPS[k].name, () => setMap(k)]) },
 );
-MENU[3].items.push(
+MENU.find(c => c.name === 'WORLD').items.push(
   [() => 'Height up (' + fmtHeight() + ')', () => setHeight(S.height + 0.05)],
   [() => 'Height down (' + fmtHeight() + ')', () => setHeight(S.height - 0.05)],
   ['Main menu', () => openMenu()],
@@ -1821,6 +2055,7 @@ function press(i) {
 }
 function clearAll() {
   if (SV.on) endSurvival();
+  if (BR.on && !BR.busy) endBrawl();
   clearBags();
   for (const d of dummies) { releaseBody(d); disposeDummy(d); }
   dummies.length = 0;
@@ -1918,19 +2153,23 @@ const owns = k => k === 'default' || k === 'realism' || k === 'body' || SHOP.own
 const fullBodyOn = () => SHOP.body !== false;
 function saveShop() { try { localStorage.setItem('goreLabShop', JSON.stringify(SHOP)); } catch { /* ignore */ } }
 // what you can wear: unlocked once your kill count reaches its price (kills aren't spent)
-const GLOVE_IDS = [null, ...Object.keys(AV.GLOVES)];
+const GLOVE_IDS = [null, ...Object.keys(AV.GLOVES).filter(k => !AV.GLOVES[k].exclusive)];   // (the fighter wraps are Street Brawl's own)
 const unlocked = price => S.kills >= (price ?? 0);
 const slotItems = slot => [null, ...Object.keys(AV.ACCESSORIES).filter(k => AV.ACCESSORIES[k].slot === slot)];
 const cycle = (list, cur, d) => list[(list.indexOf(cur) + d + list.length * 4) % list.length];
 const lockNote = price => unlocked(price) ? '' : '  ·  NEEDS ' + price + ' KILLS';
 const SLOT_NAME = { head: 'HAT', eyes: 'EYES', face: 'FACE', ears: 'EARS', neck: 'NECK', wrist: 'WRIST', finger: 'RING' };
 SHOP.pick ??= {}; SHOP.hair ??= 'buzz';
-const wornGlove = () => SHOP.glove && AV.GLOVES[SHOP.glove] && unlocked(AV.GLOVES[SHOP.glove].price) ? SHOP.glove : null;
+let brawlLook = false;   // in a street brawl: shirtless, hands wrapped
+const wornGlove = () => brawlLook ? 'wraps' : SHOP.glove && AV.GLOVES[SHOP.glove] && !AV.GLOVES[SHOP.glove].exclusive && unlocked(AV.GLOVES[SHOP.glove].price) ? SHOP.glove : null;
+const wornGloveColor = () => brawlLook ? 0 : SHOP.gloveColor ?? 0;
+const OUTFIT_IDS = [null, ...Object.keys(AV.OUTFITS)];
+const wornOutfit = () => brawlLook ? 'brawler' : SHOP.outfit && AV.OUTFITS[SHOP.outfit] && unlocked(AV.OUTFITS[SHOP.outfit].price) ? SHOP.outfit : null;
 const wornItems = () => AV.SLOTS.map(sl => SHOP.pick[sl]).filter(id => id && AV.ACCESSORIES[id] && unlocked(AV.ACCESSORIES[id].price));
 SHOP.items = wornItems();
 // Your hands: avatar.js's rigged ones, in the gloves you picked in the shop.
 function playerHand(h) {
-  const g = AV.buildHand(h.side, { glove: wornGlove(), gloveColor: SHOP.gloveColor ?? 0, forearm: fullBodyOn() });
+  const g = AV.buildHand(h.side, { glove: wornGlove(), gloveColor: wornGloveColor(), forearm: fullBodyOn() });
   h.skin = g.userData.skin; h.skinStained = false;
   return g;
 }
@@ -1991,6 +2230,8 @@ const SHOP_ROWS = [
     act: d => { SHOP.glove = cycle(GLOVE_IDS, SHOP.glove ?? null, d || 1); SHOP.gloveColor = 0; shopChanged(true); } },
   { sel: true, label: () => 'GLOVE COLOUR:  ' + (SHOP.glove ? AV.GLOVES[SHOP.glove].colors[(SHOP.gloveColor ?? 0) % AV.GLOVES[SHOP.glove].colors.length][0].toUpperCase() : '-'),
     act: d => { if (!SHOP.glove) return; const n = AV.GLOVES[SHOP.glove].colors.length; SHOP.gloveColor = ((SHOP.gloveColor ?? 0) + (d || 1) + n) % n; shopChanged(true); } },
+  { sel: true, label: () => 'OUTFIT:  ' + (SHOP.outfit && AV.OUTFITS[SHOP.outfit] ? AV.OUTFITS[SHOP.outfit].name + lockNote(AV.OUTFITS[SHOP.outfit].price) : 'T-SHIRT AND JEANS'),
+    act: d => { SHOP.outfit = cycle(OUTFIT_IDS, SHOP.outfit ?? null, d || 1); if (SHOP.outfit) AV.warmOutfit?.(SHOP.outfit); shopChanged(true); } },
   { sel: true, label: () => 'HAIR:  ' + (SHOP.hair ?? 'buzz').toUpperCase(), act: d => { SHOP.hair = cycle(AV.HAIR_STYLES, SHOP.hair ?? 'buzz', d || 1); shopChanged(false); } },
   { sel: true, label: () => 'HAIR COLOUR:  ' + (AV.HAIR_COLORS.find(c => c[1] === SHOP.hairColor)?.[0] ?? AV.HAIR_COLORS[0][0]).toUpperCase(),
     act: d => { const i = Math.max(0, AV.HAIR_COLORS.findIndex(c => c[1] === SHOP.hairColor)); SHOP.hairColor = AV.HAIR_COLORS[(i + (d || 1) + AV.HAIR_COLORS.length) % AV.HAIR_COLORS.length][1]; shopChanged(false); } },
@@ -2007,12 +2248,13 @@ function applyHands() {
     h.glove.visible = vis; scene.add(h.glove);
     stainHand(h);
   }
-  avatar.setGlove?.(wornGlove(), SHOP.gloveColor ?? 0);
+  avatar.setGlove?.(wornGlove(), wornGloveColor());
+  avatar.setOutfit?.(wornOutfit());
   dressMe();
 }
 // what you're wearing: your head (hair), and the accessories on your head, neck, wrists and fingers
 let undressMe = null, headKey = '';
-const myLook = () => ({ glove: wornGlove(), gloveColor: SHOP.gloveColor ?? 0, hair: SHOP.hair ?? 'buzz', hairColor: SHOP.hairColor ?? null, items: [...(SHOP.items ?? [])] });
+const myLook = () => ({ glove: wornGlove(), gloveColor: wornGloveColor(), outfit: wornOutfit(), hair: SHOP.hair ?? 'buzz', hairColor: SHOP.hairColor ?? null, items: [...(SHOP.items ?? [])] });
 function dressMe() {
   undressMe?.(); undressMe = null;
   const key = (SHOP.hair ?? 'buzz') + '|' + (SHOP.hairColor ?? '');
@@ -2182,7 +2424,7 @@ function setMouth(m, level) {
 function addRemote(info) {
   if (remotes.has(info.id)) return;
   const hex = SHIRTS[info.color % SHIRTS.length], look = info.look ?? {};
-  const body = AV.makeBody({ shirt: hex, glove: look.glove ?? null, gloveColor: look.gloveColor ?? 0 }); scene.add(body.g);
+  const body = AV.makeBody({ shirt: hex, glove: look.glove ?? null, gloveColor: look.gloveColor ?? 0, outfit: look.outfit === 'brawler' || AV.OUTFITS[look.outfit] ? look.outfit : undefined }); scene.add(body.g);
   const head = AV.buildHead({ hair: look.hair ?? 'buzz', hairColor: look.hairColor ?? undefined });
   const tag = nameTag(info.name, hex);
   const hands = ['left', 'right'].map(side => ({ side, glove: AV.buildHand(side, { glove: look.glove ?? null, gloveColor: look.gloveColor ?? 0 }), on: false, kind: '', tool: null }));
@@ -2886,7 +3128,7 @@ function fire(h, t) {
   if (metalAt) sfx.impact('metal', metalAt, 0.8);
   if (net.on) send({ t: 'fx', k: 'shot', s: def.sound ?? t.kind, a: [r3(fromV.x), r3(fromV.y), r3(fromV.z)], e: ends });
   if (hitsPer.size && def.gib) sfx.squish(fleshAt);
-  for (const [d, n] of hitsPer) if (n >= 4 || def.dmg >= 3) d.knockdown(2.5 + Math.random());
+  for (const [d, n] of hitsPer) { if (n >= 4 || def.dmg >= 3) d.fall(dirV.x, dirV.z, 2.5 + Math.random()); else d.stagger(dirV.x, dirV.z, 0.45 * n * def.dmg + 0.3); }   // a round in them: they flinch and stagger back
 }
 
 // Blades and bats. A fast sideways sweep slashes (or bashes); a thrust along
@@ -3112,7 +3354,7 @@ function bluntHit(h, t, d, hit, dir, speed) {
   } else if (speed > 3.2 && d.crushTorso(at, dir, deep * k, wide * 1.35, force * k)) pulse(h, 1, 120);
   if (hit && !head) d.bruiseAt(at, dir, wide * 1.2 + 0.015, hit, speed > 4.5);
   d.hp -= def.heavy ? 22 : 16; d.vit.feel(def.heavy ? 0.5 : 0.3, hit); if (d.hp <= 0) d.die();
-  if (speed > 3.6) d.knockdown(2.5 + Math.random());
+  if (speed > 3.6) { if (def.heavy && speed > 5.5) d.fall(dir.x, dir.z, 2.5 + Math.random()); else d.stagger(dir.x, dir.z, (speed - 2) * (head ? 0.55 : 0.42) * (def.heavy ? 1.6 : 1)); }
   if (ham) { sfx.hammer(at, Math.min(1.2, 0.5 + speed * 0.1)); if (dent) sfx.snap(at, 0.7); } else sfx.bash(at, Math.min(1.2, 0.5 + speed * 0.1));
 }
 
@@ -3566,7 +3808,7 @@ function pushHands() {
       if (vn > 0) { p.prev.x -= nx * vn * TICK * 0.9; p.prev.y -= ny * vn * TICK * 0.9; p.prev.z -= nz * vn * TICK * 0.9; }
       // A hard punch landing on the front of the chest tears the heart out into
       // your fist. (Any upper-chest point counts: the body gives way under the fist.)
-      if (isDummy && speed > 3 && (p.name === 'chest' || p.name === 'lSh' || p.name === 'rSh' || p.name === 'neck')) {
+      if (isDummy && speed > (p.body.fight ? 6 : 3) && (!p.body.folk || h.gripV > 0.6) && (p.name === 'chest' || p.name === 'lSh' || p.name === 'rSh' || p.name === 'neck')) {
         const dm = p.body;
         if (!dm.heartOut && !dm.split && dm.torsoMesh.visible) {
           tv.subVectors(dm.p.rSh.pos, dm.p.lSh.pos); tv2.subVectors(dm.p.neck.pos, dm.p.pelvis.pos); tv3.crossVectors(tv, tv2).normalize();   // body forward
@@ -3580,10 +3822,18 @@ function pushHands() {
           }
         }
       }
+      // Bystanders (a crowded club, a shop) only count it as a hit when it plainly is one: a
+      // closed fist thrown hard. An open hand, a brush going past or a reach for something
+      // just nudges them aside.
+      if (isDummy && p.body.folk && p.body.alive && !(h.gripV > 0.6 && speed > 2.8)) {
+        if (speed > 0.8 && (p.body.brushT ?? 0) < performance.now()) { p.body.brushT = performance.now() + 500; p.body.stagger(h.vel.x, h.vel.z, Math.min(0.5, speed * 0.12)); }
+        continue;
+      }
       if (isDummy && speed > 2.2 && h.punchCd <= 0) {
         const dm = p.body, head = p.name === 'head';
         h.punchCd = 0.25;
-        dm.hp -= speed * (head ? 7 : 3.5); dm.stun = 1.2; dm.aggro = true;
+        dm.hp -= speed * (head ? 7 : 3.5); dm.stun = dm.fight ? Math.min(0.9, dm.stun + 0.25 + speed * 0.04) : 1.2; dm.aggro = true;
+        if (dm.fight) fighterRocked(dm, speed, head);
         dm.vit.feel(0.04 + speed * 0.025, dm.bones.find(b => b.b === p) ?? null);
         // a limb that's being held still, or a really hard punch, and it goes
         const limb = head ? null : dm.bones.find(b => b.mesh && !b.broken && (b.b === p || (b.a === p && b.b.pinned)));
@@ -3592,7 +3842,7 @@ function pushHands() {
         else if (dm.alive && dm.hp > 0) Dummy.say(dm, 'punched');
         if (limb === undefined && p.name === 'chest' && speed > 5.5) dm.crushTorso(h.pos, tv.copy(h.vel).normalize(), 0.012, 0.055, 0.5);
         if (head) dm.bruise = Math.min(3, dm.bruise + 0.34);   // three good punches per stage of bruising
-        if (speed > 4.2) dm.knockdown(2 + Math.random());
+        if (speed > 2.6) dm.stagger(h.vel.x, h.vel.z, (speed - 1.6) * (head ? 0.42 : 0.34));   // rocked back, stumbling; enough of them and they go over
         if (speed > 3.2) { gore.spray(p.pos, tv.copy(h.vel).normalize(), head ? 10 : 4, 3, 0.7); bloody(h, 0.2); }
         if (dm.hp <= 0) dm.die();
         sfx.punch(speed, head, p.pos); pulse(h, 1, 70);
@@ -3667,7 +3917,7 @@ function drawHud() {
   const hp = Math.max(0, Math.ceil(P.hp));
   const left = SV.on ? SV.queue + dummies.filter(d => d.wave && d.alive).length : 0;
   const boss = SV.on && dummies.find(d => d.boss && d.alive);
-  const info = SV.on ? (boss ? 'BOSS ' + Math.max(0, Math.round(boss.hp / boss.maxHp * 100)) + '%' : 'WAVE ' + SV.wave + (SV.inter > 0 ? ' incoming' : ' · ' + left + ' left')) : '';
+  const info = BR.on ? brawlInfo() : SV.on ? (boss ? 'BOSS ' + Math.max(0, Math.round(boss.hp / boss.maxHp * 100)) + '%' : 'WAVE ' + SV.wave + (SV.inter > 0 ? ' incoming' : ' · ' + left + ' left')) : '';
   const key = hp + info + S.god;
   if (key === hudKey) return;
   hudKey = key;
@@ -4210,7 +4460,11 @@ function playerDie() {
   score.event('death');
   P.hp = 0; P.dead = true; P.deadT = 3.5;
   for (const h of [...vrHands, desk]) drop(h);
-  if (SV.on) {
+  if (BR.on) {
+    const round = BR.stage + 1;
+    endBrawl();
+    banner('KNOCKED OUT', 'Round ' + round + ' · ' + BR.kills + ' KOs', 3.5);
+  } else if (SV.on) {
     const wave = SV.wave;
     endSurvival();
     banner('GAME OVER', 'Wave ' + wave + ' · ' + SV.kills + ' kills · best wave ' + SV.best, 3.5);
@@ -4226,11 +4480,11 @@ function updatePlayer(dt) {
   P.flash = Math.max(0, P.flash - dt * 1.4);
   if (P.dead) { if ((P.deadT -= dt) <= 0) respawn(); }
   else {
-    if (!SV.on && now - P.lastHit > 4) P.hp = Math.min(100, P.hp + 8 * dt);
+    if (!SV.on && !BR.on && now - P.lastHit > 4) P.hp = Math.min(100, P.hp + 8 * dt);
     // anything hostile within arm's reach hits you
     const head = headPos(), sdt = dt * world.scale;
     for (const d of dummies) {
-      if (!d.alive || !(S.hostile || d.aggro)) continue;
+      if (!d.alive || !(S.hostile || d.aggro) || d.fight) continue;   // (fighters throw real punches: fighterTick)
       const wpn = d.weapon && GUNS[d.weapon.kind].melee ? d.weapon : null;
       const reach = d.state === 'stand' ? 1.25 + (wpn ? wpn.def.len * 0.5 : 0) : d.state === 'crawl' ? 0.85 : 0;
       if (reach && d.stun < 0.4 && !d.vit.helpless && Math.hypot(d.p.chest.pos.x - head.x, d.p.chest.pos.z - head.z) < reach) {
@@ -4244,6 +4498,246 @@ function updatePlayer(dt) {
   if (bannerT > 0) { bannerT -= dt; bannerMesh.material.opacity = Math.min(1, bannerT * 2); if (bannerT <= 0) bannerMesh.visible = false; }
   if (noteT > 0) { noteT -= dt; noteMesh.material.opacity = Math.min(1, noteT * 2.5); if (noteT <= 0) noteMesh.visible = false; }
   drawHud();
+}
+
+// ------------------------------------------------------------ STREET BRAWLER
+// A run of alleys and streets, fought through in order: each round's fighters come out
+// when you walk in, the way on opens when they're down, and THE BRICK waits at the end.
+// You fight shirtless in hand wraps (the mode's own outfit). Fighters box: guard up,
+// circle, wind up (you can see it coming), then throw at where your head WAS, so you
+// can slip a punch or catch it on your hands.
+const BR = { on: false, stage: 0, queue: 0, spawnT: 0, wait: false, kills: 0, t: 0, stages: [], busy: false, best: +(localStorage.getItem('goreLabBrawlBest') || 0) || 0 };
+const BRAWL_MAP = 'alley';
+const STREET_KIT = ['crowbar', 'pipe', 'bottle', 'nailbat', 'knuckles', 'switchblade', 'bat', 'hammer', 'tomahawk'];
+const FIGHT_SKIN = [0xdcb58f, 0xc99d74, 0xa8774f, 0x7d5436, 0x5a3a26, 0xe6c2a0], FIGHT_HAIR = [null, null, 0x161210, 0x2a1b10, 0x0e0c0b, 0x4a3020];
+const fighterKind = () => ({ ...DUMMY_TYPES.fighter, skin: FIGHT_SKIN[Math.floor(Math.random() * FIGHT_SKIN.length)], hair: FIGHT_HAIR[Math.floor(Math.random() * FIGHT_HAIR.length)], muscle: 1.16 + Math.random() * 0.12 });
+const GUARD = { lHand: [-0.11, 1.5, 0.3], rHand: [0.12, 1.46, 0.24], lElbow: [-0.21, 1.21, 0.14], rElbow: [0.22, 1.19, 0.1] };
+// each punch: wind-up time, strike time, how it travels, damage, and whether it goes to the body
+const PUNCH = {
+  jab: { wind: 0.16, hit: 0.12, dmg: 1, lead: true },
+  cross: { wind: 0.24, hit: 0.13, dmg: 1.35 },
+  hook: { wind: 0.3, hit: 0.18, dmg: 1.5, hook: true },
+  upper: { wind: 0.3, hit: 0.16, dmg: 1.6, upper: true },
+  body: { wind: 0.22, hit: 0.14, dmg: 0.9, body: true },
+};
+const COMBOS = [['jab'], ['jab', 'cross'], ['jab', 'jab', 'cross'], ['cross', 'hook'], ['jab', 'body', 'hook'], ['body', 'upper'], ['hook'], ['jab', 'cross', 'hook'], ['upper']];
+function makeFighter(d, o) {
+  d.fighter = true;
+  d.fight = { phase: 'guard', t: 0, cd: 0.8 + Math.random(), strafe: 0, strafeT: 0, range: 0.78 * d.s, close: 0.5 * d.s, pose: {}, snap: 0, combo: [], aim: new V3(), hitDone: false,
+    aggr: o.boss ? 1.35 : 0.85 + Math.random() * 0.35, lead: Math.random() < 0.2 ? 'r' : 'l' };
+  for (const k in GUARD) d.fight.pose[k] = GUARD[k].slice();
+}
+// you landed one: the combo they were throwing is broken off, a big one rocks them back
+function fighterRocked(d, speed, head) {
+  const f = d.fight;
+  if (f.phase !== 'guard') { f.phase = 'recover'; f.t = 0; f.combo.length = 0; }
+  f.cd = Math.max(f.cd, 0.35 + speed * 0.05);
+  if (head && speed > 7.5 && !d.boss) d.stagger(d.p.head.pos.x - d.p.pelvis.pos.x, d.p.head.pos.z - d.p.pelvis.pos.z, 0.8);
+}
+// a world point to the fighter's own body space (x right, y up, z forward, unscaled)
+function toBody(d, p, out) {
+  const c = Math.cos(d.yaw), sn = Math.sin(d.yaw), dx = p.x - d.root.x, dz = p.z - d.root.z;
+  return out.set((dx * c - dz * sn) / d.s, p.y / d.s, (dx * sn + dz * c) / d.s);
+}
+const fbA = new V3(), fbB = new V3();
+let blockTest = null;   // (tests: stand-in hands)
+function setP(f, name, x, y, z) { const a = f.pose[name]; a[0] = x; a[1] = y; a[2] = z; }
+function fighterTick(d, dt, head) {
+  const f = d.fight;
+  if (!d.alive || d.state !== 'stand' || d.heldBy || d.fireT > 0 || d.vit.helpless) { f.phase = 'guard'; f.snap = 0; f.combo.length = 0; return; }
+  const me = d.p.pelvis.pos, pd = Math.hypot(head.x - me.x, head.z - me.z), bob = Math.sin(d.time * 5.3) * 0.018;
+  // footwork: circle one way, then the other
+  if ((f.strafeT -= dt) <= 0) { f.strafeT = 0.8 + Math.random() * 1.6; f.strafe = (Math.random() < 0.25 ? 0 : (Math.random() < 0.5 ? -1 : 1)) * (0.35 + Math.random() * 0.3); }
+  f.lunge = 0;
+  // guard, with the hands following your head a little
+  const guard = () => {
+    toBody(d, head, fbA); const ly = Math.max(1.32, Math.min(1.62, fbA.y - 0.16));
+    setP(f, 'lHand', -0.11, ly + bob, 0.3); setP(f, 'rHand', 0.12, ly - 0.04 + bob, 0.24);
+    setP(f, 'lElbow', -0.21, 1.21 + bob, 0.14); setP(f, 'rElbow', 0.22, 1.19 + bob, 0.1);
+  };
+  f.t += dt;
+  if (f.phase === 'guard') {
+    guard(); f.snap = 1.6;
+    f.cd -= dt * f.aggr * (d.stun > 0.3 ? 0 : 1);
+    if (pd < 1.35 * d.s && f.cd <= 0) {
+      f.combo = (d.boss ? [...COMBOS[Math.floor(Math.random() * COMBOS.length)], ...(Math.random() < 0.5 ? ['hook'] : [])] : COMBOS[Math.floor(Math.random() * COMBOS.length)]).slice();
+      f.phase = 'wind'; f.t = 0; f.move = f.combo.shift();
+      f.hand = PUNCH[f.move].lead ? f.lead : f.lead === 'l' ? 'r' : 'l';
+      if (f.move === 'hook' || f.move === 'upper') f.hand = Math.random() < 0.5 ? 'l' : 'r';
+      if (Math.random() < 0.25) Dummy.say(d, 'attack');
+    }
+    return;
+  }
+  const PN = PUNCH[f.move], m = f.hand === 'l' ? -1 : 1, hand = f.hand + 'Hand', elbow = f.hand + 'Elbow', other = (f.hand === 'l' ? 'r' : 'l');
+  // the other hand stays up by the chin
+  setP(f, other + 'Hand', m * -0.1, 1.5 + bob, 0.26); setP(f, other + 'Elbow', m * -0.2, 1.2, 0.12);
+  if (f.phase === 'wind') {
+    // load up: the fist comes back (a hook swings out wide, an uppercut drops)
+    const k = Math.min(1, f.t / (PN.wind / f.aggr));
+    const back = PN.hook ? [m * 0.36, 1.42, 0.1] : PN.upper ? [m * 0.16, 1.06, 0.18] : PN.body ? [m * 0.18, 1.18, 0.06] : [m * 0.17, 1.4, 0.04];
+    setP(f, hand, m * 0.12 + (back[0] - m * 0.12) * k, 1.46 + (back[1] - 1.46) * k, 0.24 + (back[2] - 0.24) * k);
+    setP(f, elbow, m * (0.22 + 0.12 * k * (PN.hook ? 1 : 0.3)), 1.19 - 0.05 * k, 0.1 - 0.12 * k);
+    f.snap = 2.2;
+    if (f.t >= PN.wind / f.aggr) {
+      // committed: it goes where your head (or ribs) is right now
+      f.aim.copy(head); if (PN.body) f.aim.y -= 0.46;
+      if (PN.upper) f.aim.y -= 0.06;
+      f.phase = 'strike'; f.t = 0; f.hitDone = false;
+    }
+    return;
+  }
+  if (f.phase === 'strike') {
+    const k = Math.min(1, f.t / PN.hit);
+    toBody(d, f.aim, fbA);
+    // reach: no further than the arm goes
+    const sh = fbB.set(m * 0.19, 1.45, 0), dir = fbA.clone().sub(sh), L = dir.length(), reach = 0.74;
+    if (L > reach) dir.multiplyScalar(reach / L);
+    const tx = sh.x + dir.x, ty = sh.y + dir.y, tz = sh.z + dir.z;
+    // a hook comes round from the side, an uppercut from below
+    const side = PN.hook ? Math.sin(k * Math.PI) * 0.22 * m : 0, lift = PN.upper ? -Math.sin(k * Math.PI) * 0.16 : 0;
+    setP(f, hand, tx + side, ty + lift, tz * (0.55 + 0.45 * k));
+    setP(f, elbow, (sh.x + tx) / 2 + m * (PN.hook ? 0.16 : 0.06), (sh.y + ty) / 2 - (PN.hook ? 0 : 0.06), (sh.z + tz) / 2);
+    f.snap = 3.6; f.lunge = 0.7;
+    if (!f.hitDone) {
+      const fist = d.p[hand].pos;
+      // caught on your hands or forearms?
+      let block = null;
+      for (const h of blockTest ?? (inVR ? vrHands : [desk])) if (h.active !== false && !h.lost && h.pos.distanceTo(fist) < 0.14) { block = h; break; }
+      const tgt = PN.body ? tv.copy(head).addScaledVector(UP, -0.46) : tv.copy(head), reachK = PN.body ? 0.26 : 0.2;
+      if (block) {
+        f.hitDone = true; f.phase = 'recover'; f.t = 0;
+        sfx.punch(3, false, fist); pulse(block, 1, 60);
+        if (!S.god) { P.hp -= d.dmg * PN.dmg * 0.15 * (d.boss ? 1.5 : 1); P.lastHit = performance.now() / 1000; if (P.hp <= 0) playerDie(); }
+        d.stun = Math.max(d.stun, 0.15);
+      } else if (fist.distanceTo(tgt) < reachK * d.s) {
+        f.hitDone = true;
+        punchPlayer(d.dmg * PN.dmg, fist, !PN.body);
+      }
+    }
+    if (f.t >= PN.hit) { f.phase = 'recover'; f.t = 0; }
+    return;
+  }
+  // recover: back to the guard, then the next punch of the combo
+  guard(); f.snap = 2.0;
+  if (f.t >= 0.2 / f.aggr) {
+    if (f.combo.length && d.stun < 0.3) {
+      f.move = f.combo.shift(); f.phase = 'wind'; f.t = 0;
+      f.hand = PUNCH[f.move].lead ? f.lead : f.hand === 'l' ? 'r' : 'l';
+    } else { f.phase = 'guard'; f.t = 0; f.cd = (0.7 + Math.random() * 1.3) * (d.boss ? 0.7 : 1); }
+  }
+}
+// a punch that lands on you: no blood from your chest, just the hit
+function punchPlayer(n, at, face) {
+  if (!started || P.dead || S.god || freecam) return;
+  P.hp -= n; P.lastHit = performance.now() / 1000; P.flash = Math.min(0.6, 0.22 + n / 30);
+  sfx.punch(face ? 6 : 4, face, at); pulseAll(1, face ? 120 : 80); score.event('hurt', Math.min(1, n / 30));
+  if (Math.random() < 0.35) sfx.hurt();
+  if (P.hp <= 0) playerDie();
+}
+function brawlInfo() {
+  const st = BR.stages[BR.stage], boss = dummies.find(d => d.boss && d.alive && d.brawl);
+  if (!st) return 'STREET BRAWL';
+  if (boss) return boss.boss + ' ' + Math.max(0, Math.round(boss.hp / boss.maxHp * 100)) + '%';
+  if (BR.wait) return 'ROUND ' + (BR.stage + 1) + ' · move up';
+  return 'ROUND ' + (BR.stage + 1) + ' · ' + (BR.queue + dummies.filter(d => d.brawl && d.alive).length) + ' left';
+}
+// from the menus: the alley map (if it's there) and go
+function playBrawl() {
+  if (MAPS[BRAWL_MAP] && S.map !== BRAWL_MAP) setMap(BRAWL_MAP);
+  startBrawl();
+}
+function startBrawl() {
+  BR.busy = true; clearAll(); BR.busy = false;
+  if (SV.on) endSurvival();
+  const def = MAPS[S.map];
+  // the rounds: from the map if it has them, otherwise five rounds right here
+  const counts = [2, 3, 3, 4, 2];
+  BR.stages = (def.brawl?.stages ?? Array.from({ length: 5 }, (_, i) => ({ name: ['Warm-up', 'Round two', 'Round three', 'Round four', 'Main event'][i], region: null, spawns: def.survivalSpots ?? null }))).map((st, i) => ({ ...st, count: counts[Math.min(i, counts.length - 1)] }));
+  if (def.closeGates) { def.closeGates(); buildNav(); }
+  P.hp = 100; P.dead = false;
+  Object.assign(BR, { on: true, stage: 0, kills: 0, t: 0, wait: true, queue: 0, spawnT: 0 });
+  // no guns in a street fight: whatever's lying about, and your fists
+  for (const t of [...tools]) removeTool(t);
+  // ...but each stretch of street has a few things lying about to fight with
+  for (const st of BR.stages) {
+    if (!st.center) continue;
+    for (let n = 0, tries = 0; n < 2 && tries < 30; tries++) {
+      const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 2.5, x = st.center[0] + Math.cos(a) * r, z = st.center[1] + Math.sin(a) * r;
+      if (!inRegion({ x, z }, st.region) || !walkable(st.center[0], st.center[1], x, z)) continue;
+      makeTool(STREET_KIT[Math.floor(Math.random() * STREET_KIT.length)], x, 0.12, z); n++;
+    }
+  }
+  // back to the start of the run
+  if (def.brawl) { rig.position.set(START.x, S.height + P.y, START.z); if (inVR) rig.rotation.y = START.yaw; else { rig.rotation.y = 0; yaw = START.yaw; pitch = 0; } }
+  brawlOutfit(true);
+  // the street-fight track (or, without it, the playlist's action track)
+  club.stop(0.4); music.stopAll(0.6); score.stop(0.6);
+  club.fight(true).then(ok => { if (!ok && BR.on) { const i = music.tracks.findIndex(t => /action/i.test(t.name)); if (i >= 0) music.play(i); } });
+  banner('STREET BRAWL', 'Fists up. ' + BR.stages.length + ' rounds.', 3);
+  sfx.wave();
+}
+function endBrawl() {
+  if (!BR.on) return;
+  BR.on = false;
+  for (const d of dummies) if (d.brawl) d.aggro = false;
+  brawlOutfit(false);
+  const def = MAPS[S.map];
+  if (def?.openGates) { def.openGates(); buildNav(); }   // the sandbox isn't sealed in
+  club.fight(false);
+  if (started) { if (S.map === 'club') syncClub(); else if (S.follow) score.enable(true); else if (S.track >= 0) music.play(S.track); }
+  hudKey = '';
+}
+const inRegion = (p, r) => !r || (p.x >= Math.min(r[0], r[2]) && p.x <= Math.max(r[0], r[2]) && p.z >= Math.min(r[1], r[3]) && p.z <= Math.max(r[1], r[3]));
+function updateBrawl(dt) {
+  // every fighter in the world boxes, in the mode or not (the spawn gun makes them too)
+  const head = headPos();
+  for (const d of dummies) if (d.fight && (S.hostile || d.aggro)) fighterTick(d, dt, head);
+  if (!BR.on || P.dead) return;
+  BR.t += dt;
+  const st = BR.stages[BR.stage];
+  if (!st) return;
+  if (BR.wait) {
+    if (inRegion(head, st.region) && (BR.stage > 0 || BR.t > 2.5)) {
+      BR.wait = false; BR.queue = st.count; BR.spawnT = 0.6;
+      const last = BR.stage === BR.stages.length - 1;
+      banner(last ? 'MAIN EVENT' : 'ROUND ' + (BR.stage + 1), st.name ?? '', 2.2); sfx.wave();
+      if (last) BR.boss = true;
+    }
+    return;
+  }
+  const alive = dummies.filter(d => d.brawl && d.alive).length, cap = Math.min(3, 2 + Math.floor(BR.stage / 2));
+  BR.spawnT -= dt;
+  if (BR.queue > 0 && BR.spawnT <= 0 && alive < cap) {
+    const pts = st.spawns?.length ? st.spawns : [[head.x + 4, head.z]];
+    let pick = null;
+    for (let i = 0; i < 12 && !pick; i++) { const q = pts[Math.floor(Math.random() * pts.length)]; if (Math.hypot(q[0] - head.x, q[1] - head.z) > 3 || i > 9) pick = q; }
+    const kind = BR.boss ? DUMMY_TYPES.brick : fighterKind();
+    BR.boss = false;
+    const d = spawnDummy(pick[0] + (Math.random() - 0.5) * 0.4, pick[1] + (Math.random() - 0.5) * 0.4, kind);
+    d.brawl = true; d.aggro = true;
+    BR.queue--; BR.spawnT = 1.4 + Math.random() * 1.2;
+  } else if (BR.queue === 0 && alive === 0) {
+    if (MAPS[S.map]?.openGate && BR.stage < BR.stages.length - 1) { MAPS[S.map].openGate(BR.stage); buildNav(); }
+    BR.stage++;
+    P.hp = Math.min(100, P.hp + 35);
+    if (BR.stage >= BR.stages.length) {
+      const t = Math.round(BR.t), k = BR.kills;
+      if (!BR.best || t < BR.best) { BR.best = t; try { localStorage.setItem('goreLabBrawlBest', t); } catch { /* ignore */ } }
+      endBrawl();
+      banner('STREETS CLEARED', Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') + ' · ' + k + ' KOs', 5);
+      score.event('wavedone');
+      return;
+    }
+    BR.wait = true;
+    banner('ROUND CLEARED', 'Move up: ' + (BR.stages[BR.stage].name ?? 'next round'), 2.5);
+    score.event('wavedone');
+  }
+}
+// the outfit: shirtless, hands wrapped (only in a street brawl)
+function brawlOutfit(on) {
+  if (brawlLook === !!on) return;
+  brawlLook = !!on;
+  applyHands();
 }
 
 function startSurvival() {
@@ -4321,6 +4815,7 @@ UI.dots = [0, 1].map(() => { const d = new THREE.Mesh(new THREE.SphereGeometry(0
 const UI_ROWS = [
   { label: () => played ? 'RESUME' : 'PLAY SANDBOX', act: () => closeMenu() },
   { label: () => SV.on ? 'RESTART SURVIVAL' : 'PLAY SURVIVAL', act: () => { closeMenu(); startSurvival(); } },
+  { label: () => BR.on ? 'RESTART STREET BRAWL' : 'PLAY STREET BRAWL', act: () => { closeMenu(); playBrawl(); } },
   { sel: true, label: () => 'MAP:  ' + MAPS[S.map].name, act: d => setMap(MAP_KEYS[(MAP_KEYS.indexOf(S.map) + d + MAP_KEYS.length) % MAP_KEYS.length]) },
   { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + d + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
   { label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
@@ -4491,6 +4986,15 @@ const HELP = [
     'Settings: TOWNSFOLK turns them off.',
     'TV: press the button under the knobs (green light = on), or use the remote.',
     'Remote: trigger = on / next channel, B or Y = power, A or X = back.',
+  ]],
+  ['STREET BRAWL', [
+    'Main menu: STREET BRAWL. Five rounds through the Backstreets.',
+    'You fight shirtless, hands wrapped. No guns: fists, and what\'s lying about.',
+    'Fighters wind up before they swing. Step aside, or get your hands up.',
+    'A punch caught on your hands only stings. Land a hard one to break their combo.',
+    'Clear a round and the gate ahead opens. THE BRICK waits in the Cage.',
+    'The club: the DJ, the bar, a full floor. Everyone dances on the beat.',
+    'Spawn gun: GUNS and MELEE pages have the new pistols and street weapons.',
   ]],
 ];
 const HELP_ROWS = [
@@ -4681,7 +5185,7 @@ Dummy.onSay = (d, ev) => {
   if (talking) d.line.stop();
   d.saidAt = now;
   if (ev === 'throatCut') ev = 'throat';
-  d.line = sfx.voice?.(ev, d.p.chest.pos, d.type, d.s) ?? null;
+  d.line = sfx.voice?.(ev, d.p.chest.pos, d.type, d.female ? d.s / 1.1 : d.s) ?? null;   // women: the same recordings, pitched up a little
   if (SCARY.has(ev)) folkAlarm(d.p.chest.pos, 0.3, 14, d);   // screaming frightens anyone who hears it
 };
 
@@ -5050,6 +5554,7 @@ document.addEventListener('pointerlockerror', () => { noLock = true; });
 
 // ------------------------------------------------------------ start / VR session
 // Into the game on map `key`, from the loading screen.
+let pendingBrawl = false;   // the main menu's STREET BRAWL: start it once the map is up
 function begin(key) {
   const first = !started;
   started = true; paused = false; played = true; UI.mesh.visible = false;
@@ -5057,7 +5562,9 @@ function begin(key) {
   music.stopMenu(1.5);
   if (net.on && !net.host) key = S.map;   // the host picks the map
   if (first || key !== S.map || !mapGroup) setMap(key, !(net.on && net.host)); else fullReset();
-  if (S.follow) { score.enable(true); setTimeout(() => score.event('discover'), 3500); } else if (S.track >= 0) music.play(S.track);
+  if (S.map === 'club') syncClub();
+  else if (S.follow) { score.enable(true); setTimeout(() => score.event('discover'), 3500); } else if (S.track >= 0) music.play(S.track);
+  if (pendingBrawl) { pendingBrawl = false; startBrawl(); }
   rig.updateMatrixWorld(true);
   renderer.compile(scene, camera);   // so the first look round doesn't stall
 }
@@ -5067,6 +5574,8 @@ function quitToMenu() {
   sfx.buzz?.(0);
   $('hud').hidden = true; if (locked) document.exitPointerLock?.();
   if (SV.on) endSurvival();
+  if (BR.on) endBrawl();
+  club.stop(0.6); club.fight(false);
   music.stopAll(0.8); score.stop(1.2); music.menuTheme(); sfx.ambience(null); if (theTV?.on) theTV.power(false);
   front.menu();
 }
@@ -5084,7 +5593,7 @@ const SETTINGS_ROWS = [
 // you, standing in the shop, wearing whatever's picked
 function makeMannequin() {
   const look = myLook(), grp = new THREE.Group(), eye = new V3(0, 1.62, 0), yaw = Math.PI;
-  const body = AV.makeBody({ glove: look.glove, gloveColor: look.gloveColor });
+  const body = AV.makeBody({ glove: look.glove, gloveColor: look.gloveColor, outfit: look.outfit ?? undefined });
   const head = AV.buildHead({ hair: look.hair, hairColor: look.hairColor ?? undefined });
   grp.add(body.g, head); body.g.visible = true; body.last.copy(eye);
   AV.poseBody(body, eye, yaw, () => null, 0, true);
@@ -5132,6 +5641,7 @@ front = new Front({
   onShop: () => front.list('SHOP', SHOP_ROWS.slice(1), undefined, 'Unlocked with kills. You have ' + fmtKills() + '.', f => f.showPreview(makeMannequin())),
   onHelp: () => front.text(HELP),
   onMultiplayer: () => mpScreen(),
+  onBrawl: () => { pendingBrawl = true; const k = MAPS[BRAWL_MAP] ? BRAWL_MAP : S.map; front.load({ key: k, name: 'Street Brawl', thumb: 'maps/' + k + '.jpg' }); },
   sound: { tick: () => sfx.tick(), hit: () => sfx.beep() },
 });
 let frontClick = false;
@@ -5190,7 +5700,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=55').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=57').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -5258,7 +5768,7 @@ function frameBody(time) {
       sendPose(myPose(), time / 1000);
       updateRemotes(dt);
       updateVoices(dt, id => remotes.get(id)?.have ? remotes.get(id).head.position : null);
-      for (const m of [avatar.torso.children[0], avatar.arms[0][0], avatar.arms[1][0]]) m.material.color.setHex(SHIRTS[net.color % SHIRTS.length]);
+      if (!avatar.outfit) for (const m of [avatar.torso.children[0], avatar.arms[0][0], avatar.arms[1][0]]) m.material.color.setHex(SHIRTS[net.color % SHIRTS.length]);
     }
     selfHead.userData.mouthOpen?.(net.selfLevel ?? 0);
     sfx.saw(sawLevel, sawCutting);
@@ -5290,7 +5800,8 @@ function frameBody(time) {
     syncItems();
     if (items.list.length) { items.disturb(world.particles); items.update(dt); itemHits(); }
     updateTVs(dt, time);
-    folkTick(dt); lifeTick(dt); scoreTick(dt);
+    folkTick(dt); occludeFolk(); lifeTick(dt); scoreTick(dt);
+    try { const b = clubTick(dt); MAPS[S.map]?.frame?.(performance.now() / 1000, dt, b); } catch (e) { console.error(e); }   // a map's own moving bits (gates, fire, lights)
     updateNav(dt);
     for (const t of tools) {
       if (t.flashT > 0 && (t.flashT -= dt) <= 0) t.flash.visible = false;
@@ -5313,6 +5824,7 @@ function frameBody(time) {
       updateBolts(dt * world.scale);
       resolveStrokes();
       updateSurvival(dt * world.scale);
+      updateBrawl(dt * world.scale);
       updatePlayer(dt);
     }
     gore.sync(time);
@@ -5320,6 +5832,7 @@ function frameBody(time) {
     booms.update(dt * world.scale);
   }
   if (mirror && started) renderMirror();
+  if (started) try { updateCCTV(dt); } catch (e) { console.error(e); CCTV.cams.length = 0; }
   renderer.render(scene, camera);
 }
 // Get the see-through-hole materials ready now, so the first hole doesn't stall the headset.
@@ -5347,5 +5860,5 @@ $('screen').hidden = true;
 front.intro();
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

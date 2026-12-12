@@ -216,6 +216,110 @@ const RECIPES = {
     scrape(d, r, b + 0.24, 0.06, 1900, 0.2); metal(d, r, { at: b + 0.31, freqs: [1200, 2100, 3600], decay: 0.015, gain: 0.35 });
     return finish(d, 3);
   },
+  // a short-barrelled carry 9mm: sharper and snappier than the full-size pistol
+  pocket: r => {
+    const d = new Float32Array(SR * 0.75);
+    crack(d, r, { gain: 0.55, width: 0.00028 });
+    noise(d, r, { decay: 0.026, gain: 1.1, f0: 10500, f1: 1700, ftau: 0.009 });
+    tone(d, r, { f0: 210, f1: 70, decay: 0.035, gain: 0.65 });
+    noise(d, r, { at: 0.003, decay: 0.08, gain: 0.25, f0: 2800, f1: 500 });
+    metal(d, r, { at: 0.010, freqs: [2600, 4000, 5600], decay: 0.010, gain: 0.25 });
+    noise(d, r, { at: 0.018, attack: 0.008, decay: 0.25, gain: 0.09, f0: 1500, f1: 350 });
+    echoes(d, [[0.08, 0.16], [0.19, 0.07, 1300]]);
+    casing(d, r, 0.38 + r() * 0.2);
+    return finish(d, 2.2);
+  },
+  // a big-bore steel service pistol: rounder and heavier, with the hammer slapping home
+  service: r => {
+    const d = new Float32Array(SR * 0.95);
+    crack(d, r, { gain: 0.45, width: 0.00035 });
+    noise(d, r, { decay: 0.036, gain: 1, f0: 7500, f1: 1000, ftau: 0.014 });
+    tone(d, r, { f0: 145, f1: 46, decay: 0.07, gain: 0.95 });
+    noise(d, r, { at: 0.004, decay: 0.14, gain: 0.28, f0: 1900, f1: 350 });
+    metal(d, r, { at: 0.011, freqs: [1700, 2900, 4300], decay: 0.014, gain: 0.3 });
+    metal(d, r, { at: 0.05 + r() * 0.01, freqs: [1500, 2600, 3900], decay: 0.012, gain: 0.22 });
+    noise(d, r, { at: 0.02, attack: 0.012, decay: 0.36, gain: 0.12, f0: 1200, f1: 260 });
+    echoes(d, [[0.09, 0.2], [0.22, 0.09, 1100]]);
+    casing(d, r, 0.45 + r() * 0.2);
+    return finish(d, 2.4);
+  },
+  // a magnum semi-auto hand cannon: enormous blast out of the brake, deep body, long tail
+  handcannon: r => {
+    const d = new Float32Array(SR * 1.4);
+    crack(d, r, { gain: 1.1, width: 0.00035 });
+    noise(d, r, { decay: 0.07, gain: 1.35, f0: 9000, f1: 700, ftau: 0.02 });
+    noise(d, r, { at: 0.001, decay: 0.03, gain: 0.6, type: 'hp', f0: 3500 });   // the brake's side blast
+    tone(d, r, { f0: 115, f1: 32, decay: 0.16, gain: 1.3 });
+    noise(d, r, { at: 0.005, decay: 0.24, gain: 0.38, f0: 1500, f1: 220 });
+    metal(d, r, { at: 0.016, freqs: [1300, 2200, 3500, 5000], decay: 0.02, gain: 0.3 });
+    noise(d, r, { at: 0.03, attack: 0.03, decay: 0.8, gain: 0.2, f0: 1200, f1: 200 });
+    echoes(d, [[0.14, 0.26, 1300], [0.36, 0.13, 900]]);
+    casing(d, r, 0.6 + r() * 0.2);
+    return finish(d, 3.2);
+  },
+  // the machine pistol: a light, fast, high snap (it fires very quickly, so it is short)
+  mpistol: r => {
+    const d = new Float32Array(SR * 0.28);
+    crack(d, r, { gain: 0.45, width: 0.00026 });
+    noise(d, r, { decay: 0.018, gain: 1, f0: 10500, f1: 1900, ftau: 0.008 });
+    tone(d, r, { f0: 240, f1: 85, decay: 0.025, gain: 0.55 });
+    metal(d, r, { at: 0.006, freqs: [2900, 4400, 6100], decay: 0.006, gain: 0.25 });
+    noise(d, r, { at: 0.01, attack: 0.006, decay: 0.1, gain: 0.07, f0: 1600, f1: 400 });
+    echoes(d, [[0.06, 0.1]]);
+    return finish(d, 2);
+  },
+  // the snub revolver: a short barrel means more of the powder burns in the air - flat, loud, slappy
+  snub: r => {
+    const d = new Float32Array(SR * 1.0);
+    crack(d, r, { gain: 0.6, width: 0.0004 });
+    noise(d, r, { decay: 0.055, gain: 1.35, f0: 7000, f1: 1200, ftau: 0.02 });
+    tone(d, r, { f0: 160, f1: 50, decay: 0.07, gain: 0.85 });
+    noise(d, r, { at: 0.003, decay: 0.16, gain: 0.32, f0: 2200, f1: 380 });
+    noise(d, r, { at: 0.02, attack: 0.012, decay: 0.45, gain: 0.14, f0: 1200, f1: 260 });
+    echoes(d, [[0.09, 0.2], [0.24, 0.09, 1000]]);
+    return finish(d, 2.8);
+  },
+  // the long hunting revolver: deep magnum boom, rolling echo, then the hammer cocked back
+  magnum: r => {
+    const d = new Float32Array(SR * 1.5);
+    crack(d, r, { gain: 1.1, width: 0.0003 });
+    noise(d, r, { decay: 0.06, gain: 1.2, f0: 9000, f1: 750, ftau: 0.02 });
+    tone(d, r, { f0: 115, f1: 34, decay: 0.15, gain: 1.25 });
+    noise(d, r, { at: 0.005, decay: 0.26, gain: 0.32, f0: 1500, f1: 220 });
+    noise(d, r, { at: 0.03, attack: 0.03, decay: 0.9, gain: 0.2, f0: 1100, f1: 200 });
+    echoes(d, [[0.2, 0.26, 1100], [0.52, 0.13, 750]]);
+    const k = 0.95 + r() * 0.06;
+    metal(d, r, { at: k, freqs: [2200, 3600], decay: 0.006, gain: 0.12 }); metal(d, r, { at: k + 0.05, freqs: [2700, 4200, 5900], decay: 0.008, gain: 0.16 });
+    return finish(d, 3);
+  },
+  // the sawn-off: a huge flat boom from short barrels, then nothing but ringing
+  sawnoff: r => {
+    const d = new Float32Array(SR * 1.2);
+    crack(d, r, { gain: 0.7, width: 0.0006 });
+    noise(d, r, { decay: 0.09, gain: 1.45, f0: 5500, f1: 420, ftau: 0.025 });
+    tone(d, r, { f0: 88, f1: 28, decay: 0.18, gain: 1.25 });
+    noise(d, r, { at: 0.003, decay: 0.3, gain: 0.45, f0: 420, f1: 130 });
+    noise(d, r, { at: 0.03, attack: 0.02, decay: 0.75, gain: 0.2, f0: 950, f1: 190 });
+    metal(d, r, { at: 0.004, freqs: [640, 1500, 2700], decay: 0.06, gain: 0.08 });
+    echoes(d, [[0.12, 0.27], [0.3, 0.13, 850]]);
+    return finish(d, 3.2);
+  },
+  // the lever gun: a rifle crack, then the lever thrown down and back up
+  lever: r => {
+    const d = new Float32Array(SR * 1.15);
+    crack(d, r, { gain: 0.9, width: 0.0003 });
+    noise(d, r, { decay: 0.04, gain: 1, f0: 10000, f1: 1200, ftau: 0.012 });
+    tone(d, r, { f0: 135, f1: 44, decay: 0.08, gain: 0.85 });
+    noise(d, r, { at: 0.005, decay: 0.15, gain: 0.3, f0: 2200, f1: 380 });
+    noise(d, r, { at: 0.02, attack: 0.012, decay: 0.5, gain: 0.15, f0: 1600, f1: 300 });
+    echoes(d, [[0.1, 0.22], [0.25, 0.1, 1000]]);
+    const l = 0.5 + r() * 0.04;
+    metal(d, r, { at: l, freqs: [1900, 3100], decay: 0.008, gain: 0.18 });
+    scrape(d, r, l + 0.02, 0.06, 1800, 0.24); metal(d, r, { at: l + 0.085, freqs: [1300, 2400, 3700], decay: 0.014, gain: 0.32 });
+    casing(d, r, l + 0.1);
+    scrape(d, r, l + 0.2, 0.05, 1600, 0.22); metal(d, r, { at: l + 0.26, freqs: [1000, 1900, 3000, 4400], decay: 0.018, gain: 0.4 });
+    return finish(d, 2.6);
+  },
   minigun: r => {
     const d = new Float32Array(SR * 0.14);
     crack(d, r, { gain: 0.5, width: 0.0003 });

@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.js';
 
 const V3 = THREE.Vector3;
 let LOGO = null;   // the artwork (logos.js), when it's there
-const logosReady = import('./logos.js?v=55').then(m => { LOGO = m; }).catch(() => {});
+const logosReady = import('./logos.js?v=57').then(m => { LOGO = m; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 function canvasTex(w, h, draw) {
@@ -231,8 +231,9 @@ export class Front {
     // the warning stays, small and red, under the logo
     const warn = canvasTex(1024, 160, (c, g) => { g.fillStyle = 'rgba(8,8,8,0.85)'; g.fillRect(0, 0, 1024, 160); g.fillStyle = '#b3120c'; g.fillRect(0, 0, 1024, 6); g.fillStyle = '#e8e2da'; g.font = FONT(34, 800); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('C O N T E N T   W A R N I N G', 512, 44); g.fillStyle = '#bdb6ad'; g.font = FONT(27, 500); g.fillText('Extreme graphic violence, dismemberment, blood and gore, and', 512, 92); g.fillText('realistic injury, including accidental self-injury. Mature audiences only.', 512, 128); });
     this._plate(warn, 1.0, 0.156, 0, e - 0.98, z + 0.2);
-    const items = [['PLAY', () => this.maps()], ['MULTIPLAYER', () => this.onMultiplayer?.()], ['SHOP', () => this.onShop?.()], ['SETTINGS', () => this.onSettings?.()], ['HOW TO PLAY', () => this.onHelp?.()]];
-    items.forEach(([label, act], i) => this._button(label, 0.95, 0, e + 0.02 - i * 0.2, z, act));
+    const items = [['PLAY', () => this.maps()], ...(this.onBrawl ? [['STREET BRAWL', () => this.onBrawl()]] : []), ['MULTIPLAYER', () => this.onMultiplayer?.()], ['SHOP', () => this.onShop?.()], ['SETTINGS', () => this.onSettings?.()], ['HOW TO PLAY', () => this.onHelp?.()]];
+    const gap = items.length > 5 ? 0.17 : 0.2;
+    items.forEach(([label, act], i) => this._button(label, 0.95, 0, e + 0.06 - i * gap, z, act));
     this.fadeTo = 0;
   }
 

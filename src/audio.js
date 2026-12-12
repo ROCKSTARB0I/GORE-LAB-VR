@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=55';
+import { buffers, warm } from './sfxgen.js?v=57';
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -71,7 +71,7 @@ function play(name, pos, vol = 1, rate = 1, jitter = 0.05) {
   src.connect(g).connect(pos ? spatial(pos) : fxOut); src.start();
   return src;
 }
-const GUN_SOUND = { pistol: 'pistol', revolver: 'revolver', smg: 'smg', rifle: 'rifle', shotgun: 'shotgun', sniper: 'sniper', minigun: 'minigun', launcher: 'launcher', rocket: 'rocket', crossbow: 'crossbow' };
+const GUN_SOUND = { pistol: 'pistol', revolver: 'revolver', smg: 'smg', rifle: 'rifle', shotgun: 'shotgun', sniper: 'sniper', minigun: 'minigun', launcher: 'launcher', rocket: 'rocket', crossbow: 'crossbow', pocket: 'pocket', service: 'service', handcannon: 'handcannon', mpistol: 'mpistol', snub: 'snub', magnum: 'magnum', sawnoff: 'sawnoff', lever: 'lever' };
 let sawLoops = null, flameLoop = null;
 // ---- the chainsaw: a set of engine recordings in sfx/chainsaw/ (pull, start, idle,
 // rev up, full revs, under load, rev down, stop) crossfaded by what the saw is doing
@@ -523,6 +523,85 @@ function loudness(id) {
   return cueLoud[id] = most;
 }
 const lastCue = {};
+// The club's sound system (music/club/club.json): one track at a time, played out of
+// the map's speakers (each a real source in the room: walls muffle it, the far end of
+// the building hears the thump), with a beat clock the lights and dancers follow.
+const CLUB = { metaP: null, list: [], src: null, g: null, emits: [], tr: null, t0: 0, i: -1, want: false };
+function clubMeta() {
+  return CLUB.metaP ??= fetch('music/club/club.json').then(r => r.ok ? r.json() : null).then(j => {
+    const all = Array.isArray(j) ? j : [...(j?.tracks ?? []), ...(j?.fight ? [].concat(j.fight).map(t => ({ ...t, fight: true })) : [])];
+    CLUB.list = all.filter(t => t?.file); return CLUB.list;
+  }).catch(() => (CLUB.list = []));
+}
+const clubBuf = f => { if (!CLUB.bufs) CLUB.bufs = new Map(); if (!CLUB.bufs.has(f)) CLUB.bufs.set(f, fetch('music/club/' + f).then(r => r.ok ? r.arrayBuffer() : null).then(b => b && ac.decodeAudioData(b)).catch(() => null)); return CLUB.bufs.get(f); };
+const isFight = t => t.fight || /fight|brawl|street/i.test(t.name + ' ' + t.file);
+export const club = {
+  // the techno sets (not the street-fight track)
+  async sets() { await clubMeta(); return CLUB.list.filter(t => !isFight(t)); },
+  async fightTrack() { await clubMeta(); return CLUB.list.find(isFight) ?? null; },
+  // start the club's music out of n speakers (i: which set; it loops)
+  async start(n, i = -1) {
+    if (!ac) return; CLUB.want = true;
+    const sets = await this.sets(); if (!sets.length || !CLUB.want) return;
+    const k = i >= 0 ? i % sets.length : Math.floor(Math.random() * sets.length), tr = sets[k];
+    const b = await clubBuf(tr.file); if (!b || !CLUB.want) return;
+    this.stop(0.05);
+    CLUB.want = true;
+    if (!CLUB.emits.length || CLUB.emits.length !== n) {
+      for (const e of CLUB.emits) e.node.disconnect?.();
+      CLUB.emits = Array.from({ length: n }, () => sfx.emitter({ ref: 4.5, far: 46 })).filter(Boolean);
+    }
+    const src = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + 0.05;
+    src.buffer = b;
+    const ls = tr.loopStart ?? 0, le = tr.loopEnd ?? b.duration;
+    if (le > ls) { src.loop = true; src.loopStart = ls; src.loopEnd = le; }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime((tr.gain ?? 1) * mVol * 1.1, t + 1.2);
+    src.connect(g); for (const e of CLUB.emits) g.connect(e.node);
+    src.start(t);
+    Object.assign(CLUB, { src, g, tr, t0: t, i: k });
+  },
+  stop(fade = 0.6) {
+    CLUB.want = false;
+    if (!CLUB.src || !ac) return;
+    const { src, g } = CLUB, t = ac.currentTime;
+    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + fade);
+    try { src.stop(t + fade + 0.05); } catch { /* done */ }
+    CLUB.src = null; CLUB.tr = null;
+  },
+  // the street-fight track for a brawl: ordinary music (no speakers), through the music volume
+  async fight(on) {
+    CLUB.fightWant = on;
+    if (CLUB.fsrc) { const { fsrc, fg } = CLUB, t = ac.currentTime; CLUB.fsrc = null; fg.gain.setTargetAtTime(0, t, 0.3); try { fsrc.stop(t + 1.5); } catch { /* done */ } }
+    if (!on || !ac) return false;
+    const tr = await this.fightTrack(); if (!tr || !CLUB.fightWant) return false;
+    const b = await clubBuf(tr.file); if (!b || !CLUB.fightWant || CLUB.fsrc) return !!b;
+    ensureMusic();
+    const src = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + 0.05;
+    src.buffer = b; const ls = tr.loopStart ?? 0, le = tr.loopEnd ?? b.duration;
+    if (le > ls) { src.loop = true; src.loopStart = ls; src.loopEnd = le; }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(tr.gain ?? 1, t + 0.8);
+    src.connect(g).connect(musicGain); src.start(t);
+    CLUB.fsrc = src; CLUB.fg = g;
+    return true;
+  },
+  get on() { return !!CLUB.src; },
+  get name() { return CLUB.tr?.name ?? ''; },
+  get index() { return CLUB.i; },
+  // place the speakers (and how many walls are between each and you) every frame
+  update(spk, occl) {
+    CLUB.emits.forEach((e, i) => spk[i] && e.update(spk[i], occl?.[i] ?? 0));
+    if (CLUB.src && ac.currentTime > CLUB.t0 + 1.3) CLUB.g.gain.setTargetAtTime((CLUB.tr.gain ?? 1) * mVol * 1.1, ac.currentTime, 0.2);   // follows the music volume
+  },
+  // where we are in the music: { bpm, phase 0..1 through the beat, bar: beats so far }
+  beat() {
+    const tr = CLUB.tr; if (!tr || !ac) return null;
+    let p = ac.currentTime - CLUB.t0; if (p < 0) return null;
+    const ls = tr.loopStart ?? 0, le = tr.loopEnd ?? CLUB.src.buffer.duration;
+    if (CLUB.src.loop && p > le) p = ls + (p - ls) % (le - ls);
+    const bpm = tr.bpm ?? 126, b = Math.max(0, (p - (tr.firstBeat ?? 0)) * bpm / 60);
+    return { bpm, phase: b % 1, bar: Math.floor(b) };
+  },
+};
 export const audioCtx = () => ctx();
 sfx.reverb = cfg => {
   verbWant = cfg;

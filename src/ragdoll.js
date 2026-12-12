@@ -2,12 +2,12 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=55';
-import { Vitals } from './vitals.js?v=55';
-import { Peel } from './skin.js?v=55';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=55';
-import { ANATOMY } from './insides.js?v=55';
-import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=55';
+import { Particle, HALF, segSeg } from './physics.js?v=57';
+import { Vitals } from './vitals.js?v=57';
+import { Peel } from './skin.js?v=57';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=57';
+import { ANATOMY } from './insides.js?v=57';
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=57';
 
 // rest pose, facing +Z
 const REST = {
@@ -20,7 +20,51 @@ const REST = {
   rKnee: [0.11, 0.52, 0.02], rFoot: [0.12, 0.07, 0],
 };
 // Held poses for townsfolk (body space: x right, y up, z forward), blended in by poseK.
+// The club's beat (set by the game from the music each frame): dancers move on it.
+export const BEAT = { phase: 0, n: 0 };
+// bounce: down on the beat, up between; every upper-body part drops with it, knees bend
+const bounce = (n, k = 1) => {
+  const dn = Math.pow(0.5 + 0.5 * Math.cos(BEAT.phase * Math.PI * 2), 1.6) * k;
+  const R = REST[n]; if (!R) return null;
+  if (n === 'lKnee' || n === 'rKnee') return [R[0], R[1] - 0.03 * dn, R[2] + 0.07 * dn];
+  if (n.endsWith('Foot')) return null;
+  return [R[0], R[1] - 0.055 * dn - (n === 'head' ? 0.02 * dn : 0), R[2] + (n === 'head' ? 0.05 * dn : 0)];
+};
+const beatT = () => BEAT.n + BEAT.phase;
+const DANCE = {
+  // a fist pumped up on every beat
+  pump: n => { const dn = 0.5 + 0.5 * Math.cos(BEAT.phase * Math.PI * 2);
+    if (n === 'rHand') return [0.17, 1.62 + 0.33 * dn, 0.18]; if (n === 'rElbow') return [0.3, 1.5 + 0.12 * dn, 0.06];
+    if (n === 'lHand') return [-0.24, 1.0 - 0.05 * dn, 0.16]; return bounce(n); },
+  // hands in front, swaying over two beats
+  sway: n => { const s = Math.sin(beatT() * Math.PI);
+    if (n === 'lHand') return [-0.2 + 0.13 * s, 1.24 + 0.06 * Math.abs(s), 0.3]; if (n === 'rHand') return [0.2 + 0.13 * s, 1.24 + 0.06 * Math.abs(s), 0.3];
+    if (n === 'lElbow') return [-0.27 + 0.07 * s, 1.14, 0.14]; if (n === 'rElbow') return [0.27 + 0.07 * s, 1.14, 0.14];
+    const b = bounce(n, 0.6); if (b && !/Knee/.test(n)) b[0] += (n === 'pelvis' ? -0.035 : 0.03) * s; return b; },
+  // both hands up, waving
+  up: n => { const s = Math.sin(beatT() * Math.PI);
+    if (n === 'lHand') return [-0.27 + 0.07 * s, 1.95, 0.08]; if (n === 'rHand') return [0.27 + 0.07 * s, 1.95, 0.08];
+    if (n === 'lElbow') return [-0.33, 1.66, 0.04]; if (n === 'rElbow') return [0.33, 1.66, 0.04]; return bounce(n); },
+  // running man: arms swinging, alternate beats
+  shuffle: n => { const s = Math.sin(beatT() * Math.PI);
+    if (n === 'lHand') return [-0.17, 1.12 + 0.1 * s, 0.24 + 0.16 * s]; if (n === 'rHand') return [0.17, 1.12 - 0.1 * s, 0.24 - 0.16 * s];
+    if (n === 'lElbow') return [-0.27, 1.12, 0.02 + 0.08 * s]; if (n === 'rElbow') return [0.27, 1.12, 0.02 - 0.08 * s];
+    if (n === 'lKnee') return [-0.1, 0.56, 0.06 + 0.07 * Math.max(0, s)]; if (n === 'rKnee') return [0.1, 0.56, 0.06 + 0.07 * Math.max(0, -s)];
+    return bounce(n, 0.8); },
+};
 const POSES = {
+  pump: DANCE.pump, sway: DANCE.sway, up: DANCE.up, shuffle: DANCE.shuffle,
+  // the DJ: a hand holding the headphones to one ear, the other on the mixer
+  dj: (n, t) => { if (n === 'lHand') return [-0.15, 1.7, -0.01]; if (n === 'lElbow') return [-0.33, 1.58, 0.06];
+    if (n === 'rHand') return [0.08 + Math.sin(t * 1.1) * 0.1, 1.03, 0.42 + Math.sin(t * 0.7) * 0.04]; if (n === 'rElbow') return [0.24, 1.13, 0.16];
+    return bounce(n, 0.7); },
+  // behind the bar: wiping it down
+  wipe: (n, t) => { if (n === 'rHand') return [0.1 + Math.sin(t * 3.2) * 0.12, 1.0, 0.46 + Math.cos(t * 3.2) * 0.05]; if (n === 'rElbow') return [0.24, 1.1, 0.2];
+    if (n === 'lHand') return [-0.14, 1.0, 0.4]; if (n === 'lElbow') return [-0.24, 1.1, 0.16]; return null; },
+  // the bouncer: arms folded
+  folded: n => ({ lHand: [0.13, 1.24, 0.2], rHand: [-0.13, 1.27, 0.22], lElbow: [-0.25, 1.2, 0.14], rElbow: [0.25, 1.22, 0.14] })[n],
+  // a drink to the mouth
+  drink: (n, t) => { const up = Math.max(0, Math.sin(t * 0.6)) > 0.85; if (n === 'rHand') return up ? [0.05, 1.6, 0.16] : [0.12, 1.08, 0.4]; if (n === 'rElbow') return [0.24, up ? 1.32 : 1.12, 0.16]; return null; },
   handsUp: (n, t) => ({ lHand: [-0.22, 1.97 + Math.sin(t * 19) * 0.008, 0.06], rHand: [0.22, 1.97 + Math.sin(t * 17 + 1) * 0.008, 0.06], lElbow: [-0.33, 1.67, 0.02], rElbow: [0.33, 1.67, 0.02], head: [0, 1.67, -0.02] })[n],
   cower: (n, t) => ({
     head: [0, 1.0, 0.3], neck: [0, 0.94, 0.24], chest: [0, 0.8, 0.22], lSh: [-0.18, 0.9, 0.2], rSh: [0.18, 0.9, 0.2],
@@ -32,7 +76,28 @@ const POSES = {
   browse: (n, t) => ({ rHand: [0.12 + Math.sin(t * 0.7) * 0.06, 1.28 + Math.sin(t * 0.5) * 0.08, 0.44], rElbow: [0.22, 1.14, 0.2], head: [0.02, 1.65, 0.07] })[n],   // reaching along a shelf
   pay: (n, t) => ({ rHand: [0.07, 1.1, 0.42], rElbow: [0.21, 1.08, 0.16], lHand: [-0.05, 1.12, 0.36], lElbow: [-0.2, 1.08, 0.12] })[n],
   phone: (n, t) => ({ rHand: [0.07, 1.3, 0.3], rElbow: [0.2, 1.08, 0.1], lHand: [-0.02, 1.27, 0.3], lElbow: [-0.18, 1.07, 0.1], head: [0, 1.65, 0.07] })[n],
+  // sat on a sofa: the seat is about 0.45 m up, the root is the backside, feet out in front
+  sit: (n, t) => sitPose(n, t, 0), sitdrink: (n, t) => sitPose(n, t, 1), sitchat: (n, t) => sitPose(n, t, 2),
+  // leaning on the balcony rail, forearms on it, looking down at the floor
+  rail: (n, t) => ({ lHand: [-0.17, 1.08, 0.5], rHand: [0.17, 1.08, 0.5], lElbow: [-0.27, 1.07, 0.25], rElbow: [0.27, 1.07, 0.25], chest: [0, 1.25, 0.24], neck: [0, 1.43, 0.17], head: [0, 1.58, 0.27 + Math.sin(t * 0.4) * 0.02] })[n],
+  // at a washbasin: hands in the sink, looking at the mirror now and then
+  sink: (n, t) => ({ lHand: [-0.09 + Math.sin(t * 5) * 0.03, 0.9, 0.42], rHand: [0.09 - Math.sin(t * 5) * 0.03, 0.9, 0.42], lElbow: [-0.24, 1.03, 0.2], rElbow: [0.24, 1.03, 0.2], chest: [0, 1.27, 0.17], head: [0, 1.62, Math.sin(t * 0.3) > 0.4 ? 0.06 : 0.16] })[n],
+  // talking: one hand making the point
+  chat: (n, t) => { const g = Math.sin(t * 2.3) * Math.max(0, Math.sin(t * 0.37));
+    if (n === 'rHand') return [0.16 + g * 0.06, 1.16 + g * 0.1, 0.34]; if (n === 'rElbow') return [0.25, 1.1, 0.12]; if (n === 'head') return [Math.sin(t * 0.5) * 0.03, 1.68, 0.03]; return null; },
 };
+function sitPose(n, t, act) {
+  const L = { pelvis: [0, 0.56, -0.04], lHip: [-0.1, 0.53, 0], rHip: [0.1, 0.53, 0], lKnee: [-0.13, 0.53, 0.42], rKnee: [0.13, 0.53, 0.42], lFoot: [-0.15, 0.07, 0.5], rFoot: [0.15, 0.07, 0.5] }[n];
+  if (L) return L;
+  const up = act === 1 && Math.sin(t * 0.55) > 0.82, g = act === 2 ? Math.sin(t * 2.1) * Math.max(0, Math.sin(t * 0.33)) : 0;
+  switch (n) {
+    case 'lHand': return [-0.16, 0.62, 0.3];
+    case 'lElbow': return [-0.24, 0.8, 0.06];
+    case 'rHand': return up ? [0.05, 1.18, 0.12] : act === 1 ? [0.18, 0.78, 0.32] : [0.16 + g * 0.06, 0.66 + g * 0.16, 0.3 + g * 0.05];
+    case 'rElbow': return up ? [0.22, 0.92, 0.1] : [0.24, 0.8, 0.06];
+  }
+  const R = REST[n]; return R ? [R[0], R[1] - 0.42, R[2] - 0.05 + (n === 'head' ? 0.04 : 0)] : null;
+}
 const RADIUS = { head: 0.11, neck: 0.07, chest: 0.1, pelvis: 0.1, lFoot: 0.06, rFoot: 0.06 };
 const TORSO = ['neck', 'chest', 'lSh', 'rSh', 'pelvis', 'lHip', 'rHip'];
 // [name, proximal, distal, radius, hit points, is leg]
@@ -107,6 +172,54 @@ function shapedTorso(y0 = -0.3, y1 = 0.3, x0 = -1, x1 = 1, sx = 0, sy = 0, wf = 
   return g;
 }
 const realTorsoGeo = shapedTorso();
+// A bare, muscled trunk for the street fighters: pecs, abs, obliques, the spine groove and
+// shoulder blades shaded into a picture that wraps the torso (u: round from the right side,
+// front at 0.25, left 0.5, back 0.75; v: hips at the bottom, collar at the top).
+let _muscleTex = null;
+function muscleTex() {
+  if (_muscleTex) return _muscleTex;
+  const W = 1024, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = 'rgb(232,232,232)'; g.fillRect(0, 0, W, H);
+  const X = u => u * W, Y = ty => (1 - (ty + 0.3) / 0.6) * H;   // ty = torso y (-0.3 .. 0.3)
+  const soft = (fn, col, blur, lw) => { g.save(); g.filter = `blur(${blur}px)`; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round'; fn(); g.restore(); };
+  const fx = 0.25 * W, bx = 0.75 * W, sx = W / 3.3;   // front and back centres, px per metre-ish across
+  // pecs: a heavy shadow under each, lighter over the top
+  for (const m of [-1, 1]) {
+    soft(() => { g.beginPath(); g.ellipse(fx + m * 0.085 * sx * 3, Y(0.12), 0.1 * sx * 3, 0.07 * H * 1.6, 0, 0, Math.PI * 2); g.fill(); }, 'rgba(255,255,255,0.55)', 14, 0);
+    soft(() => { g.beginPath(); g.moveTo(fx + m * 0.01 * sx * 3, Y(0.07)); g.quadraticCurveTo(fx + m * 0.1 * sx * 3, Y(0.02), fx + m * 0.19 * sx * 3, Y(0.13)); g.stroke(); }, 'rgba(120,96,84,0.75)', 6, 14);
+    // nipples
+    soft(() => { g.beginPath(); g.arc(fx + m * 0.105 * sx * 3, Y(0.085), 7, 0, Math.PI * 2); g.fill(); }, 'rgba(140,90,80,0.7)', 2, 0);
+    // serratus / obliques down the sides
+    for (let i = 0; i < 3; i++) soft(() => { g.beginPath(); g.moveTo(fx + m * 0.17 * sx * 3, Y(0.02 - i * 0.045)); g.lineTo(fx + m * 0.135 * sx * 3, Y(-0.005 - i * 0.045)); g.stroke(); }, 'rgba(130,104,92,0.5)', 4, 6);
+    soft(() => { g.beginPath(); g.moveTo(fx + m * 0.15 * sx * 3, Y(-0.12)); g.quadraticCurveTo(fx + m * 0.1 * sx * 3, Y(-0.22), fx + m * 0.035 * sx * 3, Y(-0.29)); g.stroke(); }, 'rgba(120,96,84,0.6)', 6, 10);   // the V at the hips
+    // collarbones
+    soft(() => { g.beginPath(); g.moveTo(fx + m * 0.02 * sx * 3, Y(0.255)); g.quadraticCurveTo(fx + m * 0.09 * sx * 3, Y(0.27), fx + m * 0.17 * sx * 3, Y(0.255)); g.stroke(); }, 'rgba(130,104,92,0.45)', 4, 7);
+    // shoulder blades and lats on the back
+    soft(() => { g.beginPath(); g.ellipse(bx + m * 0.09 * sx * 3, Y(0.15), 0.06 * sx * 3, 0.1 * H, m * 0.3, 0, Math.PI * 2); g.stroke(); }, 'rgba(130,104,92,0.4)', 8, 9);
+    soft(() => { g.beginPath(); g.moveTo(bx + m * 0.17 * sx * 3, Y(0.12)); g.quadraticCurveTo(bx + m * 0.12 * sx * 3, Y(-0.05), bx + m * 0.05 * sx * 3, Y(-0.2)); g.stroke(); }, 'rgba(130,104,92,0.35)', 10, 12);
+  }
+  // sternum and the line down the middle of the abs
+  soft(() => { g.beginPath(); g.moveTo(fx, Y(0.2)); g.lineTo(fx, Y(-0.18)); g.stroke(); }, 'rgba(120,96,84,0.6)', 4, 7);
+  // six-pack: three rows of blocks, lit on top, shadowed under
+  for (let r = 0; r < 3; r++) for (const m of [-1, 1]) {
+    const cy = 0.005 - r * 0.062, cx = fx + m * 0.045 * sx * 3;
+    soft(() => { g.beginPath(); g.ellipse(cx, Y(cy), 0.038 * sx * 3, 0.024 * H * 1.4, 0, 0, Math.PI * 2); g.fill(); }, 'rgba(255,255,255,0.5)', 6, 0);
+    soft(() => { g.beginPath(); g.moveTo(cx - 0.035 * sx * 3, Y(cy - 0.03)); g.quadraticCurveTo(cx, Y(cy - 0.036), cx + 0.035 * sx * 3, Y(cy - 0.03)); g.stroke(); }, 'rgba(120,96,84,0.55)', 3, 5);
+  }
+  soft(() => { g.beginPath(); g.ellipse(fx, Y(-0.2), 6, 9, 0, 0, Math.PI * 2); g.fill(); }, 'rgba(90,66,58,0.8)', 2, 0);   // navel
+  // spine groove down the back
+  soft(() => { g.beginPath(); g.moveTo(bx, Y(0.26)); g.lineTo(bx, Y(-0.27)); g.stroke(); }, 'rgba(120,96,84,0.55)', 6, 10);
+  // a few scars and skin tone noise
+  const im = g.getImageData(0, 0, W, H), d = im.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 10; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(im, 0, 0);
+  soft(() => { g.beginPath(); g.moveTo(fx + 0.12 * sx * 3, Y(-0.05)); g.lineTo(fx + 0.19 * sx * 3, Y(-0.09)); g.stroke(); }, 'rgba(200,150,140,0.6)', 1, 3);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping; t.repeat.set(1 / 3, 0.5);
+  return (_muscleTex = t);
+}
+const wrapMat = new THREE.MeshLambertMaterial({ color: 0xe4ddcf });   // fighters' hand wraps
 const realUpperGeo = shapedTorso(-0.04, 0.3, -1, 1, 0, -0.13), realLowerGeo = shapedTorso(-0.3, -0.06, -1, 1, 0, 0.18);
 const realHalfR = shapedTorso(-0.3, 0.3, 0, 1, -0.1, 0), realHalfL = shapedTorso(-0.3, 0.3, -1, 0, 0.1, 0);
 
@@ -213,6 +326,59 @@ const realHair = merge([
   new THREE.SphereGeometry(0.121, 18, 8, 0, Math.PI * 2, 0, 0.78),
   new THREE.SphereGeometry(0.12, 14, 8, Math.PI + 0.35, Math.PI - 0.7, 0.7, 1.05),
 ]);
+// Women's hair: a shell round the back and sides of the head from the crown down, flattening
+// against the back of the neck as it falls and curling under a little at the ends
+// (u: round the head from one side of the face to the other; v: crown to tips).
+function fallingHair(len, spread, flat = 0.7, sw = 0) {
+  const NU = 26, NV = 10, pos = [], uv = [], idx = [];
+  for (let j = 0; j <= NV; j++) {
+    const v = j / NV, y = 0.04 - len * v, open = spread * (1 - 0.12 * v);
+    const rx = 0.127 + 0.012 * Math.sin(v * Math.PI) + sw * v, rz = (0.127 + 0.008 * Math.sin(v * Math.PI)) * (1 - (1 - flat) * Math.min(1, v * 1.6)), cz = -0.018 * Math.min(1, v * 1.5);
+    const tip = v > 0.85 ? (v - 0.85) / 0.15 : 0;
+    for (let i = 0; i <= NU; i++) {
+      const a = Math.PI - open + 2 * open * i / NU, edge = Math.min(i, NU - i) / NU;   // a = 0 is the face
+      const k = 1 - 0.07 * tip - (edge < 0.08 ? (0.08 - edge) * 0.6 : 0);
+      pos.push(Math.sin(a) * rx * k, y + 0.012 * tip, Math.cos(a) * rz * k + cz);
+      uv.push(i / NU, v);
+    }
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + NU + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const hairCap = () => new THREE.SphereGeometry(0.127, 20, 9, 0, Math.PI * 2, 0, 0.86);
+const FEM_HAIR = [
+  merge([hairCap(), fallingHair(0.33, 1.95, 0.62, 0.012)]),                                   // long
+  merge([hairCap(), fallingHair(0.16, 2.15, 0.9, 0.01)]),                                     // bob
+  merge([hairCap(), placed(new THREE.SphereGeometry(1, 10, 6), 0, 0.05, -0.12, 0, 0, 0, 0.032, 0.032, 0.03),
+    placed(new THREE.CylinderGeometry(0.034, 0.01, 0.26, 10, 4).translate(0, -0.13, 0), 0, 0.05, -0.132, 0.1, 0, 0)]),   // ponytail
+  merge([hairCap(), placed(new THREE.SphereGeometry(1, 12, 8), 0, 0.085, -0.095, 0, 0, 0, 0.056, 0.05, 0.05)]),          // bun
+];
+// A woman's trunk: the same frame as a man's (so wounds and cuts still land on it) but with a
+// narrower waist, fuller hips and the bust shaped into the front of it: one smooth surface.
+function femW(y) {
+  const u = (y + 0.3) / 0.6, w = torsoHalfW(y);
+  return w * (1 - 0.1 * Math.exp(-(((u - 0.36) / 0.13) ** 2)) + 0.06 * Math.exp(-(((u - 0.06) / 0.12) ** 2)) - 0.05 * Math.max(0, (u - 0.7) / 0.3));
+}
+const femTorsoGeo = (() => {
+  const g = shapedTorso(-0.3, 0.3, -1, 1, 0, 0, femW, torsoHalfD), P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    if (z <= 0) continue;
+    const front = Math.min(1, z / 0.08), lobe = q => Math.exp(-(((x - q) / 0.058) ** 2) - (((y - 0.085) / (y < 0.085 ? 0.05 : 0.075)) ** 2));
+    const b = Math.max(lobe(-0.072), lobe(0.072)) + 0.7 * Math.min(lobe(-0.072), lobe(0.072));   // two, softly joined
+    P.setZ(i, z + 0.034 * b * front ** 2);
+  }
+  g.computeVertexNormals(); return g;
+})();
+let femSeat = null;
+// a woman's frame: narrower shoulders, wider hips, a little shorter
+const FREST = Object.fromEntries(Object.entries(REST).map(([k, [x, y, z]]) => [k,
+  [/Sh$|Elbow/.test(k) ? x * 0.9 : /Hand/.test(k) ? x * 0.92 : /Hip$|Knee/.test(k) ? x * 1.1 : x, y, z]]));
+const LIPS = [0xb0384a, 0x9c2f3c, 0xc4606a, 0x8a3b4a, 0xb56a68, 0x7a2034];
+const TOPS = [0x1a1a1f, 0xd9d4cc, 0xb02848, 0x2f6f8f, 0x6c3f8f, 0xc98a2a, 0x2a7a5a, 0xe07aa0, 0x3a3f6a];
+const FPANTS = [0x23262e, 0x2e3b52, 0x4a5a78, 0x15151a, 0x5a4636];
 // trousers from the belt down over the tops of the thighs (the seat), so the legs come out of something
 const seatRound = y => y < -0.34 ? 0.82 + 0.18 * Math.sqrt(Math.max(0, 1 - ((y + 0.34) / 0.04) ** 2)) : 1;
 const realSeat = shapedTorso(-0.38, -0.255, -1, 1, 0, 0,
@@ -246,8 +412,9 @@ const faceCache = {};
 // original simple dummies; flip it back if the new look isn't wanted.
 let REAL = true;
 // bruise: 0-3, how badly the face has been beaten (black eyes, cuts, swelling)
-export function faceTex(skin, hair, expr, bruise = 0) {
-  const key = skin + '_' + hair + '_' + expr + '_' + bruise + (REAL ? '_r' : '');
+// fem: 0 for a man, or a lipstick colour for a woman (lashes, liner, finer arched brows, painted lips)
+export function faceTex(skin, hair, expr, bruise = 0, fem = 0) {
+  const key = skin + '_' + hair + '_' + expr + '_' + bruise + (REAL ? '_r' : '') + (fem ? '_f' + fem : '');
   if (faceCache[key]) return faceCache[key];
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
   const g = c.getContext('2d'), cx = 64, LINE = 'rgba(45,22,14,.95)', BLOOD = '#8a0303';
@@ -300,7 +467,13 @@ export function faceTex(skin, hair, expr, bruise = 0) {
     }
     g.fillStyle = 'rgba(80,40,30,.18)'; g.fillRect(x - 8, 50, 16, 4);   // lid shadow
     g.restore();
-    g.strokeStyle = 'rgba(40,18,10,.95)'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(x, 58, 7, 4.6 * open, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+    g.strokeStyle = 'rgba(40,18,10,.95)'; g.lineWidth = fem ? 2.6 : 1.8; g.beginPath(); g.ellipse(x, 58, 7, 4.6 * open, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+    if (fem && open > 0.3) {   // liner flicked out at the corner, lashes, a little shadow on the lid
+      const o = x < cx ? -1 : 1;
+      g.fillStyle = 'rgba(90,50,70,.16)'; g.beginPath(); g.ellipse(x, 53, 8.5, 4, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(20,10,8,.95)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x + o * 6.6, 57); g.lineTo(x + o * 9.6, 54.2); g.stroke();
+      g.lineWidth = 0.9; for (let i = -2; i <= 2; i++) { const a = Math.PI * 1.5 + i * 0.32, ex = x + Math.cos(a) * 7, ey = 58 + Math.sin(a) * 4.6 * open; g.beginPath(); g.moveTo(ex, ey); g.lineTo(ex + Math.cos(a) * 1.6 + o * 0.6, ey - 2.1); g.stroke(); }
+    }
     g.strokeStyle = 'rgba(90,45,30,.35)'; g.lineWidth = 1; g.beginPath(); g.ellipse(x, 58.5, 6.5, 4.2 * open, 0, Math.PI * 0.15, Math.PI * 0.85); g.stroke();
   } : (x, open, pupilY = 0) => {
     g.fillStyle = '#f4f1ea'; g.beginPath(); g.ellipse(x, 58, 6.5, 5 * open, 0, 0, Math.PI * 2); g.fill();
@@ -310,7 +483,8 @@ export function faceTex(skin, hair, expr, bruise = 0) {
   const brow = (x, inner, outer) => {   // inner / outer = height offsets at the nose side and the ear side
     const dir = x < cx ? 1 : -1;
     if (REAL) {
-      g.strokeStyle = BROW; g.lineWidth = 3.4; g.globalAlpha = 0.9;
+      g.strokeStyle = BROW; g.lineWidth = fem ? 2.2 : 3.4; g.globalAlpha = 0.9;
+      if (fem) { g.beginPath(); g.moveTo(x - dir * 9, 47 + outer); g.quadraticCurveTo(x - dir * 2, 41.5 + (inner + outer) / 2, x + dir * 7, 46 + inner); g.stroke(); g.globalAlpha = 1; return; }
       g.beginPath(); g.moveTo(x - dir * 9, 48 + outer); g.quadraticCurveTo(x - dir * 1, 44 + (inner + outer) / 2, x + dir * 7, 47 + inner); g.stroke();
       g.globalAlpha = 1; return;
     }
@@ -323,12 +497,16 @@ export function faceTex(skin, hair, expr, bruise = 0) {
     g.fillStyle = 'rgba(50,20,12,.55)'; for (const nx of [cx - 3.5, cx + 3.5]) { g.beginPath(); g.ellipse(nx, 75, 1.8, 1.1, 0, 0, Math.PI * 2); g.fill(); }
   } else { g.strokeStyle = 'rgba(45,22,14,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, 62); g.lineTo(cx - 3, 73); g.lineTo(cx + 2, 74); g.stroke(); }
   const L = cx - 15, R = cx + 15;
+  if (fem && REAL && expr !== 'dead') {   // a little blusher
+    for (const ex of [cx - 23, cx + 23]) { const gr = g.createRadialGradient(ex, 74, 1, ex, 74, 11); gr.addColorStop(0, 'rgba(215,90,100,.2)'); gr.addColorStop(1, 'rgba(215,90,100,0)'); g.fillStyle = gr; g.beginPath(); g.arc(ex, 74, 11, 0, Math.PI * 2); g.fill(); }
+  }
   if (expr === 'neutral') {
     eye(L, 1); eye(R, 1); brow(L, 0, 0); brow(R, 0, 0);
     if (REAL) {
       // lips: a darker upper lip, fuller lower lip, the line between them
-      g.fillStyle = '#a5625a'; g.beginPath(); g.moveTo(cx - 10, 86); g.quadraticCurveTo(cx - 4, 82.5, cx, 84); g.quadraticCurveTo(cx + 4, 82.5, cx + 10, 86); g.quadraticCurveTo(cx, 87, cx - 10, 86); g.fill();
-      g.fillStyle = '#b8766a'; g.beginPath(); g.moveTo(cx - 9, 86.3); g.quadraticCurveTo(cx, 92, cx + 9, 86.3); g.quadraticCurveTo(cx, 87.2, cx - 9, 86.3); g.fill();
+      const lip = fem ? css(fem) : null;
+      g.fillStyle = lip ?? '#a5625a'; g.beginPath(); g.moveTo(cx - 10, 86); g.quadraticCurveTo(cx - 4, 82.5, cx, 84); g.quadraticCurveTo(cx + 4, 82.5, cx + 10, 86); g.quadraticCurveTo(cx, 87, cx - 10, 86); g.fill();
+      g.fillStyle = lip ?? '#b8766a'; g.beginPath(); g.moveTo(cx - 9, 86.3); g.quadraticCurveTo(cx, fem ? 93 : 92, cx + 9, 86.3); g.quadraticCurveTo(cx, 87.2, cx - 9, 86.3); g.fill();
       g.strokeStyle = 'rgba(60,20,15,.8)'; g.lineWidth = 1.3; g.beginPath(); g.moveTo(cx - 10, 86); g.quadraticCurveTo(cx, 87.4, cx + 10, 86); g.stroke();
     } else { g.strokeStyle = LINE; g.lineWidth = 2.5; g.beginPath(); g.moveTo(cx - 9, 86); g.quadraticCurveTo(cx, 89, cx + 9, 86); g.stroke(); }
   } else if (expr === 'angry') {
@@ -505,11 +683,16 @@ export class Dummy {
     this.onDeath = null;
     this.vit = new Vitals(this);
     this.peels = []; this.strain = 0;
+    this.stg = { vx: 0, vz: 0, lx: 0, lz: 0, a: 0 }; this.fallDir = null;
 
+    // a woman: her own frame, clothes, hair, face and (from the game) a higher voice
+    this.female = !!opts.female; this.fem = this.female ? LIPS[Math.floor(Math.random() * LIPS.length)] : 0;
+    const R = this.R = this.female ? FREST : REST;
+    if (this.female && opts.muscle == null) opts = { ...opts, muscle: 0.86 };
     const c = Math.cos(yaw), s = Math.sin(yaw);
     this.p = {}; this.all = []; this.sticks = [];
-    for (const k in REST) {
-      const [rx, ry, rz] = REST[k];
+    for (const k in R) {
+      const [rx, ry, rz] = R[k];
       const p = new Particle(x + (rx * c + rz * s) * sc, ry * sc, z + (-rx * s + rz * c) * sc, (RADIUS[k] ?? 0.05) * sc, TORSO.includes(k) ? 0.6 : 1);
       p.body = this; p.name = k;
       p.noSelf = k === 'head' || TORSO.includes(k);   // these sit inside the body's own collision shapes
@@ -520,21 +703,30 @@ export class Dummy {
     for (const [a, b, len] of LIMITS) stick(a, b, { len: len * sc, min: true });
 
     this.group = new THREE.Group(); scene.add(this.group);
-    const shirt = opts.shirt ?? SHIRTS[Math.floor(Math.random() * SHIRTS.length)], skin = opts.skin ?? SKIN;
+    const skin = opts.skin ?? SKIN, shirt = opts.shirtless ? skin : opts.shirt ?? (this.female ? TOPS : SHIRTS)[Math.floor(Math.random() * (this.female ? TOPS : SHIRTS).length)];
+    const pants = opts.pants ?? (this.female ? FPANTS[Math.floor(Math.random() * FPANTS.length)] : PANTS);
+    this.shirtless = !!opts.shirtless;
     this.bones = []; this.bone = {};
     for (const [name, a, b, r, hp, leg] of BONES) {
       const st = stick(a, b);
       const bone = { name, a: this.p[a], b: this.p[b], r: r * sc, hp: hp * (opts.tough ?? 1), leg, stick: st, severed: false, mesh: null };
       if (name !== 'head') {
-        const col = leg ? PANTS : (name.includes('Upper') ? shirt : skin);
+        const col = leg ? pants : (name.includes('Upper') ? shirt : skin);
         bone.len = st.len;
         if (REAL) {
-          const [k0, k1, bulge, at] = LIMB_SHAPE[name], r0 = r * sc * k0, r1 = r * sc * k1, L = st.len;
+          const mu = opts.muscle && /Arm|Forearm/.test(name) ? opts.muscle : opts.muscle && !leg ? 1 : opts.muscle ? 1 + (opts.muscle - 1) * 0.6 : 1;   // thicker arms (and legs, a bit)
+          const [k0, k1, bulge0, at] = LIMB_SHAPE[name], bulge = bulge0 * mu * mu, r0 = r * sc * k0 * mu, r1 = r * sc * k1 * (1 + (mu - 1) * 0.6), L = st.len;
           bone.mesh = new THREE.Mesh(taperedLimb(r0, r1, L, bulge * sc, at), new THREE.MeshLambertMaterial({ color: col, map: col === skin ? null : clothTex }));
           bone.shape = [r0, r1, bulge * sc, at, L]; bone.from = 0; bone.to = 1;
           // radius at a point along it (local y), so wounds sit on the skin
           bone.rAt = y => { const t = Math.max(0, Math.min(1, y / L + 0.5)); return r0 + (r1 - r0) * t + bulge * sc * Math.exp(-(((t - at) / 0.22) ** 2)); };
-          if (name.endsWith('Forearm')) { const hand = new THREE.Mesh(realHand[name[0]], bone.mesh.material); hand.position.y = L / 2 + r1 * 0.5; hand.scale.setScalar(sc); bone.mesh.add(hand); bone.extra = hand; }
+          if (name.endsWith('Forearm')) {
+            const hand = new THREE.Mesh(realHand[name[0]], bone.mesh.material); hand.position.y = L / 2 + r1 * 0.5; hand.scale.setScalar(sc); bone.mesh.add(hand); bone.extra = hand;
+            if (opts.wraps) {   // cloth wraps round the wrist and across the knuckles
+              const wr = new THREE.Mesh(new THREE.CylinderGeometry(r1 * 1.14, r1 * 1.2, 0.075 * sc, 12, 1, true), wrapMat); wr.position.y = L / 2 - 0.02 * sc; bone.mesh.add(wr);
+              const kn = new THREE.Mesh(new THREE.CylinderGeometry(r1 * 1.32, r1 * 1.22, 0.07 * sc, 12, 1, true), wrapMat); kn.position.y = 0.06 * sc; kn.scale.set(1.08, 1, 0.62); hand.add(kn);
+            }
+          }
           if (name.endsWith('Shin')) { const shoe = new THREE.Mesh(realShoe, shoeMat); shoe.position.y = L / 2; shoe.scale.setScalar(sc); bone.mesh.add(shoe); bone.extra = shoe; }
         } else bone.mesh = new THREE.Mesh(capsule(r * sc, st.len), new THREE.MeshLambertMaterial({ color: col }));
         this.group.add(bone.mesh);
@@ -543,9 +735,11 @@ export class Dummy {
     }
     this.skin = skin;
     this.hair = opts.hair !== undefined ? opts.hair : HAIR[Math.floor(Math.random() * HAIR.length)];
-    this.headMesh = new THREE.Mesh(headGeo, new THREE.MeshLambertMaterial({ map: faceTex(skin, this.hair, 'neutral') }));
-    this.torsoMesh = new THREE.Mesh(REAL ? realTorsoGeo : torsoGeo, new THREE.MeshLambertMaterial({ color: shirt, map: REAL ? clothTex : null }));
+    this.headMesh = new THREE.Mesh(headGeo, new THREE.MeshLambertMaterial({ map: faceTex(skin, this.hair, 'neutral', 0, this.fem) }));
+    this.torsoMesh = new THREE.Mesh(REAL ? (this.female ? femTorsoGeo : realTorsoGeo) : torsoGeo, new THREE.MeshLambertMaterial({ color: shirt, map: REAL ? (opts.shirtless ? muscleTex() : clothTex) : null }));
     this.headMesh.scale.setScalar(sc); this.torsoMesh.scale.setScalar(sc);
+    if (opts.muscle && !this.female) this.torsoMesh.scale.set(sc * (1 + (opts.muscle - 1) * 0.55), sc, sc * (1 + (opts.muscle - 1) * 0.4));   // broad in the chest
+    if (this.female) this.torsoMesh.scale.set(sc * 0.92, sc, sc * 0.95);
     // a neck you can see (and get a hand round)
     this.neckMesh = new THREE.Mesh(capsule(0.046 * sc, 0.1 * sc), new THREE.MeshLambertMaterial({ color: skin }));
     this.group.add(this.headMesh, this.torsoMesh, this.neckMesh);
@@ -554,10 +748,11 @@ export class Dummy {
       this.faceMesh = new THREE.Mesh(realFace, this.neckMesh.material);
       this.noseMat = new THREE.MeshLambertMaterial({ color: skin, vertexColors: true });   // its own, so it burns with its face
       this.faceMesh.add(new THREE.Mesh(realNose, this.noseMat));
-      this.hairMesh = new THREE.Mesh(realHair, new THREE.MeshLambertMaterial({ color: this.hair ?? 0x2a1b10 }));
+      this.hairMesh = this.female ? new THREE.Mesh(FEM_HAIR[opts.hairStyle ?? Math.floor(Math.random() * FEM_HAIR.length)], new THREE.MeshLambertMaterial({ color: this.hair ?? 0x2a1b10, side: THREE.DoubleSide }))
+        : new THREE.Mesh(realHair, new THREE.MeshLambertMaterial({ color: this.hair ?? 0x2a1b10 }));
       this.hairMesh.visible = this.hair !== null && !opts.armor;
       this.headMesh.add(this.faceMesh, this.hairMesh);
-      const seat = new THREE.Mesh(realSeat, this.bone.lThigh.mesh.material);
+      const seat = new THREE.Mesh(this.female ? (femSeat ??= shapedTorso(-0.38, -0.255, -1, 1, 0, 0, y => femW(Math.max(y, -0.3)) * 1.03 * seatRound(y), y => (torsoHalfD(Math.max(y, -0.3)) + 0.005) * seatRound(y))) : realSeat, this.bone.lThigh.mesh.material);
       this.torsoMesh.add(seat);
       const belt = new THREE.Mesh(realBelt, beltMat);
       belt.position.y = -0.262; belt.scale.set(torsoHalfW(-0.262) + 0.004, 1, torsoHalfD(-0.262) + 0.004);
@@ -582,10 +777,10 @@ export class Dummy {
     this.stumps = [];
     // everything that goes pale, and its healthy colour
     this.skins = new Map([this.headMesh.material, this.neckMesh.material, ...(this.noseMat ? [this.noseMat] : []),
-      ...this.bones.filter(b => b.name.endsWith('Forearm')).map(b => b.mesh.material)].map(m => [m, m.color.clone()]));
+      ...this.bones.filter(b => b.name.endsWith('Forearm') || this.shirtless && b.name.endsWith('UpperArm')).map(b => b.mesh.material), ...(this.shirtless ? [this.torsoMesh.material] : [])].map(m => [m, m.color.clone()]));
     this.soaks = new Map();
     for (const m of [this.torsoMesh, this.headMesh, ...this.bones.filter(b => b.mesh).map(b => b.mesh)]) {
-      const bare = m === this.headMesh || this.bones.some(b => b.mesh === m && b.name.endsWith('Forearm'));
+      const bare = m === this.headMesh || this.bones.some(b => b.mesh === m && (b.name.endsWith('Forearm') || this.shirtless && b.name.endsWith('UpperArm'))) || this.shirtless && m === this.torsoMesh;
       this.soaks.set(m, new Soak(m, m === this.torsoMesh || m === this.headMesh ? -1 : 1, bare ? 1 : 0));
     }
     this.soaks.set(this.neckMesh, new Soak(this.neckMesh, -1, 1));
@@ -695,6 +890,18 @@ export class Dummy {
     }
 
     if (this.state === 'down') {
+      const fd = this.fallDir;
+      if (fd && fd.t < 0.9) {
+        // the reflex: hands out ahead to catch the floor, chin tucked
+        fd.t += h;
+        const k = 0.05 * (1 - fd.t / 0.9), pel = P.pelvis.pos;
+        for (const [hk, sd] of [['lHand', -1], ['rHand', 1]]) {
+          const p = P[hk]; if (p.detached || p.pinned || p.limp) continue;
+          const tx = pel.x + fd.x * 0.55 - fd.z * sd * 0.22, tz = pel.z + fd.z * 0.55 + fd.x * sd * 0.22, ty = Math.max(0.08, Math.min(p.pos.y, pel.y - 0.2));
+          const ex = (tx - p.pos.x) * k, ey = (ty - p.pos.y) * k, ez = (tz - p.pos.z) * k;
+          p.pos.x += ex; p.pos.y += ey; p.pos.z += ez; p.prev.x += ex * 0.8; p.prev.y += ey * 0.85; p.prev.z += ez * 0.8;
+        }
+      }
       this.downT -= h;
       if (this.downT <= 0 && this.canStand() && !this.bleedOut && v.failRise()) this.downT = 1.3 + Math.random() * 1.8;
       if (this.downT <= 0) {
@@ -720,6 +927,13 @@ export class Dummy {
     if (this.state === 'dying') { if (Math.random() < h * 1.5) this.wanderYaw = this.yaw + (Math.random() - 0.5) * 1.2; want = this.wanderYaw; speed = 0.35; }
     else if (this.panic) { if (Math.random() < h * 2) this.wanderYaw = Math.random() * 6.28; want = this.wanderYaw; speed = 2.0; }
     else if (this.goal) { want = Math.atan2(dx, dz); speed = dist > 0.35 ? 1.3 * this.speed * (this.goalSpeed ?? 1) : 0; if (!speed && this.faceYaw != null) want = this.faceYaw; }
+    else if (hostile && this.fight) {   // a fighter: square up, keep range, circle
+      const f = this.fight; want = Math.atan2(player.x - P.pelvis.pos.x, player.z - P.pelvis.pos.z);
+      const pd = Math.hypot(player.x - P.pelvis.pos.x, player.z - P.pelvis.pos.z);
+      if (this.steer && pd > 2.2) want = Math.atan2(this.steer.x - P.pelvis.pos.x, this.steer.z - P.pelvis.pos.z);
+      speed = pd > f.range + 0.15 ? 1.15 * this.speed * (pd > 2.5 ? 1 : 0.6) : pd < f.close ? -0.55 * this.speed : (f.lunge ?? 0) * this.speed;
+      this.strafe = (f.strafe ?? 0) * this.speed * (pd < 2.5 ? 1 : 0);
+    }
     else if (hostile) { want = this.steer ? Math.atan2(this.steer.x - P.pelvis.pos.x, this.steer.z - P.pelvis.pos.z) : Math.atan2(dx, dz); speed = dist > (this.gunner ? 5 : 0.95 * this.s) ? 1.15 * this.speed : 0; }
     else if (!this.hold) {
       this.wanderT -= h;
@@ -738,22 +952,44 @@ export class Dummy {
     if (v.agony > 0) hostile = false;
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     this.root.x += s * speed * h; this.root.z += c * speed * h;
+    const lat = this.fight && hostile ? (this.strafe ?? 0) * this.rise * (1 - Math.min(1, this.stun)) * (1 - 0.6 * lv) : 0;
+    if (lat) { this.root.x += c * lat * h; this.root.z -= s * lat * h; speed = Math.hypot(speed, lat) * Math.sign(speed || 1); }
     // get shoved around rather than rubber-banding back
     this.root.x += (P.pelvis.pos.x - this.root.x) * 0.03; this.root.z += (P.pelvis.pos.z - this.root.z) * 0.03;
     const lim = HALF - 0.5;
     if (Math.abs(this.root.x) > lim || Math.abs(this.root.z) > lim) { this.wanderYaw += Math.PI; this.wanderT = 3; }
     this.root.x = Math.max(-lim, Math.min(lim, this.root.x)); this.root.z = Math.max(-lim, Math.min(lim, this.root.z));
-    // walls and furniture: walk round them, not through
-    for (const b of this.world.boxesNear(this.root.x, this.root.z)) {
-      if (b.max.y < 0.45 || b.min.y > 1.6) continue;
+    // What they're standing on: the floor, a stage, a stair, the floor upstairs. (Knocked off
+    // the balcony they land downstairs and stand up there.)
+    if (!this.fixedBase && !this.seated) {
+      const fy = Math.min(P.lFoot.pos.y, P.rFoot.pos.y) - P.lFoot.r; let fl0 = 0;
+      for (const b of this.world.boxesNear(this.root.x, this.root.z)) if (b.max.y > fl0 && b.max.y <= fy + 0.3 && this.root.x > b.min.x && this.root.x < b.max.x && this.root.z > b.min.z && this.root.z < b.max.z) fl0 = b.max.y;
+      this.base = (this.base ?? 0) + (fl0 - (this.base ?? 0)) * Math.min(1, h * (fl0 > (this.base ?? 0) ? 10 : 30));
+    }
+    // walls and furniture: walk round them, not through (unless sat down on them)
+    let slam = false; const fl = this.base ?? 0;
+    if (!this.seated) for (const b of this.world.boxesNear(this.root.x, this.root.z)) {
+      if (b.max.y < 0.45 + fl || b.min.y > 1.6 + fl) continue;
       const r = 0.22 * this.s, x1 = this.root.x - (b.min.x - r), x2 = b.max.x + r - this.root.x, z1 = this.root.z - (b.min.z - r), z2 = b.max.z + r - this.root.z;
       if (x1 <= 0 || x2 <= 0 || z1 <= 0 || z2 <= 0) continue;
       const m = Math.min(x1, x2, z1, z2);
       if (m === x1) this.root.x -= x1; else if (m === x2) this.root.x += x2; else if (m === z1) this.root.z -= z1; else this.root.z += z2;
+      slam = true;
       if (!hostile) { this.wanderYaw += Math.PI * (0.5 + Math.random()); this.wanderT = 2; }
     }
-    this.phase += speed * h * 3.4;
-    this.moveAmt += ((speed > 0.05 ? 1 : 0) - this.moveAmt) * Math.min(1, h * 6);
+    // off balance: carried along by the blow, bleeding it off with quick catching steps
+    const g = this.stg; let sv = Math.hypot(g.vx, g.vz);
+    if (sv > 0.03) {
+      this.root.x += g.vx * h; this.root.z += g.vz * h;
+      if (slam && sv > 1.1) { this.fall(g.vx, g.vz); return; }   // backed into a wall or the bar and went over it
+      const dec = Math.exp(-h * (1.5 + 0.9 * this.rise)); g.vx *= dec; g.vz *= dec; sv *= dec;
+      this.phase += sv * h * 7; speed = Math.max(Math.abs(speed), sv);
+    } else g.vx = g.vz = 0;
+    // the top half is carried further than the feet: lean with it, arms out the further it goes
+    const lk = Math.min(1, h * 9); g.lx += (g.vx * 0.15 - g.lx) * lk; g.lz += (g.vz * 0.15 - g.lz) * lk;
+    g.a += (Math.min(1, Math.max(0, (sv - 0.45) / 1.1)) - g.a) * Math.min(1, h * 10);
+    this.phase += Math.abs(speed) * h * 3.4;
+    this.moveAmt += ((Math.abs(speed) > 0.05 ? 1 : 0) - this.moveAmt) * Math.min(1, h * 6);
 
     const sw = Math.sin(this.phase), cw = Math.cos(this.phase), amt = this.moveAmt;
     const k = 0.2 * this.rise * (1 - Math.min(0.92, this.stun)) * Math.max(0.3, v.strength);
@@ -762,12 +998,13 @@ export class Dummy {
     const hunch = Math.min(1, v.belly * 0.6 + v.weak * 0.5 + lv * 0.25 + this.wince * 0.4) * (1 - 0.6 * (this.boss ? 1 : 0));
     const dip = 0.025 * (ll + lr) + 0.07 * amt * (ll * Math.max(0, -cw) + lr * Math.max(0, cw)) + 0.05 * hunch, lean = (ll - lr) * 0.06;
     const attack = hostile && dist < 1.3;
-    for (const name in REST) {
+    const RR = this.R;
+    for (const name in RR) {
       const p = P[name];
       if (p.detached || p.pinned || p.limp) continue;
       if (this.clutch && name === this.clutch.hand) continue;   // that hand is busy
       if (this.bleedOut && name.endsWith('Hand')) continue;     // both at the throat
-      let [x, y, z] = REST[name];
+      let [x, y, z] = RR[name];
       switch (name) {
         case 'lFoot': z += sw * 0.24 * amt * (1 - 0.65 * ll); y += Math.max(0, cw) * 0.11 * amt * (1 - 0.5 * ll) + 0.035 * ll; break;
         case 'rFoot': z -= sw * 0.24 * amt * (1 - 0.65 * lr); y += Math.max(0, -cw) * 0.11 * amt * (1 - 0.5 * lr) + 0.035 * lr; break;
@@ -780,8 +1017,10 @@ export class Dummy {
         case 'head': case 'neck': case 'chest': x += Math.sin(this.time * 1.3) * 0.012; if (hostile) z += 0.05; if (this.bleedOut) { x += Math.sin(this.time * 2.3) * 0.03; if (name === 'head') z -= 0.06; } break;
       }
       if (POSE) { const tg = POSE(name, this.time); if (tg) { const q = this.poseK; x += (tg[0] - x) * q; y += (tg[1] - y) * q; z += (tg[2] - z) * q; } }
+      const FP = this.fight && hostile ? this.fight.pose?.[name] : null;
+      if (FP) { x = FP[0]; y = FP[1]; z = FP[2]; }
       if (!name.endsWith('Foot') && !name.endsWith('Knee')) {
-        const high = (REST[name][1] - 0.94) / 0.74;   // 0 at the hips, 1 at the head
+        const high = (RR[name][1] - 0.94) / 0.74;   // 0 at the hips, 1 at the head
         y -= dip + 0.15 * hunch * high * high; z += 0.24 * hunch * high * high; x += lean * high;
         x += Math.sin(this.time * 33 + y * 9) * 0.006 * lv; z += Math.cos(this.time * 29 + x * 9) * 0.005 * lv;
         // a bad arm is held in against the body
@@ -793,11 +1032,25 @@ export class Dummy {
       }
       if (this.panic && (name.endsWith('Hand') || name.endsWith('Elbow'))) { y += 0.35 + Math.sin(this.time * 14 + x * 9) * 0.15; x *= 1.4; }   // on fire: arms flailing
       if (this.gunner && hostile && (name === 'rHand' || name === 'rElbow')) { x = name === 'rHand' ? 0.12 : 0.18; y = 1.42; z = name === 'rHand' ? 0.55 : 0.3; }   // gun arm out
+      if (this.rise < 0.55 && (name.endsWith('Hand') || name.endsWith('Elbow'))) {   // getting up: pushing off the floor with both hands first
+        const sd = name[0] === 'l' ? -1 : 1, hd = name.endsWith('Hand'), w = 1 - this.rise / 0.55;
+        x += (sd * 0.3 - x) * w; y += ((hd ? 0.07 : 0.32) - y) * w; z += ((hd ? 0.32 : 0.16) - z) * w;
+      }
+      if (g.a > 0.02 && (name.endsWith('Hand') || name.endsWith('Elbow'))) {   // arms thrown out, windmilling for balance
+        const sd = name[0] === 'l' ? -1 : 1, hd = name.endsWith('Hand'), ph = this.time * 11 + (sd > 0 ? 0 : Math.PI), w = g.a;
+        x += (sd * (hd ? 0.52 : 0.36) - x) * w; y += ((hd ? 1.42 : 1.36) + Math.sin(ph) * (hd ? 0.22 : 0.1) - y) * w; z += (Math.cos(ph) * (hd ? 0.2 : 0.08) - z) * w;
+      }
       x *= this.s; y *= this.s; z *= this.s;
+      // leaning with the shove: the head goes furthest, the hips some, the feet trail behind
+      const hl = name.endsWith('Foot') ? -0.2 : Math.max(0, (RR[name][1] - 0.3) / 1.4), lx = g.lx * hl, lz = g.lz * hl;
+      y -= (Math.abs(g.lx) + Math.abs(g.lz)) * 0.35 * Math.max(0, hl);
+      x += lx * c - lz * s; z += lx * s + lz * c;   // (back into body space: the target is turned by the yaw below)
       let kk = (name.endsWith('Hand') || name.endsWith('Elbow')) ? k * 0.5 : k;
+      kk *= 1 - 0.35 * g.a;
+      if (FP && this.fight.snap && (name.endsWith('Hand') || name.endsWith('Elbow'))) kk = Math.min(0.85, kk * this.fight.snap);   // a punch is fast
       if (this.clutch && name === this.clutch.hand.replace('Hand', 'Elbow')) kk *= 0.25;
       if (this.bleedOut && name.endsWith('Elbow')) kk *= 0.25;
-      const ex = (this.root.x + x * c + z * s - p.pos.x) * kk, ey = (y - p.pos.y) * kk, ez = (this.root.z - x * s + z * c - p.pos.z) * kk;
+      const ex = (this.root.x + x * c + z * s - p.pos.x) * kk, ey = (y + (this.base ?? 0) - p.pos.y) * kk, ez = (this.root.z - x * s + z * c - p.pos.z) * kk;
       p.pos.x += ex; p.pos.y += ey; p.pos.z += ez;
       // move prev most of the way too so the pull doesn't turn into a bouncy spring
       p.prev.x += ex * 0.75; p.prev.y += ey * 0.75; p.prev.z += ez * 0.75;
@@ -805,6 +1058,33 @@ export class Dummy {
     }
   }
 
+  // Hit hard, a body is shoved off balance rather than switched off: it's carried with the
+  // blow, leans into it, throws its arms out and takes quick steps to catch itself. Push it
+  // further than it can catch (or into a wall) and it goes over. dx, dz: the way it's shoved;
+  // power: how fast (m/s) for an ordinary-sized man. Returns true if it fell.
+  stagger(dx, dz, power) {
+    if (!this.alive || this.state !== 'stand' || this.heldBy || !(power > 0)) return false;
+    const L = Math.hypot(dx, dz); if (L < 1e-6) return false;
+    const mass = this.s * this.s * (this.boss ? 2.2 : 1) * (this.fighter ? 1.3 : 1) * (this.female ? 0.85 : 1);
+    const g = this.stg, k = power / mass;
+    g.vx += dx / L * k; g.vz += dz / L * k;
+    const v = Math.hypot(g.vx, g.vz), legs = 1 - 0.5 * Math.max(this.vit.leg('l'), this.vit.leg('r')) - 0.3 * this.vit.level;
+    if (v > (this.boss ? 3.6 : 2.5) * Math.max(0.35, legs)) { this.fall(g.vx, g.vz); return true; }
+    return false;
+  }
+  // over they go, the way they were going: carried on by it, hands thrown out to break the fall
+  fall(vx, vz, secs) {
+    if (!this.alive || this.state === 'crawl' || this.state === 'out') return;
+    const L = Math.hypot(vx, vz) || 1, sp = Math.min(3.5, L);
+    this.fallDir = { x: vx / L, z: vz / L, t: 0 };
+    for (const [k, f] of [['chest', 1], ['neck', 1.05], ['head', 1.1], ['pelvis', 0.55], ['lSh', 1], ['rSh', 1]]) {
+      const p = this.p[k]; if (p.detached || p.pinned) continue;
+      p.prev.x = p.pos.x - vx / L * sp * f * this.world.dt; p.prev.z = p.pos.z - vz / L * sp * f * this.world.dt;
+    }
+    for (const k of ['lFoot', 'rFoot']) { const p = this.p[k]; if (!p.detached && !p.pinned) p.prev.copy(p.pos); }   // the feet stay where they were: tripped over them
+    this.stg.vx = this.stg.vz = 0;
+    this.knockdown(secs ?? 1.4 + Math.random() * 1.2);
+  }
   knockdown(seconds) {
     if (!this.alive || this.state === 'crawl' || this.state === 'out') return;
     if (this.state === 'dying') { this.throatT = Math.max(this.throatT, 2.6); return; }
@@ -2315,7 +2595,7 @@ export class Dummy {
     const look = expr + Math.floor(this.bruise);
     if (look !== this.expr) { this.expr = look; 
       const hm = this.headMesh.material, bumps = this.skeleton ? skullFace.normalMap : expr === 'scorched' ? scorchedFace.normalMap : null;
-      hm.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise));
+      hm.map = faceTex(this.skin, this.hair, expr, Math.floor(this.bruise), this.fem);
       if (expr === 'scorched' && this.headMesh.geometry !== EMPTY_GEO && this.headMesh.geometry !== scorchedGeo && !this.skeleton && !this.headCut) {
         // the skin has shrunk onto the skull, and any wounds in it have burned away
         this.headMesh.geometry = scorchedGeo;
