@@ -1,0 +1,44 @@
+{
+ "tracks": [
+  {
+   "name": "Club: Overvolt",
+   "file": "overvolt.m4a",
+   "role": "club",
+   "bpm": 130.0,
+   "firstBeat": 0.0,
+   "loopStart": 29.538458,
+   "loopEnd": 206.769229,
+   "gain": 0.756
+  },
+  {
+   "name": "Club: Furnace Room",
+   "file": "furnace_room.m4a",
+   "role": "club",
+   "bpm": 135.0,
+   "firstBeat": 0.0,
+   "loopStart": 28.444437,
+   "loopEnd": 213.333333,
+   "gain": 0.761
+  },
+  {
+   "name": "Club: Afterglow",
+   "file": "afterglow.m4a",
+   "role": "club",
+   "bpm": 124.0,
+   "firstBeat": 0.0,
+   "loopStart": 30.96775,
+   "loopEnd": 216.774187,
+   "gain": 0.757
+  },
+  {
+   "name": "Brawl: Back Alley",
+   "file": "back_alley.m4a",
+   "role": "brawler",
+   "bpm": 96.0,
+   "firstBeat": 0.0,
+   "loopStart": 20.0,
+   "loopEnd": 170.0,
+   "gain": 0.759
+  }
+ ]
+}
