@@ -19,7 +19,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#e8792b">
-<link rel="stylesheet" href="style.css?v=55">
+<link rel="stylesheet" href="style.css?v=57">
 </head>
 <body>
 <canvas id="view" tabindex="0"></canvas>
@@ -67,7 +67,7 @@
       .then(function (s) { B.session = s; }).catch(function (e) { B.err = e; });
     try { var AC = window.AudioContext || window.webkitAudioContext; B.ac = new AC(); B.ac.resume(); } catch (e) {}   // sound has to start on the tap too
     document.getElementById('loadNote').hidden = false;
-    var s = document.createElement('script'); s.type = 'module'; s.src = 'src/boot.js?v=55'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.type = 'module'; s.src = 'src/boot.js?v=57'; document.body.appendChild(s);
   }
   vr.onclick = function () { go('vr'); };
   flat.onclick = function () { go('flat'); };
@@ -75,7 +75,7 @@
 </script>
 <!-- then the warning and buttons get the game's own steel look -->
 <script type="module">
-import('./src/logos.js?v=55').then(function (Lg) {
+import('./src/logos.js?v=57').then(function (Lg) {
   var W = 1600, c = document.createElement('canvas'), ps = Array.from(document.querySelectorAll('#warning p, #warning small')).map(function (e) { return e.textContent.trim(); });
   var g = c.getContext('2d'), y = 0, draw = false, x0 = 120, maxW = W - 2 * x0;
   function para(text, px, col, weight, gap) {
