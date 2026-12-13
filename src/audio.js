@@ -1,6 +1,7 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=59';
+import { buffers, warm } from './sfxgen.js?v=60';
+import * as GF from './gunfx.js?v=60';   // gunshots and explosions
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -29,7 +30,7 @@ function ctx() {
     // a limiter keeps a room full of gunfire from clipping
     const lim = ac.createDynamicsCompressor();
     lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.002; lim.release.value = 0.15;
-    lim.connect(ac.destination);
+    lim.connect(earNode()).connect(ac.destination); fxLim = lim;   // (earNode: a close blast dulls your ears; see gunshots below)
     fxOut = ac.createGain(); fxOut.connect(lim);
     verb = ac.createConvolver(); verbWet = ac.createGain(); verbWet.gain.value = 0;
     fxOut.connect(verb).connect(verbWet).connect(lim);
@@ -136,12 +137,12 @@ export const sfx = {
   // the effects bus (with the room's reverb), for sounds made elsewhere (doors.js, a map's weather)
   bus() { ctx(); return fxOut; },
   // pos: where the gun is (other players and enemies); your own guns are right at your hands
-  shot(kind, pos) { play(GUN_SOUND[kind] ?? 'pistol', pos, kind === 'minigun' ? 0.75 : 1, 1, kind === 'minigun' ? 0.08 : 0.04); },
+  shot(kind, pos) { gunShot(kind, pos); },   // (gunfx.js; see gunshots below)
   squish(pos) { play('squish', pos, 0.8); },
   splat(pos) { play('splat', pos); },
   thud(pos) { play('punchBody', pos, 0.9); },
   slice(pos) { play('cut', pos); play('swingMedium', pos, 0.5); },
-  boom(pos) { play('explosion', pos, 1.2, 1, 0.08); },
+  boom(pos, R = 5, kind = 'grenade') { gunBoom(pos, R, kind); },   // kind: grenade | barrel | rocket
   spawn() { tone('sine', 400, 1200, 0.12, 0.25); tone('triangle', 800, 1600, 0.1, 0.12); },
   tick() { tone('square', 1100, 1100, 0.03, 0.08); },
   // a grenade's pin coming out: the split pin rasps through the fuse, then the ring tinks
@@ -444,7 +445,13 @@ function mfMeta() {
   return MF.metaP ??= fetch('music/tracks.json').then(r => r.ok ? r.json() : null).then(j => { MF.meta = j; if (j?.tracks?.length) music.onTracks?.(); return j; }).catch(() => null);
 }
 function mfBuf(file) {
-  if (!MF.bufs.has(file)) MF.bufs.set(file, fetch('music/' + file).then(r => { if (!r.ok) throw new Error(file); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)).catch(() => null));
+  if (!MF.bufs.has(file)) {
+    // keep only the intro, the menu theme and what's playing decoded (each song is ~40 MB decoded): a headset runs short
+    const keep = new Set([file, MF.meta?.intro?.file, MF.meta?.menu?.file, MF.song?.src?.buffer?._file]);
+    for (const k of [...MF.bufs.keys()]) if (!keep.has(k)) MF.bufs.delete(k);
+    MF.bufs.set(file, fetch('music/' + file).then(r => { if (!r.ok) throw new Error(file); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b))
+      .then(b => { if (b) b._file = file; return b; }).catch(() => { MF.bufs.delete(file); return null; }));   // a failure is tried again next time
+  }
   return MF.bufs.get(file);
 }
 function mfStart(buf, { loopStart = 0, loopEnd = 0, when = 0, gain = 1, fade = 0.03 } = {}) {
@@ -477,6 +484,7 @@ export const music = {
     const t0 = ac.currentTime + 0.12, at = j.intro.menuAt ?? 19.2;
     MF.intro = mfStart(ib, { when: t0, fade: 0.005 });
     if (mb) MF.menu = mfStart(mb, { when: t0 + at, loopStart: j.menu.loopStart, loopEnd: j.menu.loopEnd, fade: 0.005, gain: j.menu.gain ?? 1 });
+    setTimeout(() => club.prefetch().catch(() => {}), 6000);   // the club's and the street fight's long tracks, ready before they're needed
     return { t0, cues: j.intro.cues ?? [4.8, 9.6, 14.4], menuAt: at };
   },
   // straight into the menu theme (skipping the intro, or back from a game)
@@ -500,6 +508,9 @@ export const music = {
     mapSong = fn ?? null;
     if (mWant >= 0) this.play(mWant);
   },
+  // every frame from the game loop: a map's own song keeps time from here as well as its
+  // timer (a headset can slow page timers right down; the frame loop always runs)
+  frame() { mapSongOn?.tick?.(); },
   now() { return ac ? ac.currentTime : 0; },
   // the music output (after the volume), for the live score
   out() { ensureMusic(); return musicGain; },
@@ -662,18 +673,44 @@ function clubMeta() {
     CLUB.list = all.filter(t => t?.file); return CLUB.list;
   }).catch(() => (CLUB.list = []));
 }
-const clubBuf = f => { if (!CLUB.bufs) CLUB.bufs = new Map(); if (!CLUB.bufs.has(f)) CLUB.bufs.set(f, fetch('music/club/' + f).then(r => r.ok ? r.arrayBuffer() : null).then(b => b && ac.decodeAudioData(b)).catch(() => null)); return CLUB.bufs.get(f); };
+// These tracks are long (3 to 3.5 minutes: ~80 MB each once decoded), so on a headset:
+// the compressed bytes are fetched ahead of time (club.prefetch, a few MB each), only the
+// one track in use is kept decoded, and a failed fetch or decode is tried again next time.
+CLUB.raw = new Map();   // file -> Promise<ArrayBuffer|null> (the compressed bytes)
+const clubRaw = f => {
+  if (!CLUB.raw.has(f)) CLUB.raw.set(f, fetch('music/club/' + f).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
+    .then(b => { if (!b) CLUB.raw.delete(f); return b; }));
+  return CLUB.raw.get(f);
+};
+const clubBuf = f => {
+  if (!CLUB.bufs) CLUB.bufs = new Map();
+  if (!CLUB.bufs.has(f)) {
+    for (const k of [...CLUB.bufs.keys()]) if (k !== f && k !== CLUB.src?.buffer?._file && k !== CLUB.fsrc?.buffer?._file) CLUB.bufs.delete(k);   // free the others
+    CLUB.bufs.set(f, clubRaw(f).then(raw => raw && ac.decodeAudioData(raw.slice(0))).then(b => { if (b) b._file = f; else CLUB.bufs.delete(f); return b; })
+      .catch(() => { CLUB.bufs.delete(f); return null; }));
+  }
+  return CLUB.bufs.get(f);
+};
 const isFight = t => t.fight || /fight|brawl|street/i.test(t.name + ' ' + t.file);
 export const club = {
   // the techno sets (not the street-fight track)
   async sets() { await clubMeta(); return CLUB.list.filter(t => !isFight(t)); },
   async fightTrack() { await clubMeta(); return CLUB.list.find(isFight) ?? null; },
   // start the club's music out of n speakers (i: which set; it loops)
+  // fetch the next club set's and the street-fight track's bytes now, so they're ready
+  async prefetch() {
+    const sets = await this.sets();
+    if (sets.length && CLUB.next == null) CLUB.next = Math.floor(Math.random() * sets.length);
+    const ft = await this.fightTrack();
+    if (ft) await clubRaw(ft.file);
+    if (sets.length) await clubRaw(sets[CLUB.next].file);
+  },
+  get pending() { return CLUB.want && !CLUB.src; },
   async start(n, i = -1) {
-    if (!ac) return; CLUB.want = true;
-    const sets = await this.sets(); if (!sets.length || !CLUB.want) return;
-    const k = i >= 0 ? i % sets.length : Math.floor(Math.random() * sets.length), tr = sets[k];
-    const b = await clubBuf(tr.file); if (!b || !CLUB.want) return;
+    if (!ac) return false; CLUB.want = true;
+    const sets = await this.sets(); if (!sets.length || !CLUB.want) return false;
+    const k = i >= 0 ? i % sets.length : CLUB.next ?? Math.floor(Math.random() * sets.length), tr = sets[k];
+    const b = await clubBuf(tr.file); if (!b || !CLUB.want) return !!b;
     this.stop(0.05);
     CLUB.want = true;
     if (!CLUB.emits.length || CLUB.emits.length !== n) {
@@ -688,6 +725,8 @@ export const club = {
     src.connect(g); for (const e of CLUB.emits) g.connect(e.node);
     src.start(t);
     Object.assign(CLUB, { src, g, tr, t0: t, i: k });
+    if (i < 0 && CLUB.next === k) { CLUB.next = null; setTimeout(() => this.prefetch().catch(() => {}), 15000); }   // the next visit's set
+    return true;
   },
   stop(fade = 0.6) {
     CLUB.want = false;
@@ -790,6 +829,61 @@ sfx.voice = (ev, pos, type, scale = 1) => {
   return { id, end: t + secs, stop() { out.gain.setTargetAtTime(0, ac.currentTime, 0.03); this.end = 0; } };
 };
 sfx.now = () => ac ? ac.currentTime : 0;
+
+// ---------------------------------------------------------------- gunshots and explosions
+// Made in gunfx.js (crack, blast, action, the space's echo, brass). Shots run through their
+// own gentle limiter, then the effects limiter, but not the map's reverb: each shot carries
+// the echo of the space it's in (a tight slap indoors, a long rolling echo outdoors).
+// A close explosion dulls your ears for a second (a low-pass after the effects limiter).
+var fxLim = null, earLP = null, gunIn = null, gunSpaceNow = '', lastBrass = 0, lastSpin = null;
+const spins = new WeakMap();
+// (made with the audio context: also starts building the shots in the background)
+function earNode() { earLP = ac.createBiquadFilter(); earLP.type = 'lowpass'; earLP.frequency.value = 20000; earLP.Q.value = 0.5; setTimeout(gunSpace, 300); return earLP; }
+// which space the map is (by its name, else by the reverb it asked for: the manor changes
+// as you go in and out)
+function gunSpace() {
+  const sp = GF.spaceFor(globalThis.lab?.S?.map, verbWant);
+  if (sp !== gunSpaceNow && ac) { gunSpaceNow = sp; GF.warm(ac.sampleRate, sp); }
+  return sp;
+}
+function gunOut() {
+  if (!gunIn) { gunIn = GF.makeBus(ac, fxLim ?? fxOut); GF.warm(ac.sampleRate, gunSpace()); }
+  return gunIn;
+}
+// how far away and which side (no pos: in your own hands)
+function gunWhere(pos) {
+  if (!pos) return { dist: 0, pan: 0 };
+  const dx = pos.x - listener.x, dz = pos.z - listener.z, dist = Math.hypot(dx, dz, pos.y - listener.y);
+  return { dist, pan: Math.sin(Math.atan2(dx, -dz) + listener.yaw) * Math.min(1, dist / 1.5) };
+}
+function gunShot(kind, pos) {
+  if (!ac) return;
+  if (kind === 'crossbow') { play('crossbow', pos); return; }   // (a string, not a gun)
+  const w = gunWhere(pos);
+  GF.shot(ac, gunOut(), kind, { dist: w.dist, pan: w.pan, space: gunSpace() });   // (brass: the visible cases call sfx.brass when they land)
+  if (kind === 'minigun' && !pos) lastSpin?.fire();
+}
+function gunBoom(pos, R, kind) {
+  if (!ac) return;
+  const w = gunWhere(pos);
+  GF.boom(ac, gunOut(), { dist: w.dist, pan: w.pan, space: gunSpace(), kind, vol: Math.min(1.15, 0.8 + R * 0.05) });
+  GF.ear(ac, earLP, w.dist);
+}
+// a spent case (or a shotgun hull) hitting the floor
+sfx.brass = (pos, kind = 'brass') => {
+  if (!ac) return;
+  const t = ac.currentTime; if (t - lastBrass < 0.035) return; lastBrass = t;
+  const w = gunWhere(pos); GF.brass(ac, gunOut(), kind, { dist: w.dist, pan: w.pan });
+};
+// the minigun's barrels winding up and down (level 0..1, every frame it's held)
+sfx.spin = (t, level) => {
+  if (!ac) return;
+  let s = spins.get(t);
+  if (!s?.alive) { if (level < 0.02) return; s = GF.spinner(ac, gunOut()); spins.set(t, s); }
+  s.set(level); lastSpin = s;
+};
+// a new map (or the manor's in/out): get that space's echoes ready
+{ const rv = sfx.reverb; sfx.reverb = cfg => { rv(cfg); if (ac) setTimeout(gunSpace, 0); }; }
 
 // ---------------------------------------------------------------- ambience
 // birdsong by day in the backyard, crickets at night

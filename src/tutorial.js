@@ -19,8 +19,8 @@
 // A line's id is its recording: never give an id new words (make a new id instead).
 // Never synthesised voices: no file, no sound.
 import * as THREE from '../vendor/three.module.js';
-import { audioCtx } from './audio.js?v=59';
-import ROOM from './maps/tutorial.js?v=59';
+import { audioCtx } from './audio.js?v=60';
+import ROOM from './maps/tutorial.js?v=60';
 
 // ------------------------------------------------------------------ the first-boot flag
 // goreLabTutorial: 'pending' = first-time player (menu shows only START TUTORIAL), 'done' =
@@ -81,11 +81,12 @@ export const LINES = [
     vr: "Index-finger trigger. Aim down the barrel at the dummies down range.", desk: "Put the crosshair on a dummy and left click." },
   { id: 't09_layers', text: "Hit the same spot again and it goes deeper. Skin, then muscle, then bone.",
     note: "How wounds work." },
-  { id: 't10_reload', text: "Guns run dry. Pull the right stick down to reload. On a keyboard, press R.",
+  // (silent until Atlas re-records these two for the belt reload: the old recordings describe the old way)
+  { id: 't10_reload', silent: true, text: "Guns run dry. Your ammo's on your belt. When the pistol's empty the magazine drops out on its own. Pull the right stick down to drop it early. On a keyboard, just press R.",
     note: "Waits until they start a reload. Skipped if RELOADING is off.", wait: 'reload', task: "Reload your gun.",
-    vr: "Holding a gun: pull the RIGHT stick down. (A full gun has nothing to reload: fire a few first.)", desk: "Holding a gun: press R. (A full gun has nothing to reload: fire a few first.)" },
-  { id: 't11_mag', text: "In a headset, the empty magazine drops out and a fresh one shows up in your other hand. Push it up into the gun.",
-    note: "VR magazine reloads." },
+    vr: "Empty the gun (or pull the RIGHT stick down to drop the magazine). Then reach to your belt. (A full gun has nothing to reload: fire a few first.)", desk: "Holding a gun: press R. (A full gun has nothing to reload: fire a few first.)" },
+  { id: 't11_mag', silent: true, text: "Reach down with your free hand, grab a fresh magazine off your belt, and push it up into the gun. Shotgun shells go in one at a time underneath, then pump it.",
+    note: "VR belt reloads." },
   { id: 't12b_reloadset', added: true, text: "Hate reloading? Go to SETTINGS and switch RELOADING off, and your ammo never runs out. Switch it back on whenever you want it real.",
     note: "Replaces t12_infinite. The RELOADING setting (in SETTINGS on the main menu, and in the in-game menu)." },
   { id: 't13_holster', text: "To put a gun away, let go of it at your hip, or over your right shoulder. Grip there to draw it again. B on a keyboard.",

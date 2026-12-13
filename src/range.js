@@ -8,8 +8,8 @@
 // tune. No files, no samples. Targets answer bullets (the map's ray()), blasts, thrown things,
 // swung things and fists.
 import * as THREE from '../vendor/three.module.js';
-import { PB, rng } from './props.js?v=59';
-import { sfx } from './audio.js?v=59';
+import { PB, rng } from './props.js?v=60';
+import { sfx } from './audio.js?v=60';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -800,7 +800,7 @@ const chordAt = (bar, step) => Array.isArray(bar.ch) ? bar.ch[step < 8 ? 0 : 1] 
 export function rangeSong(ac, out, opt = {}) {
   const BPM = 104, sd = 60 / BPM / 4, SW = 0.1;
   const t0 = ac.currentTime + 0.12;
-  const master = ac.createGain(); master.gain.setValueAtTime(0, t0); master.gain.linearRampToValueAtTime(0.55, t0 + 2.0); master.connect(out);
+  const master = ac.createGain(); master.gain.setValueAtTime(0, t0); master.gain.linearRampToValueAtTime(1.25, t0 + 1.2);   // (was 0.55: it sat ~8 dB under the other music) master.connect(out);
   // a small warm room on it
   const verb = ac.createConvolver(), wet = ac.createGain(); wet.gain.value = 0.16;
   { const n = ac.sampleRate * 1.3 | 0, ib = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = ib.getChannelData(c), r = rng(71 + c); let lp = 0; for (let i = 0; i < n; i++) { const t = i / n; lp += ((r() * 2 - 1) - lp) * (0.5 - 0.4 * t); d[i] = lp * Math.pow(1 - t, 3); } } verb.buffer = ib; }
@@ -865,6 +865,7 @@ export function rangeSong(ac, out, opt = {}) {
     tick(); timer = setInterval(tick, 90); setTimeout(warm, 200);
   }
   return {
+    tick() { if (!opt.offline) tick(); },   // also called every frame (music.frame): keeps playing if timers are slowed
     stop(fade = 0.6) {
       if (stopped) return; stopped = true; clearInterval(timer);
       const t = ac.currentTime; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t); master.gain.linearRampToValueAtTime(0, t + Math.max(0.05, fade));

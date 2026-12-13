@@ -1,28 +1,29 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=59';
-import { Dummy, faceTex, BEAT } from './ragdoll.js?v=59';
-import { Gore } from './gore.js?v=59';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=59';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=59';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=59';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=59';
-import { setCutRenderer, warmCuts } from './cut.js?v=59';
-import { Front } from './front.js?v=59';
-import { MapKit, setItemTransform } from './mapkit.js?v=59';
-import { Items } from './items.js?v=59';
-import * as AV from './avatar.js?v=59';
-import * as GR from './grip.js?v=59';
-import * as RL from './reload.js?v=59';
-import * as TZ from './taser.js?v=59';
-import * as TVM from './tv.js?v=59';
-import { sfx, music, club } from './audio.js?v=59';
-import { score } from './score.js?v=59';
-import * as NB from './grenade.js?v=59';
-import { Explosions } from './explode.js?v=59';
-import { Life } from './life.js?v=59';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=59';
-import * as TUT from './tutorial.js?v=59';
-import { Doors, doorwaySpecs } from './doors.js?v=59';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=60';
+import { Dummy, faceTex, BEAT } from './ragdoll.js?v=60';
+import { Gore } from './gore.js?v=60';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=60';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=60';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=60';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=60';
+import { setCutRenderer, warmCuts } from './cut.js?v=60';
+import { Front } from './front.js?v=60';
+import { MapKit, setItemTransform } from './mapkit.js?v=60';
+import { Items } from './items.js?v=60';
+import * as AV from './avatar.js?v=60';
+import * as GR from './grip.js?v=60';
+import * as RL from './reload.js?v=60';
+import * as TZ from './taser.js?v=60';
+import * as TVM from './tv.js?v=60';
+import { sfx, music, club } from './audio.js?v=60';
+import { score } from './score.js?v=60';
+import * as NB from './grenade.js?v=60';
+import { Explosions } from './explode.js?v=60';
+import { Muzzle } from './muzzle.js?v=60';
+import { Life } from './life.js?v=60';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=60';
+import * as TUT from './tutorial.js?v=60';
+import { Doors, doorwaySpecs } from './doors.js?v=60';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -618,7 +619,7 @@ const items = new Items(world, setItemTransform);
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=59').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=60').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -1504,8 +1505,13 @@ function clubTick(dt) {
 // the club plays its own music; everywhere else gets the playlist back
 function syncClub() {
   if (started && S.map === 'club' && !BR.on) {
-    if (!club.on) { music.stopAll(0.6); score.stop(0.8); club.start(MAPS.club.speakers?.length ?? 2); }
-  } else if (club.on) {
+    if (!club.on && !club.pending) {
+      music.stopAll(0.6); score.stop(0.8);
+      // if the club's own music can't load (a headset short of memory), the playlist plays instead of silence
+      club.start(MAPS.club.speakers?.length ?? 2).then(ok => { if (!ok && started && S.map === 'club' && !BR.on && !club.on) { if (S.follow) score.enable(true); else music.play(S.track >= 0 ? S.track : 0); } });
+    }
+  } else if (club.pending) club.stop(0.1);   // left before its music had loaded: don't let it start here
+  else if (club.on) {
     club.stop(0.8);
     if (started && !BR.on) { if (S.follow) score.enable(true); else if (S.track >= 0) music.play(S.track); }
   }
@@ -1861,6 +1867,7 @@ function spawnBall(x, y, z, color) {
 }
 
 const booms = new Explosions(scene);
+const muzzles = new Muzzle(scene, { world, sfx, camera });   // muzzle flashes, gun smoke, ejected brass (muzzle.js)
 const tv = new V3(), tv2 = new V3(), tv3 = new V3(), tq = new THREE.Quaternion();
 
 function explode(barrel) {
@@ -1880,7 +1887,7 @@ function blast(c, R = 5, rocket = false, enemy = false) {
   for (const b of barrels) if (Math.min(b.a.pos.distanceTo(c), b.b.pos.distanceTo(c)) < 3.5 && !(b.chainT > 0)) b.chainT = 0.12 + Math.random() * 0.2;
   for (const g of grenades) if (g.p.pos.distanceTo(c) < 3 && (g.fuse < 0 || g.fuse > 0.3)) g.fuse = 0.1 + Math.random() * 0.2;
   for (const m of mines) if (Math.hypot(m.x - c.x, m.z - c.z) < 3) m.trigger = true;
-  sfx.boom(c); pulseAll(1, 200); folkAlarm(c, 1.2, 40);
+  sfx.boom(c, R, rocket ? 'rocket' : R >= 5 && !enemy ? 'barrel' : 'grenade'); pulseAll(1, 200); folkAlarm(c, 1.2, 40);
   items.push(c, R * 1.2, 9);
   if (doors.count) doors.blast(c, R * 1.4, rocket ? 1.3 : 1);
   booms.spawn(c, R, 0);
@@ -2102,7 +2109,8 @@ TZ.init({ THREE, scene, sfx, hitscan: (o, d) => hitscan(o, d), dummies: () => du
   // someone's had the current through them (sec 0: one barb, it only stung): they drop what they hold
   onTased: (d, sec) => { if (sec > 0) { if (d.weapon) dropWeapon(d); d.tase(sec > 1 ? 0.2 : 0.35); } score.event?.('hit'); } });
 RL.init({ THREE, scene, sfx, S, hands: () => hands(), inVR: () => inVR, pulse: (h, i, ms) => pulse(h, i, ms), onEject: t => TZ.eject(t),
-  floorAt: p => { let f = 0; for (const b of world.boxes) if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && b.max.y <= p.y + 0.06 && b.max.y > f) f = b.max.y; return f; } });
+  floorAt: p => { let f = 0; for (const b of world.boxes) if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && b.max.y <= p.y + 0.06 && b.max.y > f) f = b.max.y; return f; },
+  headPos: () => headPos(), bodyYaw: () => bodyYaw(), camera, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), started: () => started });
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
   wood: new THREE.MeshLambertMaterial({ color: 0x7a4a26 }), steel: new THREE.MeshLambertMaterial({ color: 0xcfd6de }),
@@ -2919,6 +2927,7 @@ function headPos() { return camera.getWorldPosition(headV); }
 // distance from point to tool / particle for grabbing
 function grab(h) {
   if (front?.active || h.held || h.lost || h.limp) return;
+  if (RL.grab(h)) return;   // ammo off your belt (reload.js)
   // reach for a holster first
   for (const hs of holsters) {
     if (!hs.tool || (inVR && holsterPos(hs, tv).distanceTo(h.pos) > 0.27)) continue;
@@ -3046,6 +3055,7 @@ function grab(h) {
   pulse(h, 0.4, 40);
 }
 function drop(h) {
+  if (RL.letGo(h)) return;   // let go of ammo from your belt
   const held = h.held;
   if (!held) return;
   h.held = null;
@@ -3277,7 +3287,7 @@ function updateHand(h, dt) {
       if (t.def.spin) {
         // the barrels have to wind up before it fires
         t.spin = Math.max(0, Math.min(1, (t.spin ?? 0) + (h.trigger ? dt / 0.6 : -dt / 0.9)));
-        t.mesh.userData.barrels.rotation.z += t.spin * dt * 45;
+        t.mesh.userData.barrels.rotation.z += t.spin * dt * 45; sfx.spin?.(t, t.spin);   // (the barrels' whirr)
         if (t.spin < 0.95) { h.wasTrigger = h.trigger; placeGlove(h); return; }
       }
       const want = t.def.auto ? h.trigger : (h.trigger && !h.wasTrigger);
@@ -3419,6 +3429,7 @@ function fire(h, t) {
   }
   if (def.taser) { TZ.fire(h, t, t.aimQ); return; }
   sfx.shot(def.sound ?? t.kind); pulse(h, def.kick > 0.4 ? 1 : 0.6, def.kick > 0.4 ? 120 : 50);
+  muzzles.shot(t, def.sound ?? t.kind);
   if (net.on && (def.rocket || def.launcher || def.bolt)) send({ t: 'fx', k: 'shot', s: def.sound ?? t.kind, a: [r3(fromV.x), r3(fromV.y), r3(fromV.z)], e: [] });
   if (def.rocket) { spawnRocket(fromV, dirV); return; }
   if (def.launcher) {
@@ -5747,7 +5758,7 @@ function enemyFire(d, head) {
   t.mesh.updateMatrixWorld(true);
   const from = t.muzzle ? t.muzzle.getWorldPosition(tv2) : tv2.copy(t.b.pos);
   t.flashT = 0.05; if (t.flash) t.flash.visible = true;
-  sfx.shot(def.sound ?? t.kind, from);
+  sfx.shot(def.sound ?? t.kind, from); muzzles.shot(t, def.sound ?? t.kind);
   dirV.subVectors(head, from).normalize();
   if (def.rocket) { spawnRocket(from, dirV); return; }
   if (def.launcher) { const g = spawnGrenade(from.x, from.y, from.z, true); g.p.setVelocity(tv.copy(dirV).multiplyScalar(11).add(tv3.set(0, 2.5, 0)), world.dt); g.fuse = 1.8; g.impact = true; return; }
@@ -5813,7 +5824,7 @@ function updateEnemies(sdt) {
         d.shootT = 1.3 + Math.random() * 1.3;
         const from = tv2.copy(NEG_Z).applyQuaternion(d.item.mesh.quaternion).multiplyScalar(0.2 * d.s).add(d.item.mesh.position);
         const to = tv3.copy(head).add(tv.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.5));
-        tracer(from, to); sfx.shot('pistol', from);
+        tracer(from, to); sfx.shot('pistol', from); muzzles.at(from, to, 'pistol');
         if (Math.random() < 0.4) { damagePlayer(8); if (Math.random() < 0.5) Dummy.say(d, 'taunt'); }
       }
     }
@@ -6144,7 +6155,7 @@ function npcShoot(d, t, head, acc) {
   t.mesh.updateMatrixWorld(true);
   const from = t.muzzle ? t.muzzle.getWorldPosition(nsF) : nsF.copy(t.b.pos);
   t.flashT = 0.05; if (t.flash) t.flash.visible = true; d.kick = 1;
-  sfx.shot(def.sound ?? t.kind, from);
+  sfx.shot(def.sound ?? t.kind, from); muzzles.shot(t, def.sound ?? t.kind);
   folkAlarm(from, 0.7, 26, d);
   let dmg = 0;
   for (let i = 0; i < (def.pellets ?? 1); i++) {
@@ -6612,12 +6623,13 @@ net.onKill = m => {
 net.onFx = m => {
   if (m.k !== 'shot' || !started) return;
   sfx.shot(m.s || 'pistol', tv3.fromArray(m.a));
+  if (m.e.length > 2) muzzles.at(tv3, tv2.fromArray(m.e), m.s || 'pistol');   // (another player's gun)
   const a = tv.fromArray(m.a);
   for (let i = 0; i + 2 < m.e.length; i += 3) tracer(a, tv2.fromArray(m.e, i));
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=59').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=60').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -6651,6 +6663,7 @@ let handsInFront = false;
 // headset drawing for good while the game carried on underneath.
 let frameErrs = 0;
 function frame(time) {
+  try { music.frame(); } catch { /* the music keeps its own timer too */ }
   try { frameBody(time); }
   catch (e) { if (frameErrs++ < 5) console.error(e); last = time; }
 }
