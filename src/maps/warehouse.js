@@ -4,7 +4,7 @@
 // the site office in a portable cabin, a maintenance corner with drums and a workbench, a van
 // parked by the charging bay, hanging high-bay lamps, puddles and oil, and wooden crates to climb.
 // 24 x 24 m, 7 m to the roof. Built with the map kit; signs painted in code (og_a.js).
-import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, triangleSign, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=59';
+import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, triangleSign, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=60';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 21);

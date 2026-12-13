@@ -5,8 +5,8 @@
 // cement mixer, a skip full of rubble, concrete pipes, pallets of blocks, rebar, the site office
 // cabin (desk, plans, kettle) and the portaloo; floodlight towers at the corners. Daytime, hazy.
 // 32 x 32 m; all built here with the map kit.
-import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, broadleaf, conifer, owall, frame, flatRoof, doorLeaf, surf, skyLamp, sky, chainLink, signs, panes, farBlock } from './og_b.js?v=59';
-import { noise2 } from '../props.js?v=59';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, broadleaf, conifer, owall, frame, flatRoof, doorLeaf, surf, skyLamp, sky, chainLink, signs, panes, farBlock } from './og_b.js?v=60';
+import { noise2 } from '../props.js?v=60';
 
 const H = 16;
 const FRAME = [-14.5, -14.5, -5, -6], SLAB = 3.44, OFFICE = [-14.6, 3.6, -9.6, 6.8], OPEN = [12.9, -4.6, 15.34, 1.46];

@@ -14,7 +14,7 @@
 // sliding panels, their lights and the collision) are tutorial.js's; this file cuts the openings.
 // It's not on the map wall: main.js never lists it; tutorial.js registers it by itself.
 // Built with the map kit (one mesh per material for the whole wing); every sign painted here in code.
-import { Atlas, FX, FACES, slabWall, casing, txt, stripes, grime, safetySign, HEAVY, COND, PI, TAU, HP } from './og_a.js?v=59';
+import { Atlas, FX, FACES, slabWall, casing, txt, stripes, grime, safetySign, HEAVY, COND, PI, TAU, HP } from './og_a.js?v=60';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 23);

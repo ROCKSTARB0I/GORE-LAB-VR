@@ -5,7 +5,7 @@
 // a lantern skylight, cable trays, puddles, and somebody's old sofa in the corner. Around it a
 // whole skyline (a few merged meshes): lit windows, red aviation lights and a billboard by night,
 // glass and haze by day. 20 x 20 m. Built with the map kit; signs painted in code (og_a.js).
-import { Atlas, FX, glass, slabWall, skyline, txt, stripes, grime, triangleSign, bolt, HEAVY, COND, MONO, SANS, PI, TAU, HP, rng } from './og_a.js?v=59';
+import { Atlas, FX, glass, slabWall, skyline, txt, stripes, grime, triangleSign, bolt, HEAVY, COND, MONO, SANS, PI, TAU, HP, rng } from './og_a.js?v=60';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 31);
