@@ -9,7 +9,7 @@
 //   kit.wall(...); kit.place('workbench', ...); kit.fillShelf(...); ... kit.finish();
 //   kit.items -> [{ kind, pos, quat, half, mass, hit }]; setItemTransform(item, pos, quat)
 import * as THREE from '../vendor/three.module.js';
-import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=58';
+import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=59';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -105,6 +105,8 @@ function worldTexture(name) {
   return WTEX[name] = t;
 }
 export const WORLD_TEXTURES = Object.keys(W);
+// a map's own tileable picture (m = metres per repeat), drawn once like the ones above
+export function addWorldTexture(name, m, px, draw) { if (!W[name]) wtex(name, m, px, draw); }
 
 // stains and marks, laid on surfaces (16 kinds, 128 px each)
 const DECALS = ['water', 'rustdrip', 'mould', 'crack', 'oil', 'drain', 'grime', 'salt', 'oldblood', 'mud', 'scorch', 'tally', 'hand', 'paintdrip', 'web', 'damp'];
@@ -268,6 +270,7 @@ export class MapKit {
       const lo = P(sa, ya, cb), hi = P(sb, yb, ca); this.solid(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
     };
     let s = s0, prevCut = false;
+    for (const d of ops) if (d.door) (this.doorways ??= []).push({ alongX, c, a: d.a, b: d.b, h: d.h ?? 2.05, t, trim: d.trim !== false, leaf: d.leaf });   // (doors.js hangs a real door in it)
     for (const d of ops) {
       piece(s, d.a, 0, h, prevCut, true);
       if (d.door) { piece(d.a, d.b, d.h ?? 2.05, h, false, false); if (d.trim !== false) this._casing(d, alongX, c, t, d.h ?? 2.05, o.trimTint ?? 0xd8c8a8); }
@@ -292,6 +295,10 @@ export class MapKit {
       this.det.box('paint', 0xd8d4c8, alongX ? ww : t * 0.6, hh, alongX ? t * 0.6 : ww, { x: alongX ? s : c, y: yy, z: alongX ? c : s, b: 0.004 });
     if (d.light !== 0) { const side = d.side ?? 1, p = alongX ? [m, (y0 + y1) / 2 - 0.1, c + side * 0.45] : [c + side * 0.45, (y0 + y1) / 2 - 0.1, m]; this.lamp(p[0], p[1], p[2], glow, d.light ?? 0.5, d.radius ?? 5); }
   }
+  // A real door (doors.js): hinge (x, y, z), w, h; base = its shut angle (or open = the angle it's
+  // drawn swung to, and the walls round it say which way is shut); side +1/-1 = which way it swings;
+  // style (panel, grand, flush, plank, steel, glass, stall, gate), tint
+  door(o) { (this.doors ??= []).push(o); return o; }
   // a room's four walls (shared walls between rooms: draw them once with wall())
   room(x0, z0, x1, z1, o = {}) {
     const h = o.h ?? this.ceil, m = o.mat ?? 'block', d = o.doors ?? {};

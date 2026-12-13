@@ -1,27 +1,28 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=58';
-import { Dummy, faceTex, BEAT } from './ragdoll.js?v=58';
-import { Gore } from './gore.js?v=58';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=58';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=58';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=58';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=58';
-import { setCutRenderer, warmCuts } from './cut.js?v=58';
-import { Front } from './front.js?v=58';
-import { MapKit, setItemTransform } from './mapkit.js?v=58';
-import { Items } from './items.js?v=58';
-import * as AV from './avatar.js?v=58';
-import * as GR from './grip.js?v=58';
-import * as RL from './reload.js?v=58';
-import * as TZ from './taser.js?v=58';
-import * as TVM from './tv.js?v=58';
-import { sfx, music, club } from './audio.js?v=58';
-import { score } from './score.js?v=58';
-import * as NB from './grenade.js?v=58';
-import { Explosions } from './explode.js?v=58';
-import { Life } from './life.js?v=58';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=58';
-import * as TUT from './tutorial.js?v=58.1';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=59';
+import { Dummy, faceTex, BEAT } from './ragdoll.js?v=59';
+import { Gore } from './gore.js?v=59';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=59';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=59';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=59';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=59';
+import { setCutRenderer, warmCuts } from './cut.js?v=59';
+import { Front } from './front.js?v=59';
+import { MapKit, setItemTransform } from './mapkit.js?v=59';
+import { Items } from './items.js?v=59';
+import * as AV from './avatar.js?v=59';
+import * as GR from './grip.js?v=59';
+import * as RL from './reload.js?v=59';
+import * as TZ from './taser.js?v=59';
+import * as TVM from './tv.js?v=59';
+import { sfx, music, club } from './audio.js?v=59';
+import { score } from './score.js?v=59';
+import * as NB from './grenade.js?v=59';
+import { Explosions } from './explode.js?v=59';
+import { Life } from './life.js?v=59';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=59';
+import * as TUT from './tutorial.js?v=59';
+import { Doors, doorwaySpecs } from './doors.js?v=59';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -559,6 +560,10 @@ function setMap(key, fromNet = false) {
   scene.background.setHex(def.bg);
   hemi.color.setHex(def.hemi[0]); hemi.groundColor.setHex(def.hemi[1]); hemi.intensity = def.hemi[2];
   sun.color.setHex(def.sun[0]); sun.intensity = def.sun[1];
+  try {
+    const own = mapKit?.doors ?? [];
+    doors.setMap([...own, ...doorwaySpecs(mapKit?.doorways, own, def.doorStyle)], { group: mapGroup, boxes, lightAt: mapKit ? (x, y, z, c) => mapKit.lightAt(x, y, z, c) : null });
+  } catch (e) { console.error(e); }
   world.boxes = [TABLE, ...boxes];
   placeStart(def); world._gridOf = null; buildNav();
   try {
@@ -609,8 +614,11 @@ world.boxes.push(TABLE);
 // baked light), with hundreds of loose things to pick up (items.js).
 const KIT_MAPS = ['basement', 'camp', 'city', 'alley', 'club', 'lab', 'warehouse', 'rooftop', 'rooftopDay', 'backyard', 'backyardNight', 'town', 'yard', 'prison', 'range', 'hunt'];   // (the OG maps' remasters; if a file's missing the old build below is kept)
 const items = new Items(world, setItemTransform);
+// real doors, hinged, shut until something opens them (doors.js)
+const doors = new Doors();
+doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=58').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=59').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -624,11 +632,11 @@ const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=58
 const START = { x: 0, z: 1.5, yaw: 0, spots: null };
 const tableGroup = new THREE.Group(); scene.add(tableGroup);
 const TBL = { x: -1.9, z: -1.375, along: 0, on: true };
-function placeTable(x, z, along, on = true) {
-  Object.assign(TBL, { x, z, along, on });
-  tableGroup.visible = on; tableGroup.position.set(x, 0, z); tableGroup.rotation.y = along ? Math.PI / 2 : 0;
+function placeTable(x, z, along, on = true, y = 0) {   // MANOR: y (a table up on a floor)
+  Object.assign(TBL, { x, z, along, on, y });
+  tableGroup.visible = on; tableGroup.position.set(x, y, z); tableGroup.rotation.y = along ? Math.PI / 2 : 0;
   const hx = along ? 2.175 : 0.55, hz = along ? 0.55 : 2.175;
-  if (on) { TABLE.min.set(x - hx, 0.84, z - hz); TABLE.max.set(x + hx, 0.9, z + hz); }
+  if (on) { TABLE.min.set(x - hx, 0.84 + y, z - hz); TABLE.max.set(x + hx, 0.9 + y, z + hz); }
   else { TABLE.min.set(9999, -1, 9999); TABLE.max.set(9999, -1, 9999); }
 }
 // a spot on the table (k: -1 one end .. 1 the other; side: across it)
@@ -638,7 +646,7 @@ function tableSpot(k, side = 0, out = new V3()) {
     return out.set(START.x, 0.06, START.z).addScaledVector(r, -1.0 + side).addScaledVector(f, 0.6 + (k + 1) * 1.4);
   }
   const L = 2.0 * k;
-  return TBL.along ? out.set(TBL.x - L, 0.96, TBL.z + side) : out.set(TBL.x + side, 0.96, TBL.z - L);
+  return TBL.along ? out.set(TBL.x - L, 0.96 + (TBL.y ?? 0), TBL.z + side) : out.set(TBL.x + side, 0.96 + (TBL.y ?? 0), TBL.z - L);   // MANOR: + TBL.y
 }
 function boxFree(x0, z0, x1, z1) {
   if (Math.min(x0, z0) < -HALF + 0.3 || Math.max(x1, z1) > HALF - 0.3) return false;
@@ -654,7 +662,7 @@ function placeStart(def) {
   const [x, z, yaw] = def.playerStart;
   Object.assign(START, { x, z, yaw, spots: def.dummySpots ?? null });
   if (BARE.has(def.key)) { placeTable(0, 0, 0, false); return; }
-  if (def.table) { placeTable(def.table[0], def.table[1], def.table[2]); tableGroup.visible = !!def.table[3]; return; }   // (a map that says where, and draws its own)
+  if (def.table) { placeTable(def.table[0], def.table[1], def.table[2], true, def.table[4] ?? 0); tableGroup.visible = !!def.table[3]; return; }   // (a map that says where, and draws its own)   // MANOR: table[4] = its floor's height
   // the table runs forward on your left (or right), squared up to the nearest quarter turn
   const q = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2), f = new V3(-Math.sin(q), 0, -Math.cos(q)), r = new V3(Math.cos(q), 0, -Math.sin(q));
   const along = Math.abs(f.x) > 0.5 ? 1 : 0;
@@ -671,8 +679,10 @@ function buildNav() {
   if (!NAV.on) { for (const d of dummies) d.steer = null; return; }
   const c = NAV.cell, n = NAV.n = Math.ceil(HALF * 2 / c);
   NAV.block = new Uint8Array(n * n); NAV.dist = new Int16Array(n * n);
+  const gAt = MAPS[S.map]?.groundAt;   // MANOR: a map on a hill (the ground's own steps don't block; heights from the ground there)
   for (const b of world.boxes) {
-    if (b.max.y < 0.4 || b.min.y > 1.6) continue;
+    const g = gAt ? (b.ground ? 99 : gAt((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2)) : 0;   // MANOR
+    if (b.max.y < 0.4 + g || b.min.y > 1.6 + g) continue;
     // a cell is blocked if its middle is within a body's width of the box
     const e = 0.14, i0 = Math.max(0, Math.ceil((b.min.x - e + HALF) / c - 0.5)), i1 = Math.min(n - 1, Math.floor((b.max.x + e + HALF) / c - 0.5));
     const k0 = Math.max(0, Math.ceil((b.min.z - e + HALF) / c - 0.5)), k1 = Math.min(n - 1, Math.floor((b.max.z + e + HALF) / c - 0.5));
@@ -1549,8 +1559,12 @@ function setupTVs() {
   if (!tvSets.length && theTV?.on) theTV.power(false);
 }
 // how many walls stand between your head and a point (for the TV's sound)
+const DOOR_MOVERS = [];
+const _yq = new THREE.Euler();
+function yawOf() { return _yq.setFromQuaternion(camera.getWorldQuaternion(qInvY), 'YXZ').y; }
+const qInvY = new THREE.Quaternion();
 function wallsBetween(a, b) {
-  let n = 0;
+  let n = doors.count ? doors.between(a, b) : 0;   // (a shut door counts as a wall)
   const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
   if (len < 0.6) return 0;
   const ux = dx / len, uz = dz / len, end = len - 0.45;   // stop short of the TV's own stand
@@ -1868,6 +1882,7 @@ function blast(c, R = 5, rocket = false, enemy = false) {
   for (const m of mines) if (Math.hypot(m.x - c.x, m.z - c.z) < 3) m.trigger = true;
   sfx.boom(c); pulseAll(1, 200); folkAlarm(c, 1.2, 40);
   items.push(c, R * 1.2, 9);
+  if (doors.count) doors.blast(c, R * 1.4, rocket ? 1.3 : 1);
   booms.spawn(c, R, 0);
   gore.sparks(c, 40);
   {
@@ -2957,6 +2972,8 @@ function grab(h) {
   // another player's arm
   const other = !inside && (!best || best.type === 'particle') ? grabPlayer(h) : null;
   if (other) { h.held = other; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); return; }
+  // a door's handle (or its edge): pull it open, push it shut
+  if (!best && h.ctrl && doors.count) { const g = doors.grabAt(h.pos); if (g) { h.held = { type: 'door', g }; pulse(h, 0.4, 40); return; } }
   if (!best) {
     // distance grab: whatever is nearest the pointing ray
     tv.copy(NEG_Z).applyQuaternion(h.quat);
@@ -3034,6 +3051,7 @@ function drop(h) {
   h.held = null;
   if (held.type === 'tool') RL.dropped(held.tool);
   if (held.type === 'player' || held.type === 'self') return;
+  if (held.type === 'door') { doors.release(held.g); return; }
   if (held.type === 'item') { items.release(held.it, h.vel); held.it.thrownAt = performance.now(); held.it.missed = null; return; }
   if (held.type === 'cord') { cordLine.visible = cordGrip.visible = false; if (held.out > 0.05) sfx.sawCord?.(held.tool.a.pos, 0.6); return; }
   if (held.type === 'pin') return;   // let go of the ring before it came out
@@ -3276,6 +3294,8 @@ function updateHand(h, dt) {
     if (!paused) holdSelf(h, held, dt);
   } else if (held?.type === 'player') {
     if (!paused) holdPlayer(h, held, dt);
+  } else if (held?.type === 'door') {
+    if (!paused && !doors.drag(held.g, h.pos)) { h.held = null; pulse(h, 0.3, 30); }   // (pulled too far: it slipped out of your hand)
   } else if (held?.type === 'particle') {
     held.p.pos.copy(h.pos); held.p.prev.copy(h.pos);
     // Snap whatever you're holding. Desktop: click. VR: squeeze the trigger and wrench it.
@@ -3416,6 +3436,7 @@ function fire(h, t) {
     dirV.x += (Math.random() - 0.5) * 2 * sp; dirV.y += (Math.random() - 0.5) * 2 * sp; dirV.z += (Math.random() - 0.5) * 2 * sp;
     dirV.normalize();
     let r = hitscan(o, dirV);
+    if (doors.count) doors.shot(o, dirV, Math.min(r.t, 80), (def.push ?? 3) * (def.gib ? 1.6 : 1));   // (a round knocks a door round, and goes on through)
     hitPt.copy(o).addScaledVector(dirV, r.t);
     tracer(fromV, hitPt);
     if (net.on) ends.push(r3(hitPt.x), r3(hitPt.y), r3(hitPt.z));
@@ -4126,6 +4147,7 @@ function updateStuck(t) {
 function pushHands() {
   for (const h of hands()) {
     if (!h.active || h.held || h.lost || h.limp) continue;
+    if (doors.count) doors.touch(h.pos, 0.06);   // a hand shoves a door
     const speed = h.vel.length();
     if (speed > 2.2 && h.punchCd <= 0) for (const rp of remotes.values()) {
       if (rp.hitCd > 0) continue;
@@ -6273,6 +6295,7 @@ function playerPhysics(dt) {
     const m = Math.min(x1, x2, z1, z2);
     if (m === x1) rig.position.x -= x1; else if (m === x2) rig.position.x += x2; else if (m === z1) rig.position.z -= z1; else rig.position.z += z2;
   }
+  if (doors.count) doors.player(head, rig, P.y);
   P.vy += world.gravity * dt; P.y += P.vy * dt;
   if (P.y <= ground && P.vy < -14) { const f = 70 + (-P.vy - 14) * 16; hurtLimb('ll', f, 'blunt'); hurtLimb('rl', f * (0.5 + Math.random() * 0.6), 'blunt'); }   // a very long way down
   if (P.y <= ground) { P.y = ground; P.vy = 0; P.onGround = true; } else P.onGround = false;
@@ -6379,7 +6402,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { paused ? closeMenu() : openMenu(); return; }
   if (e.code === 'KeyN' && net.on && net.micOk) { setMuted(!net.muted); banner(net.muted ? 'MIC OFF' : 'MIC ON', '', 1.2); drawMainMenu(); }
   if (paused) return;
-  if (e.code === 'KeyE') desk.held ? drop(desk) : grab(desk);
+  if (e.code === 'KeyE') desk.held ? drop(desk) : (deskDoor() || grab(desk));
   if (e.code === 'KeyB') holsterKey();
   if (e.code === 'KeyP') pinKey();   // holding a grenade: pull the pin
   if (e.code === 'Space' && !freecam) jump();
@@ -6390,6 +6413,14 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && !freecam) e.preventDefault();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
+// the desktop: E (or a click with an empty hand) on a door you're looking at swings it
+function deskDoor(maxT = 9) {
+  if (!doors.count || desk.held) return false;
+  const o = headPos(), d = tv.copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(tq));
+  const hit = doors.ray(o, d, Math.min(2.6, maxT + 0.05));
+  if (!hit) return false;
+  doors.toggle(hit.door, o); return true;
+}
 canvas.addEventListener('mousedown', e => {
   if (front?.active) { if (e.button === 0) frontClick = true; return; }
   if (!started || inVR) return;
@@ -6411,6 +6442,7 @@ canvas.addEventListener('mousedown', e => {
       dirV.copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(tq));
       const r = hitscan(headPos(), dirV);
       if (r.kind === 'panel' && r.t < 5) { press(r.index); return; }
+      if (deskDoor(r.t)) return;
       if (startPinch(desk)) return;
     }
     if (desk.jab <= 0) desk.jab = 0.22;
@@ -6585,7 +6617,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=58').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=59').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -6676,6 +6708,7 @@ function frameBody(time) {
     while (acc >= TICK && n < 4) {
       for (const d of dummies) if (!d.asleep) d.tick(world.dt, head, (S.hostile && !d.folk) || d.aggro);
       world.step();
+      if (doors.count) doors.step(world.dt, world.particles);
       pushHands();
       gore.update(world.dt);
       acc -= TICK; n++;
@@ -6691,6 +6724,11 @@ function frameBody(time) {
     try { TUT.tick(dt); } catch (e) { console.error(e); }   // the tutorial's steps and subtitle panel
     try { const b = clubTick(dt); MAPS[S.map]?.frame?.(performance.now() / 1000, dt, b); } catch (e) { console.error(e); }   // a map's own moving bits (gates, fire, lights)
     updateNav(dt);
+    if (doors.count) {
+      const mv = DOOR_MOVERS; mv.length = 0;
+      for (const d of dummies) if (d.alive && !d.asleep && d.p?.pelvis) { const p = d.p.pelvis; mv.push({ x: p.pos.x, y: p.pos.y - 1, z: p.pos.z, vx: (p.pos.x - p.prev.x) / world.dt, vz: (p.pos.z - p.prev.z) / world.dt }); }
+      try { doors.update(dt, { head, yaw: freecam ? 0 : yawOf(), movers: mv }); } catch (e) { console.error(e); }
+    }
     for (const t of tools) {
       if (t.flashT > 0 && (t.flashT -= dt) <= 0) t.flash.visible = false;
       if (t.stuck) { updateStuck(t); continue; }
@@ -6757,5 +6795,5 @@ $('screen').hidden = true;
 front.intro();
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

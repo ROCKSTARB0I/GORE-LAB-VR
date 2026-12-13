@@ -2,12 +2,12 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=58';
-import { Vitals } from './vitals.js?v=58';
-import { Peel } from './skin.js?v=58';
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=58';
-import { ANATOMY } from './insides.js?v=58';
-import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=58';
+import { Particle, HALF, segSeg } from './physics.js?v=59';
+import { Vitals } from './vitals.js?v=59';
+import { Peel } from './skin.js?v=59';
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=59';
+import { ANATOMY } from './insides.js?v=59';
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=59';
 
 // rest pose, facing +Z
 const REST = {

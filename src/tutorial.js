@@ -7,8 +7,9 @@
 // you left is tidied away).
 //
 // Each step plays a recorded voice line (Atlas records them: audio/tutorial/<id>.mp3; until a
-// file is there the subtitle just stays up for as long as it takes to read), shows the words on
-// a panel in front of you, and, where it makes sense, waits until you've actually done the thing.
+// file is there the subtitle just stays up for as long as it takes to read), shows the words and
+// the objective on the screen on the room's wall, and, where it makes sense, waits until you've
+// actually done the thing.
 // Stuck? A hint comes up after a while, and you can skip a step (headset: push the right stick
 // up and let go; keyboard: Enter): skipping the walk through a door takes you through it. Hold it
 // for three seconds to end the tutorial.
@@ -18,8 +19,8 @@
 // A line's id is its recording: never give an id new words (make a new id instead).
 // Never synthesised voices: no file, no sound.
 import * as THREE from '../vendor/three.module.js';
-import { audioCtx } from './audio.js?v=58';
-import ROOM from './maps/tutorial.js?v=58';
+import { audioCtx } from './audio.js?v=59';
+import ROOM from './maps/tutorial.js?v=59';
 
 // ------------------------------------------------------------------ the first-boot flag
 // goreLabTutorial: 'pending' = first-time player (menu shows only START TUTORIAL), 'done' =
@@ -207,7 +208,6 @@ let C = null;
 const V3 = THREE.Vector3;
 const T = { running: false, pending: false, i: 0, t: 0, lineT: 0, lineLen: 3, lineDone: false, ok: false, okSeen: false, gap: 0, hint: false, why: '', need: '', base: {},
   hold: 0, src: null, sayId: 0, state: '', endT: 0, prevMap: 'lab', dirty: true, drawT: 0, room: 0 };
-const v1 = new V3(), v2 = new V3(), q1 = new THREE.Quaternion(), TURN = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), 0.4);
 const SEG = ROOM.segments, DOORS = ROOM.doors;
 
 // what you're holding, and what kind of thing it is
@@ -425,105 +425,179 @@ function takeThrough(i) {
   C.rig.position.x += x - h.x; C.rig.position.z += z - h.z;
 }
 
-// ------------------------------------------------------------------ the subtitle panel
-const PW = 1024, PH = 512;
-let panel = null, canvas = null, tex = null;
-function makePanel() {
-  canvas = document.createElement('canvas'); canvas.width = PW; canvas.height = PH;
-  tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  panel = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
-  panel.renderOrder = 998; panel.layers.set(C.EYES_ONLY ?? 0); panel.name = 'tutorialPanel';
+// ------------------------------------------------------------------ the wall screens
+// Every room has a monitor on its wall (maps/tutorial.js builds them, with a standby picture on
+// the glass). The room you're in shows the lesson live: the room number, the OBJECTIVE (ticked
+// DONE when you've done it), and the SUBTITLE, the line being spoken (a text-box step, like
+// skinning, shows its whole text). While a door's open the next room's screen shows it too.
+// One canvas, redrawn only when something on it changes (T.dirty), never every frame.
+const SW = 1536, SH = 864, SCREENS = ROOM.screens ?? [];
+const NORMAL = { '+z': [0, 1], '-z': [0, -1], '+x': [1, 0], '-x': [-1, 0] };
+let scr = null;
+function makeScreen() {
+  const canvas = document.createElement('canvas'); canvas.width = SW; canvas.height = SH;
+  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;   // (three caps it at what the GPU can do)
+  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const w = SCREENS[0]?.w ?? 2, h = SCREENS[0]?.h ?? 1.125, geo = new THREE.PlaneGeometry(w, h), barGeo = new THREE.PlaneGeometry(1, 0.014);
+  const barMat = new THREE.MeshBasicMaterial({ color: 0xe8b04a, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  // two faces share the picture: this room's, and the next room's while its door is open
+  const faces = [0, 1].map(k => {
+    const m = new THREE.Mesh(geo, mat); m.name = 'tutorialScreen' + k; m.at = -1;
+    const bar = new THREE.Mesh(barGeo, barMat); bar.position.set(0, -h / 2 + 0.016, 0.001); bar.visible = false; m.add(bar); m.bar = bar;
+    return m;
+  });
+  scr = { canvas, g: canvas.getContext('2d'), tex, mat, geo, barGeo, barMat, faces, w, h, vr: null };
 }
+// put face k on room n's screen (or take it down: n = -1)
+function mount(k, n) {
+  const m = scr.faces[k], s = SCREENS[n];
+  if (!s) { m.at = -1; m.removeFromParent(); return; }
+  if (m.at === n && m.parent === C.scene) return;
+  const [nx, nz] = NORMAL[s.face], d = s.out + 0.006;   // (a hair in front of the standby picture)
+  m.position.set(s.x + nx * d, s.y, s.z + nz * d); m.rotation.set(0, Math.atan2(nx, nz), 0);
+  m.at = n; C.scene.add(m);
+}
+function unmountAll() { if (scr) for (const m of scr.faces) { m.at = -1; m.removeFromParent(); } }
+// every frame: which screens are live, and the skip bar (a mesh, so holding the button doesn't redraw the picture)
+function screenTick() {
+  if (!scr || !T.running) return;   // (finished this tick: cleanup() has taken them down)
+  const line = LINES[T.i], d = T.state === 'run' && line?.buzz != null && !T.ok ? doors[line.buzz] : null;
+  mount(0, T.room);
+  mount(1, d && d.state !== 'closed' ? line.buzz + 1 : -1);
+  const k = T.hold > 0 ? Math.min(1, T.hold / END_HOLD) : 0;
+  for (const m of scr.faces) {
+    m.bar.visible = k > 0;
+    if (k > 0) { m.bar.scale.x = Math.max(0.001, scr.w * k); m.bar.position.x = -scr.w / 2 + scr.w * k / 2; }
+  }
+  scr.barMat.color.setHex(T.hold >= 1.2 ? 0xff3b2a : 0xe8b04a);
+  if (scr.vr !== C.inVR) { scr.vr = C.inVR; T.dirty = true; }   // (the hints and the skip button differ)
+}
+
 const FONT = (px, w = 700) => `${w} ${px}px Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif`;
 function wrap(g, s, maxW) {
   const out = [''];
   for (const w of s.split(' ')) { const t = out[out.length - 1] ? out[out.length - 1] + ' ' + w : w; if (g.measureText(t).width > maxW && out[out.length - 1]) out.push(w); else out[out.length - 1] = t; }
   return out;
 }
-function draw() {
-  const g = canvas.getContext('2d'), line = LINES[T.i], vr = C.inVR, done = T.state === 'complete';
-  g.clearRect(0, 0, PW, PH);
-  // lay it out first, so the plate is only as tall as what's on it
-  const task = !done && line.wait ? line.task : '', note = T.why || T.need, maxText = PH - 64 - 40 - (task ? 120 : 0) - (note ? 70 : 0) - 24;
-  let px = 38, lines = [], notes = [];
-  if (!done) {
-    for (; px >= 24; px -= 2) { g.font = FONT(px, 600); lines = wrap(g, line.text, PW - 70); if (lines.length * px * 1.22 <= maxText) break; }
-    g.font = FONT(26, 700); notes = note ? wrap(g, note, PW - 70).slice(0, 2) : [];
-  }
-  const textH = done ? 190 : 24 + lines.length * px * 1.22 + notes.length * 32, h = Math.min(PH - 8, 64 + textH + (task ? 120 : 0) + 40);
-  g.save(); g.translate(0, vr ? 0 : PH - 8 - h);   // (headset: hangs from the top; screen: sits on the bottom)
-  g.fillStyle = 'rgba(9,9,11,0.88)'; g.beginPath(); g.roundRect(4, 4, PW - 8, h, 22); g.fill();
-  g.strokeStyle = 'rgba(160,24,16,0.9)'; g.lineWidth = 4; g.stroke();
-  g.fillStyle = '#b3120c'; g.fillRect(26, 58, PW - 52, 3);
-  g.textBaseline = 'middle';
-  g.font = FONT(30, 900); g.fillStyle = '#ff3b2a'; g.textAlign = 'left'; g.fillText('T U T O R I A L', 30, 34);
-  const where = line.title ?? 'ROOM ' + (ROOM_OF[T.i] + 1) + ' · ' + SEG[ROOM_OF[T.i]].name;
-  g.font = FONT(24, 800); g.fillStyle = '#c9c1b6'; g.fillText(done ? '' : where, 300, 35);
-  g.font = FONT(26, 600); g.fillStyle = '#8f8880'; g.textAlign = 'right';
-  g.fillText(done ? 'DONE' : (T.i + 1) + ' / ' + LINES.length, PW - 30, 34);
-  if (done) {
-    g.textAlign = 'center'; g.font = FONT(64, 900); g.fillStyle = '#f2ece4'; g.fillText(T.early ? 'TUTORIAL ENDED' : 'TUTORIAL COMPLETE', PW / 2, 128);
-    g.font = FONT(32, 600); g.fillStyle = '#bdb6ad'; g.fillText(T.early ? 'Play it again any time from HOW TO PLAY.' : 'Back to the main menu...', PW / 2, 200);
-    g.restore(); tex.needsUpdate = true; return;
-  }
-  // the words
-  g.font = FONT(px, 600); g.textAlign = 'left'; g.fillStyle = '#f2ece4';
-  lines.forEach((s, k) => g.fillText(s, 34, 96 + k * px * 1.22));
-  let y = 96 + lines.length * px * 1.22 + 6;
-  g.font = FONT(26, 700); g.fillStyle = '#e8b04a'; for (const s of notes) { g.fillText(s, 34, y); y += 32; }
-  // the job, ticked off when it's done; a hint if you're stuck
-  if (task) {
-    const by = 64 + textH + 8;
-    g.fillStyle = T.ok ? 'rgba(30,110,50,0.45)' : 'rgba(130,16,10,0.42)'; g.beginPath(); g.roundRect(22, by, PW - 44, 110, 14); g.fill();
-    g.font = FONT(34, 800); g.fillStyle = T.ok ? '#8dffaa' : '#ffcf6a'; g.textAlign = 'left';
-    g.fillText((T.ok ? '✓  ' : '▶  ') + task, 42, by + 30);
-    if (T.hint && !T.ok) {
-      g.font = FONT(27, 600); g.fillStyle = '#d8d0c6';
-      wrap(g, (vr ? line.vr : line.desk) || '', PW - 90).slice(0, 2).forEach((s, k) => g.fillText(s, 42, by + 62 + k * 30));
-    } else if (!T.ok) { g.font = FONT(24, 600); g.fillStyle = '#9a928a'; g.fillText('Do it to carry on.', 42, by + 66); }
-  }
-  // skipping
-  g.font = FONT(20, 700); g.fillStyle = '#7d7770'; g.textAlign = 'right';
-  const how = vr ? 'RIGHT STICK UP' : 'ENTER';
-  g.fillText(T.hold > 0 ? (T.hold >= 1.2 ? 'KEEP HOLDING TO END THE TUTORIAL' : 'LET GO TO SKIP') : 'SKIP: ' + how + '  ·  HOLD 3 S: END TUTORIAL', PW - 30, h - 14);
-  if (T.hold > 0) { g.fillStyle = T.hold >= 1.2 ? '#ff3b2a' : '#e8b04a'; g.fillRect(24, h - 2, (PW - 48) * Math.min(1, T.hold / END_HOLD), 4); }
-  g.restore(); tex.needsUpdate = true;
+// the biggest size (big down to small) that fits in maxW x maxH
+function fit(g, s, maxW, maxH, big, small, weight, lh = 1.24, maxLines = 99) {
+  let px = big, lines = [];
+  for (; px >= small; px -= 2) { g.font = FONT(px, weight); lines = wrap(g, s, maxW); if (lines.length <= maxLines && lines.length * px * lh <= maxH) break; }
+  if (px < small) { px = small; g.font = FONT(px, weight); lines = wrap(g, s, maxW).slice(0, maxLines); }
+  return { px, lines, h: lines.length * px * lh };
 }
-// where it hangs: in a headset it drifts along in front of you, a little low (beside the menu
-// when that's open); on a screen it sits at the bottom of the view
-function place(dt, snap = false) {
-  const head = C.headPos();
-  if (!C.inVR) {
-    if (panel.parent !== C.camera) { C.camera.add(panel); panel.layers.set(C.EYES_ONLY ?? 0); }   // (kept out of the mirror)
-    // sized to the window (a subtitle you can read at any size), 1.2 m out
-    const D = 1.2, halfH = D * Math.tan(THREE.MathUtils.degToRad(C.camera.fov / 2)), halfW = halfH * C.camera.aspect;
-    let w = Math.min(Math.max(0.72 * halfW, 0.8), 1.9 * halfW), x = 0;
-    if (C.paused) {
-      // beside the menu if there's room, otherwise under it (the menu is 1.7 m wide, 1.9 m away)
-      const edge = 0.85 * D / 1.9 + 0.04, room = halfW - edge - 0.03;
-      if (room >= 0.6) { w = Math.min(room, w); x = -(edge + w / 2); }
-    }
-    const s = w / 0.9;   // (the words sit at the bottom of the plane on a screen)
-    panel.position.set(x, -halfH + 0.03 + 0.225 * s, -D); panel.scale.setScalar(s);
-    panel.quaternion.identity();
-    return;
+function spaced(g, s, x, y, gap) {   // letter-spaced capitals (labels)
+  if ('letterSpacing' in g) { g.letterSpacing = gap + 'px'; g.fillText(s, x, y); g.letterSpacing = '0px'; return; }
+  g.fillText(s.split('').join(' '), x, y);
+}
+// what the OBJECTIVE box says for step i: its task; a step with nothing to do shows the room's
+// last task (done), or that it's time to listen; a text box shows its title
+function objective(i) {
+  const L = LINES[i];
+  if (L.silent) return { kind: 'read', text: L.title ?? 'READ THIS' };
+  if (L.wait) return { kind: 'task', text: L.task, done: T.ok, skipped: !!T.why };
+  if (L.exit) return { kind: 'task', text: 'All done. The exit\'s open.', done: true };
+  for (let j = i - 1; j >= 0 && ROOM_OF[j] === ROOM_OF[i]; j--) if (LINES[j].wait && LINES[j].wait !== 'through') return { kind: 'task', text: LINES[j].task, done: true };
+  return { kind: 'listen', text: 'Listen to the briefing.' };
+}
+function icon(g, kind, x, y, s) {   // drawn, not typed (no font needed): tick, play, speaker, "i"
+  g.save(); g.translate(x, y); g.lineCap = 'round'; g.lineJoin = 'round';
+  if (kind === 'done') {
+    g.fillStyle = '#2fb35a'; g.beginPath(); g.roundRect(0, 0, s, s, 12); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = s * 0.13; g.beginPath(); g.moveTo(s * 0.24, s * 0.53); g.lineTo(s * 0.43, s * 0.72); g.lineTo(s * 0.78, s * 0.3); g.stroke();
+  } else if (kind === 'task') {
+    g.strokeStyle = '#ffcf6a'; g.lineWidth = 5; g.beginPath(); g.roundRect(3, 3, s - 6, s - 6, 12); g.stroke();
+    g.fillStyle = '#ffcf6a'; g.beginPath(); g.moveTo(s * 0.38, s * 0.27); g.lineTo(s * 0.74, s * 0.5); g.lineTo(s * 0.38, s * 0.73); g.closePath(); g.fill();
+  } else if (kind === 'skipped') {
+    g.strokeStyle = '#8f8880'; g.lineWidth = 5; g.beginPath(); g.roundRect(3, 3, s - 6, s - 6, 12); g.stroke();
+    g.lineWidth = s * 0.1; g.beginPath(); g.moveTo(s * 0.28, s * 0.5); g.lineTo(s * 0.72, s * 0.5); g.stroke();
+  } else if (kind === 'listen') {
+    g.fillStyle = '#c9c1b6'; g.beginPath(); g.moveTo(s * 0.16, s * 0.38); g.lineTo(s * 0.34, s * 0.38); g.lineTo(s * 0.56, s * 0.18); g.lineTo(s * 0.56, s * 0.82); g.lineTo(s * 0.34, s * 0.62); g.lineTo(s * 0.16, s * 0.62); g.closePath(); g.fill();
+    g.strokeStyle = '#c9c1b6'; g.lineWidth = s * 0.07;
+    for (const r of [0.16, 0.3]) { g.beginPath(); g.arc(s * 0.56, s * 0.5, s * r, -0.8, 0.8); g.stroke(); }
+  } else {
+    g.fillStyle = '#5aa0ff'; g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(s / 2, s * 0.28, s * 0.07, 0, Math.PI * 2); g.fill(); g.fillRect(s * 0.44, s * 0.42, s * 0.12, s * 0.36);
   }
-  // in a headset it's in the room (main.js draws EYES_ONLY in the eyes too, and it stays out of the mirror)
-  if (panel.parent !== C.scene) { C.scene.add(panel); panel.layers.set(C.EYES_ONLY ?? 0); snap = true; }
-  panel.scale.setScalar(1);
-  const k = snap ? 1 : 1 - Math.exp(-dt * 2.5);
-  if (C.paused && C.UI.mesh.visible) {
-    C.UI.mesh.updateMatrixWorld();
-    v1.set(-(C.UI.w / 2 + 0.5), -0.25, 0.15); C.UI.mesh.localToWorld(v1);
-    panel.position.lerp(v1, Math.max(k, 0.3));
-    q1.copy(C.UI.mesh.quaternion).multiply(TURN);   // (turned in a little, towards you)
-    panel.quaternion.slerp(q1, Math.max(k, 0.3));
-    return;
+  g.restore();
+}
+function draw() {
+  if (!scr) return;
+  const g = scr.g, line = LINES[T.i], vr = C.inVR, done = T.state === 'complete', M = 48;
+  const room = done ? SEG.length - 1 : T.room;
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  // the panel: near-black glass, a touch of blue at the top
+  const bg = g.createLinearGradient(0, 0, 0, SH); bg.addColorStop(0, '#121821'); bg.addColorStop(0.5, '#0c1016'); bg.addColorStop(1, '#07090c');
+  g.fillStyle = bg; g.fillRect(0, 0, SW, SH);
+  // the header: whose wing this is, and which room you're in
+  g.fillStyle = '#b3120c'; g.fillRect(0, 0, 16, 104); g.fillRect(0, 104, SW, 5);
+  g.font = FONT(44, 900); g.fillStyle = '#ff3b2a'; spaced(g, 'GORE LAB', M, 54, 6);
+  const gw = g.measureText('GORE LAB').width + 8 * 6;
+  g.font = FONT(30, 700); g.fillStyle = '#8f8880'; spaced(g, 'ORIENTATION WING', M + gw + 30, 56, 3);
+  g.textAlign = 'right'; g.font = FONT(54, 900); g.fillStyle = '#f2ece4';
+  const rs = 'ROOM ' + (room + 1) + ' / ' + SEG.length; g.fillText(rs, SW - M, 54);
+  const rw = g.measureText(rs).width; g.font = FONT(32, 700); g.fillStyle = '#c9c1b6'; g.fillText(SEG[room].name, SW - M - rw - 30, 56);
+  g.textAlign = 'left';
+  if (done) {
+    g.textAlign = 'center'; g.font = FONT(108, 900); g.fillStyle = '#f2ece4'; g.fillText(T.early ? 'TUTORIAL ENDED' : 'TUTORIAL COMPLETE', SW / 2, 400);
+    g.font = FONT(50, 600); g.fillStyle = '#bdb6ad'; g.fillText(T.early ? 'Play it again any time from HOW TO PLAY.' : 'Back to the main menu...', SW / 2, 510);
+    icon(g, 'done', SW / 2 - 60, 190, 120);
+    sheen(g); scr.tex.needsUpdate = true; return;
   }
-  C.camera.getWorldDirection(v2); v2.y = 0; if (v2.lengthSq() < 1e-4) v2.set(0, 0, -1); v2.normalize();
-  v1.copy(head).addScaledVector(v2, 1.25); v1.y = head.y - 0.3;
-  panel.position.lerp(v1, k);
-  panel.lookAt(head);
+  // OBJECTIVE: the job, ticked off when it's done
+  const ob = objective(T.i), state = ob.kind === 'task' ? (ob.skipped ? 'skipped' : ob.done ? 'done' : 'task') : ob.kind;
+  let y = 160;
+  g.font = FONT(30, 800); g.fillStyle = state === 'done' ? '#8dffaa' : state === 'task' ? '#ffcf6a' : '#a9a29a';
+  spaced(g, ob.kind === 'read' ? 'READ' : ob.kind === 'listen' ? 'NOW' : 'OBJECTIVE', M, y, 5);
+  if (ob.kind === 'task') {   // the state, on the right
+    const tag = state === 'done' ? 'DONE' : state === 'skipped' ? 'SKIPPED' : 'TO DO';
+    g.font = FONT(30, 900); const tw = g.measureText(tag).width + 6 * tag.length + 40;
+    g.fillStyle = state === 'done' ? '#1f7a3a' : state === 'skipped' ? '#3a3a3e' : '#7a1610';
+    g.beginPath(); g.roundRect(SW - M - tw, y - 24, tw, 48, 24); g.fill();
+    g.fillStyle = '#fff'; spaced(g, tag, SW - M - tw + 20, y + 1, 6);
+  }
+  y += 34;
+  const IC = 96, tx = M + 28 + IC + 34, tf = fit(g, ob.text, SW - M - 28 - tx, 2 * 74 * 1.18, 72, 48, 800, 1.18, 2);
+  const boxH = Math.max(IC + 40, tf.h + 44);
+  g.fillStyle = state === 'done' ? 'rgba(40,140,70,0.30)' : state === 'task' ? 'rgba(150,22,14,0.34)' : 'rgba(255,255,255,0.06)';
+  g.beginPath(); g.roundRect(M, y, SW - 2 * M, boxH, 18); g.fill();
+  g.strokeStyle = state === 'done' ? 'rgba(110,230,140,0.55)' : state === 'task' ? 'rgba(255,90,60,0.5)' : 'rgba(255,255,255,0.12)'; g.lineWidth = 3; g.stroke();
+  icon(g, state, M + 28, y + (boxH - IC) / 2, IC);
+  g.font = FONT(tf.px, 800); g.fillStyle = state === 'done' ? '#c8ffd6' : state === 'skipped' ? '#bdb6ad' : '#fff6ea';
+  tf.lines.forEach((s, k) => g.fillText(s, tx, y + boxH / 2 + (k - (tf.lines.length - 1) / 2) * tf.px * 1.18));
+  y += boxH + 14;
+  // under it: why it's skipped, what's needed first, or (stuck for a while) a hint
+  const note = T.why || T.need || (T.hint && !T.ok && ob.kind === 'task' && line.wait ? (vr ? line.vr : line.desk) : '');
+  if (note) {
+    const nf = fit(g, note, SW - 2 * M - 20, 2 * 44 * 1.22, 44, 32, 700, 1.22, 2);
+    g.font = FONT(nf.px, 700); g.fillStyle = '#e8b04a';
+    nf.lines.forEach((s, k) => g.fillText(s, M + 10, y + nf.px * 0.62 + k * nf.px * 1.22));
+    y += nf.h + 8;
+  }
+  // SUBTITLE: the line being said (a text box: all of it)
+  y += 16;
+  g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(M, y, SW - 2 * M, 2);
+  y += 34;
+  g.font = FONT(28, 800); g.fillStyle = line.silent ? '#7fb4ff' : '#a9a29a';
+  spaced(g, line.silent ? 'INFO' : 'THE CREATOR', M, y, 5);
+  y += 30;
+  const foot = SH - 64, sf = fit(g, line.silent ? line.text : '“' + line.text + '”', SW - 2 * M, foot - y - 10, 66, 32, 600, 1.24);
+  g.font = FONT(sf.px, 600); g.fillStyle = '#f2ece4';
+  sf.lines.forEach((s, k) => g.fillText(s, M, y + sf.px * 0.66 + k * sf.px * 1.24));
+  // the footer: where you are in it, and how to skip
+  g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(0, SH - 58, SW, 58);
+  g.font = FONT(30, 700); g.fillStyle = '#8f8880'; g.fillText('STEP ' + (T.i + 1) + ' / ' + LINES.length, M, SH - 29);
+  g.textAlign = 'right'; g.fillStyle = T.hold > 0 ? (T.hold >= 1.2 ? '#ff6a5a' : '#e8b04a') : '#8f8880';
+  g.fillText(T.hold > 0 ? (T.hold >= 1.2 ? 'KEEP HOLDING TO END THE TUTORIAL' : 'LET GO TO SKIP') : 'SKIP: ' + (vr ? 'RIGHT STICK UP' : 'ENTER') + '   ·   HOLD 3 S: END TUTORIAL', SW - M, SH - 29);
+  g.textAlign = 'left';
+  sheen(g); scr.tex.needsUpdate = true;
+}
+// a faint reflection across the glass, and darker corners
+function sheen(g) {
+  const s = g.createLinearGradient(0, 0, SW * 0.6, SH); s.addColorStop(0, 'rgba(255,255,255,0.05)'); s.addColorStop(0.35, 'rgba(255,255,255,0.015)'); s.addColorStop(0.36, 'rgba(255,255,255,0)');
+  g.fillStyle = s; g.fillRect(0, 0, SW, SH);
+  const v = g.createRadialGradient(SW / 2, SH / 2, SH * 0.45, SW / 2, SH / 2, SW * 0.62); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.35)');
+  g.fillStyle = v; g.fillRect(0, 0, SW, SH);
 }
 
 // ------------------------------------------------------------------ running it
@@ -545,19 +619,19 @@ function enter(i) {
 function next() { if (T.i + 1 >= LINES.length) finish(); else enter(T.i + 1); }
 function start() {
   T.pending = false; T.running = true; T.state = 'run'; T.hold = 0; enterKey = false; T.room = 0; T.boomN = null;
-  if (!panel) makePanel();
+  if (!scr) makeScreen();
   try { C.life?.clear?.(); } catch { /* no birds indoors */ }
   C.S.hostile = false;
   for (const s of SEG) s.woken = false;
   if (C.mirror) C.mirror.mesh.visible = false;
   buildDoors();
   wake(0);
-  place(0, true);
   enter(0);
+  screenTick();
 }
 function cleanup() {
   hush(); T.running = false; T.state = '';
-  panel?.removeFromParent();
+  unmountAll();
   removeDoors();
   if (C.mirror) C.mirror.mesh.visible = true;
   if (C.S.slowmo) C.slowmo(false);
@@ -591,7 +665,7 @@ function input(dt) {
   } else down = enterKey;
   if (down) {
     const was = T.hold; T.hold += dt;
-    if (Math.floor(was * 8) !== Math.floor(T.hold * 8)) T.dirty = true;
+    if (was === 0 || (was < 1.2) !== (T.hold < 1.2)) T.dirty = true;   // (the words change; the bar under them is a mesh)
     if (T.hold >= END_HOLD && T.state === 'run') { T.hold = 0; finish(true); }
   } else if (T.hold > 0) {
     const h = T.hold; T.hold = 0; T.dirty = true;
@@ -624,7 +698,6 @@ export function tick(dt) {
   if (T.pending && C.started && !C.front.active && C.S.map === 'tutorial') start();
   if (!T.running) return;
   if (C.front.active || C.S.map !== 'tutorial') { stop(); return; }   // quit to the menu, or went to another map
-  place(dt);
   doorTick(dt);
   if (T.state === 'complete') {
     if ((T.endT += dt) > 3.2) { cleanup(); C.quitToMenu(); }
@@ -645,6 +718,7 @@ export function tick(dt) {
       if ((T.lineDone || (line.buzz != null && T.ok)) && (T.ok || !chk) && (T.gap += dt) > (chk ? 0.9 : 0.5)) next();
     }
   }
+  screenTick();
   if (T.dirty && (T.drawT -= dt) <= 0) { T.dirty = false; T.drawT = 0.08; draw(); }
 }
 // for tests and the console

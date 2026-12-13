@@ -1,6 +1,6 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=58';
+import { buffers, warm } from './sfxgen.js?v=59';
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -133,6 +133,8 @@ function loop(name) {
 
 export const sfx = {
   init() { ctx(); loadVoices(); loadChainsaw(); mfMeta(); },
+  // the effects bus (with the room's reverb), for sounds made elsewhere (doors.js, a map's weather)
+  bus() { ctx(); return fxOut; },
   // pos: where the gun is (other players and enemies); your own guns are right at your hands
   shot(kind, pos) { play(GUN_SOUND[kind] ?? 'pistol', pos, kind === 'minigun' ? 0.75 : 1, 1, kind === 'minigun' ? 0.08 : 0.04); },
   squish(pos) { play('squish', pos, 0.8); },
