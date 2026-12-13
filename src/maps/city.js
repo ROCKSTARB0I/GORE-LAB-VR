@@ -456,7 +456,13 @@ export default {
         } else {
           for (const s of [d.a + 0.03, d.b - 0.03]) bx('steel', 0x34363a, 0.06, d.h, 0.12, s, d.h / 2);
           bx('steel', 0x34363a, L, 0.08, 0.12, m, d.h - 0.04);
-          if (o.leaf !== false) { const [x, , z] = at(d.a + 0.06, 0, -inSide * 0.0); const ang = (alongX ? 0 : HP); k.det.box({ all: 'steel', pz: 'glass', nz: 'glass' }, 0x5a5e64, 0.82, d.h - 0.1, 0.04, { x: x + (alongX ? -0.0 : inSide * 0.45), y: d.h / 2, z: z + (alongX ? inSide * 0.45 : 0), ry: ang + HP, b: 0.01 }); }
+          // a real door (doors.js), shut: glass in an aluminium frame on a shop front, plain steel at the back (a pair if it's wide)
+          if (L <= 2.1 && d.h <= 2.6) {
+            const st = o.leaf === false ? 'steel' : 'glass', tn = o.leaf === false ? 0x5a5e64 : 0x8a8e94, base = alongX ? 0 : -HP, hh = d.h - 0.08;
+            const [x0, , z0] = at(d.a + 0.065, 0), [x1, , z1] = at(d.b - 0.065, 0);
+            if (L > 1.3) { const lw = (L - 0.13) / 2 - 0.006; k.door({ x: x0, z: z0, w: lw, h: hh, base, style: st, tint: tn, both: true }); k.door({ x: x1, z: z1, w: lw, h: hh, base: base + PI, style: st, tint: tn, both: true }); }
+            else k.door({ x: x0, z: z0, w: L - 0.14, h: hh, base, style: st, tint: tn, both: true });
+          }
         }
       }
     };

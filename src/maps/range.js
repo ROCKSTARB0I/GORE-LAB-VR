@@ -8,9 +8,9 @@
 // 52 x 52 m. Built with the map kit and og_b's outdoor pieces; the moving parts (targets, the
 // stopwatch, the song, the wind and creek) are in ../range.js. All drawn in code: no outside assets.
 import * as THREE from '../../vendor/three.module.js';
-import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, broadleaf, conifer, shrub, tuft, rock, owall, frame, roof, doorLeaf, wallLight, skyLamp, sky, panes, signs, CONIFER, LEAF } from './og_b.js?v=58';
-import { noise2 } from '../props.js?v=58';
-import { makeRange, rangeSong } from '../range.js?v=58';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, broadleaf, conifer, shrub, tuft, rock, owall, frame, roof, doorLeaf, wallLight, skyLamp, sky, panes, signs, CONIFER, LEAF } from './og_b.js?v=59';
+import { noise2 } from '../props.js?v=59';
+import { makeRange, rangeSong } from '../range.js?v=59';
 
 const H = 26;
 const CAB = [-21, 13.2, -14, 18.8], CAB_H = 2.6, PORCH = [-21.3, 9.7, -13.7, 13.2];

@@ -4,7 +4,7 @@
 // the site office in a portable cabin, a maintenance corner with drums and a workbench, a van
 // parked by the charging bay, hanging high-bay lamps, puddles and oil, and wooden crates to climb.
 // 24 x 24 m, 7 m to the roof. Built with the map kit; signs painted in code (og_a.js).
-import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, triangleSign, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=58';
+import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, triangleSign, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=59';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 21);
@@ -284,7 +284,7 @@ export default {
     for (const op of [on[0]]) panes.push({ x: (op.a + op.b) / 2, y: 1.5, z: OZ, face: '+z', w: op.b - op.a, h: 1.0 });
     panes.push({ x: OX, y: 1.5, z: (oe[1].a + oe[1].b) / 2, face: '+x', w: oe[1].b - oe[1].a, h: 1.0 });
     k.solid(on[0].a, 1.0, OZ - 0.04, on[0].b, 2.0, OZ + 0.04, { shadow: false }); k.solid(OX - 0.04, 1.0, oe[1].a, OX + 0.04, 2.0, oe[1].b, { shadow: false });
-    k.det.box('paint', 0x8a9aa8, 0.045, 2.05, 0.88, { x: OX - 0.47, y: 1.025, z: oe[0].b - 0.04, ry: HP, b: 0.006 });   // the door, open inwards
+    k.door({ x: OX, z: oe[0].b - 0.01, w: oe[0].b - oe[0].a - 0.03, h: 2.05, base: HP, style: 'flush', tint: 0x8a9aa8, both: true });   // the office door: a real one (doors.js), shut
     sign('office', OX - 0.07, 2.35, oe[0].a + 0.45, '-x', 0.7, 0.18); sign('knock', OX - 0.07, 1.55, oe[0].b + 0.35, '-x', 0.42, 0.11);
     // inside: desk with a computer, filing, the kettle corner, calendar and board
     k.det.box('wood2', 0x9a7050, 1.6, 0.04, 0.75, { x: -10.6, y: 0.74, z: 11.5, b: 0.006 }); k.det.box('paint', 0x6a7078, 0.4, 0.72, 0.7, { x: -11.2, y: 0.36, z: 11.5 }); k.det.box('paint', 0x6a7078, 0.04, 0.72, 0.7, { x: -9.82, y: 0.36, z: 11.5 });

@@ -5,7 +5,7 @@
 // benches, fume hoods and specimen fridges, a decon room with the emergency shower and lockers
 // running into a cold store, and the mortuary prep room off the back. 20 x 20 m, 3.2 m ceilings.
 // Built with the map kit; signs, screens and posters are painted here in code (og_a.js).
-import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, trefoil, triangleSign, bolt, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=58';
+import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, trefoil, triangleSign, bolt, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=59';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 11);
@@ -235,8 +235,13 @@ export default {
       k.det.box('l_window', 0x6a7888, w * 0.3, h * 0.28, 0.05, { x: x - c * w * 0.1, y: 1.45, z: z + s * w * 0.1, ry, b: 0 });
       k.det.box('steel', 0xc8ccd0, 0.14, 0.03, 0.06, { x: x + c * w * 0.38, y: 1.0, z: z - s * w * 0.38, ry, b: 0.004 });
     };
-    // (each hinged at one side of its opening and swung 90 degrees into a room)
-    leaf(1.83, -7.08, HP); leaf(4.06, -7.93, 0); leaf(4.11, -3.58, 0, 1.0); leaf(4.11, -1.62, 0, 1.0); leaf(4.06, 8.08, 0); leaf(7.18, 1.68, HP, 1.15);
+    // (they're real doors now (doors.js), shut, hinged at one side of each opening; leaf() is kept for reference)
+    const door = (x, z, w, base, h = 2.05) => k.door({ x, z, w, h, base, style: 'flush', tint: 0x7e8c9c, both: true });
+    door(1.81, -6.5, 0.97, 0);              // the control room (wall at z -6.5, opening x 1.8..2.8)
+    door(3.5, -7.91, 0.97, HP);             // the prep room (wall at x 3.5, opening z -8.9..-7.9)
+    door(3.5, -3.59, 0.98, -HP, 2.25); door(3.5, -1.61, 0.98, HP, 2.25);   // the double doors to the wet lab (z -3.6..-1.6)
+    door(3.5, 8.09, 0.97, HP);              // the cold store side (z 7.1..8.1)
+    door(7.19, 1.0, 1.17, PI);              // the office (wall at z 1, opening x 6.0..7.2)
     k.det.box('paint', 0x5a6a5a, 0.96, 2.1, 0.05, { x: -9.97, y: 1.05, z: 3.6, ry: HP, b: 0.006 });          // fire exit (closed)
     k.det.box('steel', 0xd8dcd0, 0.06, 0.05, 0.8, { x: -9.9, y: 1.0, z: 3.6, b: 0.01 });
     for (const dz of [-0.53, 0.53]) k.det.box('paint', 0x8a929c, 0.03, 2.16, 0.06, { x: -9.98, y: 1.08, z: 3.6 + dz }); k.det.box('paint', 0x8a929c, 0.03, 0.06, 1.12, { x: -9.98, y: 2.16, z: 3.6 });

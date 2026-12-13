@@ -14,7 +14,7 @@
 // sliding panels, their lights and the collision) are tutorial.js's; this file cuts the openings.
 // It's not on the map wall: main.js never lists it; tutorial.js registers it by itself.
 // Built with the map kit (one mesh per material for the whole wing); every sign painted here in code.
-import { Atlas, FX, slabWall, casing, txt, stripes, grime, safetySign, HEAVY, COND, PI, TAU, HP } from './og_a.js?v=58';
+import { Atlas, FX, FACES, slabWall, casing, txt, stripes, grime, safetySign, HEAVY, COND, PI, TAU, HP } from './og_a.js?v=59';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 23);
@@ -111,8 +111,9 @@ A.cell('warnboom', 1920, 768, 128, 256, (g, w, h, r) => {
   grime(g, w, h, r, 0.35);
 });
 
-// a second atlas: each room's name over its door, and the control room's screens
-const B = new Atlas(1024, 512, 41);
+// a second atlas: each room's name over its door, the control room's screens, and the wall
+// screens' standby pictures (the live one is tutorial.js's)
+const B = new Atlas(1024, 1024, 41);
 header(B, 'intake', 0, 0, 512, 128, 'INTAKE', '#3a9a5a', 'ROOM 1 OF 7 · LEARN TO WALK FIRST');
 header(B, 'blades', 512, 0, 512, 128, 'BLADES', '#c8202a', 'ROOM 3 OF 7 · SHARP END TOWARDS THEM');
 header(B, 'tools', 0, 128, 512, 128, 'POWER TOOLS', '#e8a020', 'ROOM 4 OF 7 · NO GLOVES, NO PROBLEM');
@@ -140,6 +141,28 @@ B.cell('buzz', 512, 384, 256, 128, (g, w, h, r) => {
   txt(g, 'LISTEN FOR THE BUZZ.', w / 2, 110, 20, '#c8202a', { font: COND, weight: 'bold' });
   grime(g, w, h, r, 0.3);
 });
+// what a room's wall screen shows before you get there (and if the tutorial isn't running)
+const ROOM_NAMES = ['INTAKE', 'THE RANGE', 'BLADES', 'POWER TOOLS', 'BLAST BAY', 'CONTROL ROOM', 'OUT-PROCESSING'];
+ROOM_NAMES.forEach((name, i) => B.cell('idle' + i, (i % 4) * 256, 512 + Math.floor(i / 4) * 144, 256, 144, (g, w, h) => {
+  const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#10141b'); bg.addColorStop(1, '#07090c'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#b3120c'; g.fillRect(0, 0, 4, 22); g.fillRect(0, 22, w, 2);
+  txt(g, 'GORE LAB  ·  ORIENTATION WING', 12, 12, 10, '#8f8880', { align: 'left', maxW: w - 20 });
+  txt(g, 'ROOM ' + (i + 1) + ' / 7', w / 2, 62, 30, '#f2ece4', { font: HEAVY, maxW: w - 30 });
+  txt(g, name, w / 2, 94, 17, '#c9c1b6', { maxW: w - 30 });
+  g.fillStyle = '#e8b04a'; g.beginPath(); g.arc(w / 2 - 44, 121, 4, 0, TAU); g.fill();
+  txt(g, 'STAND BY', w / 2 + 6, 122, 13, '#e8b04a', { maxW: w - 30 });
+}));
+// the soft light a screen throws on the wall round it (additive: black is nothing), and a status LED
+B.cell('halo', 0, 800, 192, 192, (g, w, h) => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, '#fff'); r.addColorStop(0.45, '#9a9a9a'); r.addColorStop(1, '#000');
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+});
+B.cell('led', 192, 800, 64, 64, (g, w, h) => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, '#fff'); r.addColorStop(0.5, '#fff'); r.addColorStop(0.62, '#555'); r.addColorStop(1, '#000');
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+});
 
 // ------------------------------------------------------------------ the plan
 // (all the doors are 1.2 m wide and 2.2 m high; axis: 'x' = the wall runs along x)
@@ -165,6 +188,19 @@ const SEGMENTS = [
   { name: 'CONTROL ROOM', room: [-12, -4, -4, 4], entry: [-5.4, -2.5], table: [-8, 3.1], items: ['spawngun'], dummies: [[-10, 0.6], [-6.2, 1.0]] },
   { name: 'OUT-PROCESSING', room: [-12, -12, -4, -4], entry: [-10, -5.4] },
 ];
+// The wall screens: one per room, on the wall you face coming in (or by the table). x, z: the
+// middle of the glass, on the wall's face; y: its middle; face: the way it looks. The glass is
+// w x h and sits `out` off the wall. tutorial.js draws the live picture on the current room's.
+const SCREEN = { w: 2.0, h: 1.125, out: 0.13, y: 1.72 };
+const SCREENS = [
+  { x: -8, z: 4.1, face: '+z' },        // 1 intake: the north wall, under the banner (straight ahead at the start)
+  { x: 3.9, z: 7.8, face: '-x' },       // 2 the range: the east wall (ahead as you come in), out of the line of fire
+  { x: 11.9, z: 8, face: '-x' },        // 3 blades: the east wall (ahead as you come in), under the room's name
+  { x: 8, z: -3.9, face: '+z' },        // 4 power tools: the north wall (ahead as you come in)
+  { x: -3.9, z: 0.8, face: '+x' },      // 5 blast bay: the west wall (ahead as you come in), beside the next door
+  { x: -11.9, z: 0, face: '+x' },       // 6 control room: the middle of the monitor wall, over the desk
+  { x: -10.3, z: -11.9, face: '+z' },   // 7 out-processing: the north wall (ahead as you come in), beside the exit
+].map((s, i) => ({ room: i, ...SCREEN, ...s }));
 const THROW = { boxS: 2, bottle: 3, mug: 3, soda: 3, soup: 2, paintcan: 1, book: 2, ball: 1, duck: 1 };
 const BENCH = { wrench: 1, screwdriver: 1, pliers: 1, drill: 1, ducttape: 1, clamp: 1, utilityknife: 1 };
 
@@ -180,7 +216,7 @@ export default {
   survivalSpots: [[-11, -11], [-5, -11], [-11, -6.5], [-5, -6.5], [-8, -10.8]],   // (out-processing: the room you'd be in)
   mirror: [-11.87, 1.45, -8.6, 1.8, 2.1],            // the wardrobe mirror, out-processing's west wall (main.js only draws it when it's shown)
   shot: { pos: [-2.6, 1.8, 11.2], look: [2.0, 1.0, 5.5] },
-  doors: DOORS, segments: SEGMENTS,
+  doors: DOORS, segments: SEGMENTS, screens: SCREENS,
   build(k) {
     const C = this.ceil, fx = new FX(k, A), fx2 = new FX(k, B);
     k.amb = [0x8c98b0, 0.16]; k.itemRef = 0.62;
@@ -194,6 +230,10 @@ export default {
     }
     for (const d of DOORS) k.taken.push({ x0: d.x - 1.2, x1: d.x + 1.2, z0: d.z - 1.2, z1: d.z + 1.2, y0: 0, y1: 3, it: null });
     k.taken.push({ x0: -12, x1: -10.6, z0: -10.2, z1: -7, y0: 0, y1: 3, it: null });   // in front of the mirror
+    for (const s of SCREENS) {   // under and in front of each wall screen
+      const [R, , N] = FACES[s.face], a = s.w / 2 + 0.15, xs = [s.x - R[0] * a, s.x + R[0] * a, s.x + N[0] * 0.7], zs = [s.z - R[2] * a, s.z + R[2] * a, s.z + N[2] * 0.7];
+      k.taken.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: 0, y1: 3, it: null });
+    }
 
     // ------------------------------------------------ floors, ceilings, lights
     const floors = ['tile', 'concrete', 'tile', 'concrete', 'concrete', 'tile', 'tile'];
@@ -253,7 +293,7 @@ export default {
     SEGMENTS.forEach((s, i) => { if (s.table) table(s.table[0], s.table[1], TT[i]); });
 
     // ------------------------------------------------ 1. INTAKE: posters, a crate to climb, the rules
-    sign('banner', -8, 2.55, 4.11, '+z', 3.6, 0.675);
+    sign('banner', -8, 2.78, 4.11, '+z', 3.6, 0.675);   // (high: the wall screen's under it)
     sign2('intake', -11.89, 2.65, 8.1, '+x', 1.4, 0.35);
     sign('controls', -11.89, 1.65, 7.0, '+x', 1.5, 1.0);
     sign('keys', -11.89, 1.65, 9.2, '+x', 1.5, 1.0);
@@ -280,8 +320,10 @@ export default {
     k.decal('drain', 7.2, 0, 7.2, 'floor', 0.45, 0.45); k.decal('oldblood', 7.0, 0, 6.8, 'floor', 1.8, 1.2, 1.3, 0.45); k.decal('oldblood', 10.6, 0, 9.0, 'floor', 0.8, 0.6, 0.4, 0.3);
     k.place('bucket', 11.3, 0, 11.3, 0.4); k.place('bin', 4.6, 0, 7.0, 0.3);
     // a row of meat hooks along the east wall
-    k.det.box('steel', 0x9aa0a8, 0.05, 0.05, 5.0, { x: 11.6, y: 2.6, z: 8 });
-    for (let z = 6; z <= 10; z += 0.8) k.det.box('steel', 0x7a8088, 0.015, 0.26, 0.015, { x: 11.6, y: 2.44, z });
+    // (in the corner, clear of the wall screen)
+    k.det.box('steel', 0x9aa0a8, 0.05, 0.05, 2.0, { x: 11.6, y: 2.6, z: 10.45 });
+    for (let z = 9.65; z <= 11.3; z += 0.55) k.det.box('steel', 0x7a8088, 0.015, 0.26, 0.015, { x: 11.6, y: 2.44, z });
+    for (const z of [9.5, 11.4]) k.det.box('steel', 0x7a8088, 0.3, 0.03, 0.03, { x: 11.75, y: 2.6, z });
 
     // ------------------------------------------------ 4. POWER TOOLS: the workbench, the saw warning
     sign2('tools', 11.89, 2.65, -1.0, '-x', 1.4, 0.35);
@@ -298,7 +340,7 @@ export default {
     const sh = k.place('metalshelf', -2.6, 0, 3.9, PI, { back: true });
     k.fillShelf(sh, { boxM: 2, boxS: 2, bucket: 1 }, 0.9, { levels: [0] }); k.fillShelf(sh, THROW, 0.75, { levels: [1, 2, 3] });
     for (const [x, z, s] of [[1.4, 1.6, 2.2], [-1.2, 2.2, 1.6], [2.6, -0.4, 1.4], [-2.6, 0.2, 1.2]]) k.decal('scorch', x, 0, z, 'floor', s, s, x, 0.85);
-    k.decal('scorch', 3.89, 1.4, 2.4, '-x', 1.6, 1.4, 0, 0.6); k.decal('scorch', -3.89, 1.2, 1.6, '+x', 1.4, 1.2, 0, 0.5);
+    k.decal('scorch', 3.89, 1.4, 2.4, '-x', 1.6, 1.4, 0, 0.6); k.decal('scorch', -3.89, 0.9, 2.95, '+x', 1.4, 1.2, 0, 0.5);
     // hazard stripes round the blast area
     for (let x = -3.4; x < 3.4 - 0.01; x += 0.55) fx.add('lit', 'hazard', x + 0.275, 0.004, -1.4, 'up', 0.55, 0.1);
 
@@ -306,7 +348,7 @@ export default {
     sign2('control', -11.89, 2.65, 0, '+x', 1.4, 0.35);
     k.det.box('paint', 0x2a2e34, 0.7, 0.76, 2.6, { x: -11.5, y: 0.38, z: 0, b: 0.01 });
     k.solid(-12, 0, -1.3, -11.15, 0.76, 1.3);
-    for (const [z, y] of [[-0.9, 1.35], [0, 1.35], [0.9, 1.35], [-0.45, 1.85], [0.45, 1.85]]) {
+    for (const [z, y] of [[-1.75, 1.4], [-1.75, 1.9], [1.75, 1.4], [1.75, 1.9]]) {   // (round the big wall screen)
       k.det.box('paint', 0x15181c, 0.08, 0.48, 0.84, { x: -11.82, y, z });
       fx2.add('glow', 'screen', -11.77, y, z, '+x', 0.78, 0.42, 0.9);
     }
@@ -340,6 +382,40 @@ export default {
     k.shoplight(-8, -13.4, { along: 'z', len: 1.2, y: C - 0.25, power: 3.2, radius: 4 });
     k.place('extinguisher', -6.6, 0, -11.75, 0);
     k.place('bin', -4.6, 0, -11.4, 0.3);
+
+    // ------------------------------------------------ the wall screens (tutorial.js puts the live picture on the glass)
+    // A slim industrial monitor on a wall bracket: steel plate and arms, a dark shell, a bezel
+    // with a thicker chin (a maker's plate and a green status LED on it), and its cables dropping
+    // to a steel outlet box at skirting height. The glass shows the room's standby picture.
+    for (const s of SCREENS) {
+      const [R, , N] = FACES[s.face], alongX = Math.abs(R[0]) > 0.5, W = s.w, H = s.h, y = s.y;
+      const at = (a, yy, d) => ({ x: s.x + R[0] * a + N[0] * d, y: yy, z: s.z + R[2] * a + N[2] * d });
+      const P = (a, yy, d) => { const p = at(a, yy, d); return [p.x, p.y, p.z]; };
+      const box = (skin, tint, a, yy, d, w, h, dep, o = {}) => k.det.box(skin, tint, alongX ? w : dep, h, alongX ? dep : w, { ...at(a, yy, d), ...o });
+      const SIDE = 0.04, TOP = 0.04, CHIN = 0.075, FRONT = 0.145;
+      box('steel', 0x5a6068, 0, y, 0.006, 0.42, 0.32, 0.012);                       // wall plate
+      for (const dy of [-0.1, 0.1]) box('steel', 0x3a3f46, 0, y + dy, 0.042, 0.32, 0.036, 0.06);   // the arms
+      for (const da of [-0.17, 0.17]) for (const dy of [-0.12, 0.12]) box('chrome', 0xc8ccd0, da, y + dy, 0.013, 0.018, 0.018, 0.006);   // bolts
+      box('paint', 0x262a30, 0, y - (CHIN - TOP) / 2, 0.096, W + 2 * SIDE - 0.02, H + TOP + CHIN - 0.02, 0.052, { b: 0.014 });   // the shell
+      const fd = (0.12 + FRONT) / 2, fdep = FRONT - 0.12;
+      box('plastic', 0x17191d, 0, y + H / 2 + TOP / 2, fd, W + 2 * SIDE, TOP, fdep, { b: 0.006 });          // bezel: top
+      box('plastic', 0x17191d, 0, y - H / 2 - CHIN / 2, fd, W + 2 * SIDE, CHIN, fdep, { b: 0.008 });        // the chin
+      for (const sg of [-1, 1]) box('plastic', 0x17191d, sg * (W / 2 + SIDE / 2), y, fd, SIDE, H, fdep, { b: 0.006 });   // sides
+      box('steel', 0x9aa2aa, -W / 2 + 0.2, y - H / 2 - CHIN / 2, FRONT + 0.002, 0.2, 0.026, 0.004);        // maker's plate
+      box('rubber', 0x2a2c30, W / 2 - 0.3, y - H / 2 - CHIN / 2, FRONT + 0.002, 0.16, 0.02, 0.004);        // the buttons
+      // the cables: a fat black power lead and a thin grey data lead, looping down into the outlet box
+      const ca = W / 2 - 0.34, by = y - H / 2 - CHIN;
+      k.det.tube('rubber', 0x1c1c1e, [P(ca, by + 0.04, 0.09), P(ca + 0.02, by - 0.12, 0.07), P(ca + 0.07, by - 0.4, 0.035), P(ca + 0.09, 0.62, 0.026), P(ca + 0.09, 0.34, 0.03)], 0.009, { n: 24, seg: 6 });
+      k.det.tube('rubber', 0x6a6e74, [P(ca - 0.05, by + 0.04, 0.09), P(ca - 0.04, by - 0.13, 0.07), P(ca + 0.02, by - 0.42, 0.032), P(ca + 0.04, 0.62, 0.024), P(ca + 0.04, 0.34, 0.028)], 0.0055, { n: 24, seg: 6 });
+      box('galv', 0xc0c4c8, ca + 0.065, 0.27, 0.028, 0.16, 0.13, 0.056, { b: 0.006 });                    // the outlet box
+      box('chrome', 0xd8dce0, ca + 0.065, 0.27, 0.057, 0.1, 0.07, 0.003);
+      // it's solid (nothing goes through it), its standby picture, its LED, and the glow round it
+      const lo = at(-(W / 2 + SIDE), 0, 0), hi = at(W / 2 + SIDE, 0, FRONT);
+      k.solid(Math.min(lo.x, hi.x), y - H / 2 - CHIN, Math.min(lo.z, hi.z), Math.max(lo.x, hi.x), y + H / 2 + TOP, Math.max(lo.z, hi.z));
+      const g0 = at(0, y, s.out); fx2.add('glow', 'idle' + s.room, g0.x, y, g0.z, s.face, W, H, 0.92);
+      const l0 = at(W / 2 - 0.08, y - H / 2 - CHIN / 2, FRONT + 0.003); fx2.add('glow', 'led', l0.x, l0.y, l0.z, s.face, 0.024, 0.024, [0.35, 1.0, 0.5]);
+      const h0 = at(0, y, 0.016); fx2.add('add', 'halo', h0.x, y, h0.z, s.face, W + 1.3, H + 1.0, [0.06, 0.075, 0.1]);
+    }
 
     k.finish();
     fx.build(); fx2.build();

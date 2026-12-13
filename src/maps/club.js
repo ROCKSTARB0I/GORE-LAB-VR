@@ -709,23 +709,18 @@ export default {
     const skin = (ax, c, s0, s1, y0, y1, mat, tint, dir, step = 0.42) => { const X = ax === 'x', e = dir * 0.012, f = X ? (dir > 0 ? 'Z' : 'z') : (dir > 0 ? 'X' : 'x'), op = { faces: f, tint, collide: false, shadow: false, step }; if (X) k.box(s0, y0, c, s1, y1, c + e, mat, op); else k.box(c, y0, s0, c + e, y1, s1, mat, op); };
     const ceiling = (x0, z0, x1, z1, y, mat, tint, step = 0.6) => k.box(x0, y, z0, x1, y + 0.2, z1, mat, { faces: 'y', tint, step });
     // A door: a frame round an opening in a wall along ax at c (middle m, width w), the leaf hinged at
-    // one jamb (hinge -1 = the low end) and swung ang (0 = shut) into side s; push plates, a sign on both faces.
-    // It stays open: the way through is never blocked.
+    // one jamb (hinge -1 = the low end). It's a real door now (doors.js): shut until someone pushes it.
+    // (side and ang were how it used to be drawn standing open; they're not used)
     const door = (ax, c, m, w, o = {}) => {
       const X = ax === 'x', h = o.h ?? 2.1, t = o.t ?? 0.25, s = o.side ?? 1, ang = o.ang ?? 1.3, hb = o.hinge ?? -1, y = o.y ?? 0, lw = w - 0.03, ft = o.frame ?? 0x16161a;
       const P = (a, cc) => X ? [a, cc] : [cc, a];
       for (const e of [-1, 1]) { const [x, z] = P(m + e * (w / 2 + 0.03), c); k.det.box('paint', ft, X ? 0.06 : t + 0.03, h + 0.06, X ? t + 0.03 : 0.06, { x, y: y + (h + 0.06) / 2, z }); }
       { const [x, z] = P(m, c); k.det.box('paint', ft, X ? w + 0.12 : t + 0.03, 0.06, X ? t + 0.03 : w + 0.12, { x, y: y + h + 0.03, z }); }
-      const [hx, hz] = P(m + hb * w / 2, c + s * (t / 2 + 0.012)), [dx, dz] = P(-hb * Math.cos(ang), s * Math.sin(ang)), ry = Math.atan2(-dz, dx), nx = Math.sin(ry), nz = Math.cos(ry);
-      const at = f => [hx + dx * lw * f, hz + dz * lw * f];
-      const [cx, cz] = at(0.5);
-      k.det.box('paint', o.tint ?? 0x2c2e34, lw, h - 0.03, 0.045, { x: cx, y: y + h / 2, z: cz, ry });
-      for (const e of [-1, 1]) {
-        const [px, pz] = at(0.84); k.det.box('chrome', 0xc8c8c8, 0.1, 0.32, 0.006, { x: px + nx * e * 0.026, y: y + 1.12, z: pz + nz * e * 0.026, ry });
-        if (o.sign) fx('lit', o.sign, cx + nx * e * 0.025, y + (o.signY ?? 1.55), cz + nz * e * 0.025, e > 0 ? '+z' : '-z', o.signW ?? 0.5, (o.signW ?? 0.5) / 2, 1.1, 0, ry);
-      }
-      k.det.box('chrome', 0x9a9a9a, 0.03, h - 0.1, 0.03, { x: hx, y: y + h / 2, z: hz });   // the hinge side
-      if (o.solid !== false) for (let j = 0; j < 3; j++) { const [px, pz] = at((j + 0.5) / 3), ex = Math.abs(dx) * lw / 6 + 0.03, ez = Math.abs(dz) * lw / 6 + 0.03; k.solid(px - ex, y, pz - ez, px + ex, y + h - 0.05, pz + ez, { shadow: false }); }
+      // the leaf is a real door (doors.js): shut, hinged at that jamb, it swings both ways; a pair if it's wide
+      const leaf = (e, lw2) => { const [hx, hz] = P(m + e * (w / 2 - 0.01), c); k.door({ x: hx, y, z: hz, w: lw2, h: h - 0.03, base: X ? (e < 0 ? 0 : PI) : e * HP, style: 'flush', tint: o.tint ?? 0x2c2e34, both: true }); };
+      if (w > 1.3) { leaf(-1, w / 2 - 0.02); leaf(1, w / 2 - 0.02); } else leaf(hb, w - 0.04);
+      // its signs go on the wall over it, both sides
+      if (o.sign) for (const e of [-1, 1]) { const [sx, sz] = P(m, c + e * (t / 2 + 0.015)); fx('lit', o.sign, sx, y + h + 0.1 + (o.signW ?? 0.5) / 4 + 0.06, sz, X ? (e > 0 ? '+z' : '-z') : (e > 0 ? '+x' : '-x'), o.signW ?? 0.5, (o.signW ?? 0.5) / 2, 1.1, 0, 0); }
     };
     // a security camera: housing on a bracket, a red light, aimed from pos (just in front of the lens) at look
     const cctvCam = (c, mount) => {
@@ -1074,8 +1069,7 @@ export default {
       for (let i = 0; i < n; i++) {
         const a = x0 + i * W, cx = a + W / 2;
         for (const [p, q] of [[a, a + 0.25], [a + W - 0.25, a + W]]) { k.det.box('paint', 0x6a7684, q - p, 1.85, 0.03, { x: (p + q) / 2, y: y + 1.075, z: zf }); k.solid(p, y + 0.15, zf - 0.02, q, y + 2.0, zf + 0.02, { shadow: false }); }
-        const ang = open[i % open.length], dw = W - 0.5, hx = a + 0.25, dx = Math.cos(ang), dz = -Math.sin(ang);   // door hinged at the low side, swung in
-        k.det.box('paint', 0x7a8694, dw, 1.8, 0.03, { x: hx + dx * dw / 2, y: y + 1.05, z: zf + dz * dw / 2, ry: Math.atan2(-dz, dx) });
+        k.door({ x: a + 0.255, y: y + 0.15, z: zf, w: W - 0.51, h: 1.8, base: 0, side: 1, both: true, style: 'stall', tint: 0x7a8694 });   // a real stall door, hinged at the low side, shut
         fx('lit', ['scrawl', 'g2', 'stickers', 'scrawl', 'g3'][i % 5], cx, y + 1.4, z0 + 0.02, '+z', 0.9, i % 5 === 1 || i % 5 === 4 ? 0.45 : 0.9, 0.9, (k.r() - 0.5) * 0.15);
         k.det.lathe('enamel', 0xf0f0ec, [[0, 0], [0.13, 0], [0.12, 0.2], [0.19, 0.38], [0.2, 0.4], [0.15, 0.405], [0.13, 0.3], [0, 0.25]], { seg: 14, x: cx, y, z: z0 + 0.45, sz: 1.25 });
         k.det.box('enamel', 0xf0f0ec, 0.42, 0.38, 0.16, { x: cx, y: y + 0.62, z: z0 + 0.1 }); k.solid(cx - 0.21, y, z0, cx + 0.21, y + 0.42, z0 + 0.7);

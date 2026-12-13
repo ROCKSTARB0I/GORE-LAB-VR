@@ -7,7 +7,7 @@
 // 30 x 30 m, the block 7.6 m to the roof. Built with the map kit; every sign, screen and poster
 // is painted here in code (og_a.js), nothing is downloaded.
 import * as THREE from '../../vendor/three.module.js';
-import { Atlas, FX, glass, casing, txt, stripes, grime, safetySign, triangleSign, hexLin, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=58';
+import { Atlas, FX, glass, casing, txt, stripes, grime, safetySign, triangleSign, hexLin, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=59';
 
 // ------------------------------------------------------------------ the plan (metres; north is -z)
 const UP = 3.2, SB = 3.0, CT = 6.2, RF = 7.6, LC = 3.2;   // upper tier floor, slab bottom, upper cells' ceiling, block roof, low rooms' ceiling

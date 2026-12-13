@@ -4,7 +4,8 @@
 // Everything static goes into the map kit's baked buckets; the few extra meshes (sky, chain-link,
 // signs, fireflies) are one draw call each and are lit from the kit's bake after k.finish().
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng } from '../props.js?v=58';
+import { noise2, fbm, rng } from '../props.js?v=59';
+import { leafSpec } from '../doors.js?v=59';
 
 export const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 export const arr = (k, n, a, b) => Array.from({ length: n }, () => k.rand(a, b));
@@ -280,7 +281,8 @@ export function deck(k, x0, z0, x1, z1, y = 0.17, along = 'x', tint = 0xb8a898, 
   k.solid(x0, 0, z0, x1, y, z1, { shadow: false });
 }
 // an open door leaf hinged at (x, z), swung to angle a (0 = along +x)
-export function doorLeaf(k, x, z, a, w = 0.86, h = 2.0, tint = 0x8a6a50, skin = 'wood2') {
+export function doorLeaf(k, x, z, a, w = 0.86, h = 2.0, tint = 0x8a6a50, skin = 'wood2', o = {}) {
+  if (k.door) { k.door(leafSpec(x, z, a, w, h, tint, skin, o)); return; }   // a real door now (doors.js): it starts shut, and swings
   k.det.box(skin, tint, w, h, 0.045, { x: x + Math.cos(a) * w / 2, y: h / 2 + 0.02, z: z - Math.sin(a) * w / 2, ry: a, b: 0.006 });
   k.det.sphere('chrome', 0xb8a070, 0.028, { x: x + Math.cos(a) * (w - 0.08) + Math.sin(a) * 0.04, y: 1.0, z: z - Math.sin(a) * (w - 0.08) + Math.cos(a) * 0.04, ws: 6, hs: 4 });
 }

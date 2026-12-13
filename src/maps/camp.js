@@ -6,6 +6,7 @@
 // an archery range, the swing set, and the gravel lot by the gate with the van's headlights on.
 // 44 x 44 m, open sky (particle ceiling 8 m). Everything is built here with the map kit: ground,
 // lake and trees are written straight into the kit's baked buckets; moonlight is one far lamp.
+import { leafSpec } from '../doors.js?v=59';
 const PI = Math.PI, TAU = PI * 2, H = 22;
 const TOOLS = ['hammer', 'wrench', 'adjwrench', 'screwdriver', 'phillips', 'pliers', 'tapemeasure', 'utilityknife', 'clamp', 'level', 'handsaw', 'mallet', 'file', 'paintbrush', 'ducttape'];
 const POWER = ['drill', 'impact', 'grinder', 'circsaw', 'jigsaw', 'recipsaw', 'nailgun', 'battery'];
@@ -246,6 +247,7 @@ function deck(k, x0, z0, x1, z1, y = 0.17, along = 'x', tint = 0xb8a898) {
 }
 // an open door leaf hinged at (x, z), swung to angle a (radians, 0 = along +x)
 function doorLeaf(k, x, z, a, w = 0.86, h = 2.0, tint = 0x8a6a50) {
+  if (k.door) { k.door(leafSpec(x, z, a, w, h, tint, 'wood2')); return; }   // a real door now (doors.js)
   k.det.box('wood2', tint, w, h, 0.04, { x: x + Math.cos(a) * w / 2, y: h / 2 + 0.02, z: z - Math.sin(a) * w / 2, ry: a, b: 0.006 });
   k.det.sphere('chrome', 0xb8a070, 0.025, { x: x + Math.cos(a) * (w - 0.08), y: 1.0, z: z - Math.sin(a) * (w - 0.08) + 0.04, ws: 6, hs: 4 });
 }
