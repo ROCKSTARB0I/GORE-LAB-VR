@@ -1,29 +1,29 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=60';
-import { Dummy, faceTex, BEAT } from './ragdoll.js?v=60';
-import { Gore } from './gore.js?v=60';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=60';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=60';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=60';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=60';
-import { setCutRenderer, warmCuts } from './cut.js?v=60';
-import { Front } from './front.js?v=60';
-import { MapKit, setItemTransform } from './mapkit.js?v=60';
-import { Items } from './items.js?v=60';
-import * as AV from './avatar.js?v=60';
-import * as GR from './grip.js?v=60';
-import * as RL from './reload.js?v=60';
-import * as TZ from './taser.js?v=60';
-import * as TVM from './tv.js?v=60';
-import { sfx, music, club } from './audio.js?v=60';
-import { score } from './score.js?v=60';
-import * as NB from './grenade.js?v=60';
-import { Explosions } from './explode.js?v=60';
-import { Muzzle } from './muzzle.js?v=60';
-import { Life } from './life.js?v=60';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=60';
-import * as TUT from './tutorial.js?v=60';
-import { Doors, doorwaySpecs } from './doors.js?v=60';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=61';
+import { Dummy, faceTex, BEAT } from './ragdoll.js?v=61';
+import { Gore } from './gore.js?v=61';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=61';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=61';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=61';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=61';
+import { setCutRenderer, warmCuts } from './cut.js?v=61';
+import { Front } from './front.js?v=61';
+import { MapKit, setItemTransform } from './mapkit.js?v=61';
+import { Items } from './items.js?v=61';
+import * as AV from './avatar.js?v=61';
+import * as GR from './grip.js?v=61';
+import * as RL from './reload.js?v=61';
+import * as TZ from './taser.js?v=61';
+import * as TVM from './tv.js?v=61';
+import { sfx, music, club } from './audio.js?v=61';
+import { score } from './score.js?v=61';
+import * as NB from './grenade.js?v=61';
+import { Explosions } from './explode.js?v=61';
+import { Muzzle } from './muzzle.js?v=61';
+import { Life } from './life.js?v=61';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=61';
+import * as TUT from './tutorial.js?v=61';
+import { Doors, doorwaySpecs } from './doors.js?v=61';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -614,12 +614,13 @@ world.boxes.push(TABLE);
 // Basement, camp, city...: built from src/maps/*.js with the map kit (rooms, props,
 // baked light), with hundreds of loose things to pick up (items.js).
 const KIT_MAPS = ['basement', 'camp', 'city', 'alley', 'club', 'lab', 'warehouse', 'rooftop', 'rooftopDay', 'backyard', 'backyardNight', 'town', 'yard', 'prison', 'range', 'hunt'];   // (the OG maps' remasters; if a file's missing the old build below is kept)
+KIT_MAPS.push('manor');   // MANOR (the storm manor: delete this line to ship without it)
 const items = new Items(world, setItemTransform);
 // real doors, hinged, shut until something opens them (doors.js)
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=60').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=61').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -654,7 +655,7 @@ function boxFree(x0, z0, x1, z1) {
   return !world.boxes.some(b => b !== TABLE && b.max.y > 0.05 && b.min.y < 1.7 && b.max.x > x0 && b.min.x < x1 && b.max.z > z0 && b.min.z < z1);
 }
 // maps that are a place, not a test range: no weapon table, no balls, no test dummies
-const BARE = new Set(['city', 'club', 'prison']);   // (Atlas: no weapon table in the club or the prison)
+const BARE = new Set(['city', 'club', 'prison', 'manor']);   // (Atlas: no weapon table in the club, the prison or the manor; new maps get none either)
 function placeStart(def) {
   if (!def.playerStart) {
     Object.assign(START, { x: 0, z: 1.5, yaw: 0, spots: null });
@@ -6629,7 +6630,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=60').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=61').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {

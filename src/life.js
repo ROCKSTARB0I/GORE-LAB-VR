@@ -516,6 +516,7 @@ const HINTS = {
     lights: [[-10.4, 3.55, 2.2], [-1.1, 4.45, 13.7], [9.72, 2.45, -9.6], [2.0, 0.55, -21.1], [-8.6, 0.8, 19.2]],
   },
   prison: { dark: true, indoor: true },
+  manor: { dark: true, indoor: true },   // MANOR (a storm: no birds out; moths round the lamps)
   hunt: {   // the deer hunt: crows on the pine tops, juncos and sparrows on the ground round the camp and the feeders
     cruise: 18, birds: [['crow', 2], ['junco', 4], ['sparrow', 3]], pines: true,
     ground: [[-11, 21, 2, null], [-4, 25, 1.8, null], [5.8, -5.6, 1.2, null], [-9, -11.6, 1, null], [11.3, 6.4, 1, null], [-1.5, -9.5, 1.4, null], [-13, 18.5, 1.4, null]],
