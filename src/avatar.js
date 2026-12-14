@@ -37,8 +37,8 @@
 //    -Z forward, eyes 0.03 m above its origin. The real head's frame carries a `fit`.
 //  - neck frame (body.neckFrame): the middle of the shirt collar, +Y up, -Z forward (chest).
 import * as THREE from '../vendor/three.module.js';
-import { toolMats } from './handtools.js?v=61';
-import { stumpGeos, stumpMats } from './insides.js?v=61';
+import { toolMats } from './handtools.js?v=62';
+import { stumpGeos, stumpMats } from './insides.js?v=62';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -3322,6 +3322,9 @@ function bodyGeometry() {
   }]), 22, false, false);
   // footwear (see footwear()): the work boot by default; outfits swap the make (setFootwear)
   { const F = footwear('boot'); G.boot = F.upper; G.shaft = F.shaft; G.sole = F.sole; G.laces = F.laces; }
+  // Outfits read the second set of picture coordinates. The plain collar and cuffs share the shirt's material, and a map
+  // load compiles hidden parts too, so without a second set on them the jacket's shader failed and its torso vanished.
+  for (const g of Object.values(G)) if (g?.attributes?.uv && !g.attributes.uv1) g.setAttribute('uv1', g.attributes.uv);
   return BODY_GEO = G;
 }
 

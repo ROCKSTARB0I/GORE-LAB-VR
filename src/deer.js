@@ -14,7 +14,7 @@
 //   herd.tick(dt)                      (the map's frame hook)
 //   herd.ray(o, d, L, take) / herd.hit(r, p, dir, def) / herd.noise(p, loud) / herd.reset()
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=61';
+import { segSeg } from './physics.js?v=62';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -445,6 +445,7 @@ export class Herd {
       (bands[d.band] ??= []).push(d);
     }
     for (const d of this.deer) if (d.kind === 'fawn') d.mom = this.deer.find(m => m.band === d.band && m.kind === 'doe') ?? null;
+    this.pelts = 0; this.onReset?.();   // (pelt.js: the hides go too)
     this.bands = bands;
     for (const b of Object.values(bands)) this._pickPoi(b);
     for (const d of this.deer) { d.target = null; this._pose(d, 0.016, 0); }
@@ -742,7 +743,7 @@ export class Herd {
     const B = d.B, s = d.side, T = d.dieT, fast = d.instant;
     const p = sstep(0, fast ? 0.18 : 0.45, T), q = sstep(fast ? 0.1 : 0.3, fast ? 0.65 : 1.0, T);
     if (!d.fallen && q > 0.85) { d.fallen = true; this._snd('fall', d, 1); }
-    B.root.position.set(0, mix(mix(0, -0.3, p), 0.105, q), 0);
+    B.root.position.set(0, mix(mix(0, -0.3, p), 0.06, q), 0);
     B.root.rotation.set(0, 0, s * 1.42 * q);
     B.hips.rotation.set(0, 0, 0); B.chest.rotation.set(0, 0, 0);
     const kick = T > 0.8 && T < 7 ? Math.exp(-(T - 0.8) * 0.7) * d.kick : 0;
@@ -754,9 +755,9 @@ export class Herd {
       L.u.rotation.z = (L.s === s ? -0.05 : 0.15) * q * s;
     });
     const loll = mix(0, 1, q);
-    B.neck0.rotation.set(0.35 * p + 0.15 * loll, 0, -s * 0.55 * loll);
-    B.neck1.rotation.set(0.1 + 0.2 * loll, 0, -s * 0.35 * loll);
-    B.head.rotation.set(0.2 * loll + (T < 2.5 && !fast ? Math.sin(T * 6) * 0.08 * (2.5 - T) : 0), 0, -s * 0.2 * loll);
+    B.neck0.rotation.set(0.35 * p + 0.15 * loll, 0, s * 0.2 * loll);   // (the neck and head sink to the ground)
+    B.neck1.rotation.set(0.1 + 0.2 * loll, 0, s * 0.1 * loll);
+    B.head.rotation.set(0.2 * loll + (T < 2.5 && !fast ? Math.sin(T * 6) * 0.08 * (2.5 - T) : 0), 0, -s * 0.08 * loll);
     B.earL.rotation.set(0.4, 0.1, 0.5); B.earR.rotation.set(0.4, -0.1, -0.5);
     B.tail.rotation.set(-0.7, 0, 0);
     d.dieT += dt;
@@ -960,7 +961,8 @@ export class Herd {
     paint('BUCKS ' + this.bucks, 40, 200, 30); paint('DOES ' + this.does, 280, 200, 30);
     const last = this.log[this.log.length - 1];
     if (last) paint('LAST: ' + (last.kind === 'buck' ? last.points + '-PT BUCK' : last.kind.toUpperCase()) + (last.dist ? ' ' + last.dist + 'M' : ''), 40, 262, 26, '#e8d8b0');
-    paint('BEST ' + this.best, W / 2, 340, 40, '#f6c860', 'center');
+    if (this.pelts) { paint('BEST ' + this.best, 40, 340, 36, '#f6c860'); paint('PELTS ' + this.pelts, 280, 340, 36, '#f2ead6'); }
+    else paint('BEST ' + this.best, W / 2, 340, 40, '#f6c860', 'center');
     if (this.boardTex) this.boardTex.needsUpdate = true;
   }
 }

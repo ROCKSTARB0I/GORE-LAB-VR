@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.js';
 
 const V3 = THREE.Vector3;
 let LOGO = null;   // the artwork (logos.js), when it's there
-const logosReady = import('./logos.js?v=61').then(m => { LOGO = m; }).catch(() => {});
+const logosReady = import('./logos.js?v=62').then(m => { LOGO = m; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 function canvasTex(w, h, draw) {
@@ -271,8 +271,25 @@ export class Front {
     }
   }
 
+  // ---- a map with its own warning asks first (the deer hunt): go in, go in without the skinning, or back
+  warn(m, w) {
+    this.mode = 'text'; this._clear(); this.room.visible = true; this.fadeTo = 0;
+    const e = this.eye ?? 1.6, z = -2.2;
+    const t = canvasTex(1536, 620, (c, g) => {
+      g.fillStyle = 'rgba(10,9,10,0.92)'; g.fillRect(0, 0, 1536, 620); g.strokeStyle = '#b3120c'; g.lineWidth = 8; g.strokeRect(4, 4, 1528, 612);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#ff3b2a'; g.font = FONT(96); g.fillText(w.title, 768, 110);
+      g.fillStyle = '#ece6dd'; g.font = FONT(50, 600); w.lines.forEach((ln, k) => g.fillText(ln, 768, 250 + k * 78));
+    });
+    this._plate(t, 1.8, 0.727, 0, e + 0.2, z);
+    w.options.forEach(([label, act], i) => this._button(label, 1.05, 0, e - 0.34 - i * 0.21, z + 0.05, () => { act(); m.warned = true; this.load(m); }));
+    this._button('BACK', 0.55, 0, e - 0.34 - w.options.length * 0.21, z + 0.05, () => this.maps());
+  }
+
   // ---- 4: loading, with tips, then into the game
   load(m) {
+    const w = !m.warned && this.warningFor?.(m.key); if (w) { this.warn(m, w); return; }
+    m.warned = false;   // (asked every time you go in)
     this.mode = 'loading'; this._clear(); this.room.visible = false; this.scene.fog.density = 0.02;
     const e = this.eye ?? 1.6;
     const pic = canvasTex(1024, 576, (c, g) => { g.fillStyle = '#0b0b0c'; g.fillRect(0, 0, 1024, 576); if (m.img) { g.globalAlpha = 0.9; g.drawImage(m.img, 0, 0, 1024, 576); g.globalAlpha = 1; } const gr = g.createLinearGradient(0, 300, 0, 576); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.95)'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 576); g.fillStyle = '#f3ede4'; g.font = FONT(96); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(m.name.toUpperCase(), 48, 520); });

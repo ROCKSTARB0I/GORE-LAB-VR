@@ -1,7 +1,7 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=61';
-import * as GF from './gunfx.js?v=61';   // gunshots and explosions
+import { buffers, warm } from './sfxgen.js?v=62';
+import * as GF from './gunfx.js?v=62';   // gunshots and explosions
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -30,7 +30,7 @@ function ctx() {
     // a limiter keeps a room full of gunfire from clipping
     const lim = ac.createDynamicsCompressor();
     lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.002; lim.release.value = 0.15;
-    lim.connect(earNode()).connect(ac.destination); fxLim = lim;   // (earNode: a close blast dulls your ears; see gunshots below)
+    lim.connect(earNode()).connect(softNode()).connect(ac.destination); fxLim = lim;   // (earNode: a close blast dulls your ears; see gunshots below)
     fxOut = ac.createGain(); fxOut.connect(lim);
     verb = ac.createConvolver(); verbWet = ac.createGain(); verbWet.gain.value = 0;
     fxOut.connect(verb).connect(verbWet).connect(lim);
@@ -138,6 +138,24 @@ export const sfx = {
   bus() { ctx(); return fxOut; },
   // pos: where the gun is (other players and enemies); your own guns are right at your hands
   shot(kind, pos) { gunShot(kind, pos); },   // (gunfx.js; see gunshots below)
+  // [gore2] the wet layers on top of a hit. kind: exit | skull | tear | slap | drip; v: how much of it, 0 to 1
+  gore(kind, pos, v = 0.5) {
+    if (!ac) return;
+    const now = ac.currentTime, t = this._wet ??= {}, gap = { exit: 0.05, skull: 0.08, tear: 0.08, slap: 0.06, drip: 0.10 }[kind] ?? 0.05;
+    if (now - (t[kind] ?? -9) < gap) return;
+    t[kind] = now; pos = { x: pos.x, y: pos.y, z: pos.z };
+    const r = (a, b) => a + (b - a) * Math.random();
+    // it coming down again all round: a scatter of small taps, thinning out
+    const patter = (n, from, over) => { for (let i = 0; i < n; i++) { const k = Math.random(), at = from + over * k * k; hiss(pos, r(0.008, 0.022), r(0.05, 0.16) * (1 - 0.6 * k), r(900, 2600), 'bandpass', r(500, 1100), at, 2.2); } };
+    if (kind === 'exit') { play('splat', pos, 0.35 + 0.45 * v, 1.0 - 0.28 * v, 0.1); hiss(pos, 0.10 + 0.12 * v, 0.22 * v, 1500, 'bandpass', 280, 0, 0.9); patter(Math.round(3 + 7 * v), 0.16, 0.5); }
+    else if (kind === 'skull') {
+      play('snap', pos, 0.5 + 0.4 * v, 0.72, 0.12); play('squish', pos, 0.5 + 0.5 * v, 0.8, 0.1);
+      hiss(pos, 0.22, 0.34 * v, 420, 'lowpass', 70, 0, 0.8); hiss(pos, 0.16 + 0.14 * v, 0.28 * v, 2100, 'bandpass', 240, 0.02, 0.9);
+      patter(Math.round(6 + 12 * v), 0.2, 0.9);
+    } else if (kind === 'tear') { play('rip', pos, 0.3 + 0.5 * v, 0.72, 0.12); hiss(pos, 0.2, 0.12 * v, 700, 'bandpass', 1900, 0, 1.6); }
+    else if (kind === 'slap') { play('squish', pos, 0.10 + 0.25 * v, r(1.15, 1.5)); hiss(pos, 0.03, 0.16 * v, 800, 'lowpass', 160, 0, 0.8); }
+    else if (kind === 'drip') { const f = r(520, 1150); metal(pos, [[f, 0.035, 0.5], [f * 1.5, 0.02, 0.25]], 0.05 + 0.06 * v); hiss(pos, 0.010, 0.05 * v, 2400, 'bandpass', 1200, 0, 2); }
+  },
   squish(pos) { play('squish', pos, 0.8); },
   splat(pos) { play('splat', pos); },
   thud(pos) { play('punchBody', pos, 0.9); },
@@ -838,6 +856,10 @@ sfx.now = () => ac ? ac.currentTime : 0;
 var fxLim = null, earLP = null, gunIn = null, gunSpaceNow = '', lastBrass = 0, lastSpin = null;
 const spins = new WeakMap();
 // (made with the audio context: also starts building the shots in the background)
+// [club2] a few drinks take the edge off everything: a gentle low-pass after the rest (k 0..1)
+var softLP = null;
+function softNode() { softLP = ac.createBiquadFilter(); softLP.type = 'lowpass'; softLP.frequency.value = 20000; softLP.Q.value = 0.3; return softLP; }
+sfx.soften = k => { if (softLP && ac) softLP.frequency.setTargetAtTime(20000 * Math.pow(900 / 20000, Math.max(0, Math.min(1, k))), ac.currentTime, 0.4); };
 function earNode() { earLP = ac.createBiquadFilter(); earLP.type = 'lowpass'; earLP.frequency.value = 20000; earLP.Q.value = 0.5; setTimeout(gunSpace, 300); return earLP; }
 // which space the map is (by its name, else by the reverb it asked for: the manor changes
 // as you go in and out)

@@ -1,29 +1,31 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=61';
-import { Dummy, faceTex, BEAT } from './ragdoll.js?v=61';
-import { Gore } from './gore.js?v=61';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=61';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=61';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=61';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=61';
-import { setCutRenderer, warmCuts } from './cut.js?v=61';
-import { Front } from './front.js?v=61';
-import { MapKit, setItemTransform } from './mapkit.js?v=61';
-import { Items } from './items.js?v=61';
-import * as AV from './avatar.js?v=61';
-import * as GR from './grip.js?v=61';
-import * as RL from './reload.js?v=61';
-import * as TZ from './taser.js?v=61';
-import * as TVM from './tv.js?v=61';
-import { sfx, music, club } from './audio.js?v=61';
-import { score } from './score.js?v=61';
-import * as NB from './grenade.js?v=61';
-import { Explosions } from './explode.js?v=61';
-import { Muzzle } from './muzzle.js?v=61';
-import { Life } from './life.js?v=61';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=61';
-import * as TUT from './tutorial.js?v=61';
-import { Doors, doorwaySpecs } from './doors.js?v=61';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=62';
+import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=62';   // [club2] HOLD
+import { Gore } from './gore.js?v=62';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=62';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=62';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=62';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=62';
+import { setCutRenderer, warmCuts } from './cut.js?v=62';
+import { Front } from './front.js?v=62';
+import { MapKit, setItemTransform } from './mapkit.js?v=62';
+import { Items } from './items.js?v=62';
+import * as AV from './avatar.js?v=62';
+import * as GR from './grip.js?v=62';
+import * as MU from './muscle.js?v=62';   // [body2] people you can get hold of
+import * as RL from './reload.js?v=62';
+import * as TZ from './taser.js?v=62';
+import * as TVM from './tv.js?v=62';
+import { sfx, music, club } from './audio.js?v=62';
+import { score } from './score.js?v=62';
+import * as NB from './grenade.js?v=62';
+import { Explosions } from './explode.js?v=62';
+import { Muzzle } from './muzzle.js?v=62';
+import { Life } from './life.js?v=62';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=62';
+import * as DR from './drinks.js?v=62';   // [club2] drinks, money and getting drunk
+import * as TUT from './tutorial.js?v=62';
+import { Doors, doorwaySpecs } from './doors.js?v=62';
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -521,10 +523,18 @@ const mirrorOnly = o => o.traverse(c => c.layers.set(MIRROR_ONLY)), neckQ = new 
 mirrorOnly(selfHead); scene.add(selfHead);
 const selfNeck = new THREE.Object3D();   // (the new head has its own neck)
 camera.layers.enable(EYES_ONLY);
+let huntOK = false;   // [pelt]
 function setMap(key, fromNet = false) {
   if (!MAPS[key]) key = 'lab';
   // in a multiplayer game the host picks the map for everyone
   if (net.on && !net.host && !fromNet) { if (started) banner('HOST PICKS', 'Only the host can change the map', 2); return; }
+  // [pelt] the deer hunt asks before it takes you in (the main menu has its own page for this: front.warn)
+  if (key === 'hunt' && started && !fromNet && S.map !== 'hunt' && !huntOK) {
+    huntOK = true; setTimeout(() => { huntOK = false; }, 15000);
+    banner('DEER HUNTING', 'Shooting and skinning deer, with blood. Pick it again to go in', 6); return;
+  }
+  if (key === 'hunt' && started && fromNet) setTimeout(() => banner('DEER HUNTING', 'This map has shooting and skinning deer, with blood', 6), 800);
+  huntOK = false;
   if (net.on && net.host) send({ t: 'map', map: key });
   if (theTV?.on) theTV.power(false);   // a new map's TVs start off
   const def = MAPS[key];
@@ -554,7 +564,9 @@ function setMap(key, fromNet = false) {
   } else def.build(mapGroup, boxes);
   setupTVs();
   setupCCTV(def);
-  def.attach?.({ items, tools, desk, camera, headPos, world, gore, S, balls, hands: () => [...vrHands, desk], isPaused: () => paused, inVR: () => inVR });   // (a map's own moving parts: the range's targets)
+  def.attach?.({ items, tools, desk, camera, headPos, world, gore, S, balls, hands: () => [...vrHands, desk], isPaused: () => paused, inVR: () => inVR,
+    sfx, dummies, buildNav, navPath, note, say: folkSay, now: () => performance.now() / 1000 });   // (a map's own moving parts: the range's targets; PRISON: this line, for its cell doors and its people)
+  def.guardIO?.({ makeTool, armWith, npcShoot, dropWeapon, worldRay, sleep: folkSleep, shots: () => SHOT, doors, dead: () => P.dead });   // [manor] what the estate's guards need to carry, fire and drop a gun
   def.herd?.attach({ gore, sfx, world, head: headPos, addKill, score, banner });   // (the deer hunt's herd)
   scene.add(mapGroup);
   panelGroup.visible = !def.kit;
@@ -574,7 +586,7 @@ function setMap(key, fromNet = false) {
   gore.clear(); booms.clear(); gore.wallH = def.wallH ?? def.ceil ?? WALL_H;
   S.map = key; saveSettings(); drawMenu(); drawPanel(); drawMainMenu();
   CL.spk = null;
-  if (started) { fullReset(); syncClub(); }
+  if (started) { fullReset(); syncClub(); Dummy.rehearse(world, scene, gore, renderer, camera); }   // [gore2] every wound's materials made ready for this map's lights
 }
 // Back to a clean slate: bodies, props, blood, debris and weapons all go; kills stay.
 function fullReset() {
@@ -606,6 +618,7 @@ function insideBox(x, z, pad = 0.5) {
 // ------------------------------------------------------------ world
 const world = new World();
 const gore = new Gore(scene, world);
+gore.floor.renderer = renderer; gore.sound = (k, at, v) => sfx.gore(k, at, v);   // [gore2] the floor paints its own blood pictures; wet sounds
 
 // weapon table, to the player's left
 const TABLE = { min: new V3(-2.45, 0.84, -3.55), max: new V3(-1.35, 0.9, 0.8) };
@@ -620,7 +633,7 @@ const items = new Items(world, setItemTransform);
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=61').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=62').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -655,7 +668,7 @@ function boxFree(x0, z0, x1, z1) {
   return !world.boxes.some(b => b !== TABLE && b.max.y > 0.05 && b.min.y < 1.7 && b.max.x > x0 && b.min.x < x1 && b.max.z > z0 && b.min.z < z1);
 }
 // maps that are a place, not a test range: no weapon table, no balls, no test dummies
-const BARE = new Set(['city', 'club', 'prison', 'manor']);   // (Atlas: no weapon table in the club, the prison or the manor; new maps get none either)
+const BARE = new Set(['city', 'club', 'prison', 'manor', 'bar' /* [bar] */]);   // (Atlas: no weapon table in the club, the prison or the manor; new maps get none either)
 function placeStart(def) {
   if (!def.playerStart) {
     Object.assign(START, { x: 0, z: 1.5, yaw: 0, spots: null });
@@ -769,7 +782,7 @@ const folkOn = () => S.folk !== false;
 function spawnFolk() {
   if (!folkOn()) return;
   if (S.map === 'club' && MAPS.club) FOLK.club = clubFolk(MAPS.club);   // a different crowd every night
-  for (const o of FOLK[S.map] ?? []) {
+  for (const o of MAPS[S.map]?.folk?.() ?? FOLK[S.map] ?? []) {   // PRISON: a map can bring its own people
     let x, z, yaw;
     if (o.ring) { const [fx, fz, r, a] = o.ring; x = fx + Math.cos(a) * r; z = fz + Math.sin(a) * r; yaw = Math.atan2(fx - x, fz - z); }
     else if (o.route) { const i = Math.floor(Math.random() * o.route.length); [x, z] = o.route[i]; yaw = 0; }
@@ -777,7 +790,7 @@ function spawnFolk() {
     const pick = a => a[Math.floor(Math.random() * a.length)];
     const fem = o.female ?? (o.role !== 'bouncer' && o.role !== 'security' && Math.random() < 0.45);
     const bouncer = o.role === 'bouncer';
-    const d = spawnDummy(x, z, bouncer ? { skin: pick(FOLK_SKIN), hair: Math.random() < 0.55 ? null : 0x141210, shirt: FOLK_SHIRT.black, speed: 1.05, female: false, scale: 1.15 + Math.random() * 0.07, muscle: 1.36 + Math.random() * 0.1 }   // big lads
+    const d = spawnDummy(x, z, o.opts ? o.opts : bouncer ? { skin: pick(FOLK_SKIN), hair: Math.random() < 0.55 ? null : 0x141210, shirt: FOLK_SHIRT.black, speed: 1.05, female: false, scale: 1.15 + Math.random() * 0.07, muscle: 1.36 + Math.random() * 0.1 }   // big lads
       : { skin: pick(FOLK_SKIN), hair: fem ? pick(FEM_HAIR_COL) : pick(FOLK_HAIR), shirt: o.shirt ? FOLK_SHIRT[o.shirt] : fem && !o.palette ? undefined : pick(o.palette ?? FOLK_STREET), speed: 0.9 + Math.random() * 0.2, female: fem, scale: fem ? 0.93 + Math.random() * 0.04 : 0.97 + Math.random() * 0.06 });
     d.yaw = yaw;
     d.folk = { role: o.role, home: { x, z, yaw }, route: o.route, ri: o.route ? (o.route.findIndex(p => p[0] === x && p[1] === z) + 1) % o.route.length : 0, dir: 1,
@@ -789,9 +802,10 @@ function spawnFolk() {
     if (o.sit) { d.folk.sit = o.sit; d.seated = true; }
     if (o.act !== undefined) d.folk.act = o.act;
     // some carry: the bouncers often, now and then anyone else
-    if (bouncer) dressBouncer(d);
+    if (o.dress) o.dress(d, d.folk);   // PRISON
+    else if (bouncer) dressBouncer(d);
     else if (!/dj|queue|stall|sitter/.test(o.role) && Math.random() < (CLUB_ROLES.has(o.role) ? 0.05 : 0.15)) { giveHolster(d, pick(['compact', 'snub', 'service', 'revolver', 'pistol'])); d.brave = Math.random(); }
-    if (S.map === 'club' && /patron|chatter|rail/.test(o.role) && Math.random() < 0.5) giveGlass(d);
+    if (DR.on() && DR.wants(o)) giveGlass(d);   // [club2]
   }
   shopsReady();
 }
@@ -1056,7 +1070,7 @@ function nearMiss(it) {
 }
 function folkSay(d, ev, chance = 1) { if (Math.random() < chance) Dummy.say(d, ev); }
 function folkTick(dt) {
-  shopperTick(dt); bagsTick(); glassTick();
+  shopperTick(dt); bagsTick(); DR.tick(dt);   // [club2]
   if (!dummies.some(d => d.folk)) return;
   const head = headPos(), scan = (folkScan -= dt) <= 0;
   if (scan) folkScan = 0.4;
@@ -1069,6 +1083,7 @@ function folkTick(dt) {
     if (!f) continue;
     if (!d.alive) { folkSleep(d, false); if (f.state !== 'dead') { f.state = 'dead'; d.hold = false; d.pose = null; d.goal = null; HEAT.t = performance.now() / 1000; if (f.life?.act || f.life?.mate) lifeEnd(d); } continue; }
     if (d.state !== 'stand' || d.heldBy || d.fireT > 0) { folkSleep(d, false); f.fear = Math.max(f.fear, d.heldBy || d.state === 'down' ? 1.2 : f.fear); d.goal = null; d.pose = null; continue; }   // physics has them
+    if (d.sentry) { d.sentry(dt, head, arms); continue; }   // [manor] the estate's guards do their own thinking (maps/manor_guards.js)
     const me = d.p.pelvis.pos, dx = head.x - me.x, dz = head.z - me.z, dist = Math.hypot(dx, dz), toYou = Math.atan2(dx, dz);
     f.t += dt; f.say -= dt; f.waveCd -= dt;
     folkTrouble(d, f, me, dist);
@@ -1081,8 +1096,9 @@ function folkTick(dt) {
       const r = tv2.length(); if (r < 15 && tv2.dot(tv) / r > 0.965) aimed = true;
     }
     if (aimed) { f.aimT = 1.4; f.fear = Math.max(f.fear, 0.32); } else f.aimT -= dt;
-    const still = f.role !== 'walker' && f.role !== 'shopper' && f.state === 'calm' && f.fear < 0.05 && !d.heldBy && !(f.waveT > 0) && !f.serving && !f.fighting && !f.pour && !d.ga && !f.life?.act && !f.life?.mate;
-    const far = S.map === 'club' ? 8 : 13, vy = Math.abs(head.y - 1.6 - (d.base ?? 0)) > 2.5 ? 6 : 0;   // (in the club: a big crowd, so only the people round you are awake; other floor counts as further)
+    const still = f.role !== 'walker' && f.role !== 'shopper' && f.state === 'calm' && f.fear < 0.05 && !d.heldBy && !(f.waveT > 0) && !f.serving && !f.fighting && !f.pour && !d.ga && !f.life?.act && !f.life?.mate && !DR.busy(d);   // [club2] busy
+    const mf = MAPS[S.map]?.folkFar, far = S.map === 'club' ? 8 : mf?.[0] ?? 13, vy = Math.abs(head.y - 1.6 - (d.base ?? 0)) > 2.5 ? mf?.[1] ?? 6 : 0;   // PRISON: folkFar
+    // (in the club: a big crowd, so only the people round you are awake; other floor counts as further)
     if (d.asleep) { if (still && dist + vy > far - 2) continue; folkSleep(d, false); }
     else if (still && dist + vy > far && (f.st ?? 0) > 2.5 && Math.hypot(f.home.x - me.x, f.home.z - me.z) < 0.5 && ((d.poseK ?? 0) > 0.97 || (d.poseK ?? 0) < 0.03)) { folkSleep(d, true); continue; }
     // bodies on the floor: the first sight of each one is a shock
@@ -1154,7 +1170,8 @@ function folkTick(dt) {
         if (Math.hypot(to.x - me.x, to.z - me.z) > 0.5) { d.goal = to; d.goalSpeed = 0.75; } else f.state = 'calm';
         break;
       }
-      case 'calm': if (f.role === 'shopper') shopperCalm(d, f, me, dist, toYou, dt); else folkCalm(d, f, me, dist, toYou, homeD, dt); break;
+      case 'calm': if (DR.mind(d, f, me, dist, toYou, dt)) break;   // [club2] serving you, taken with you, or being sick
+        if (f.role === 'shopper') shopperCalm(d, f, me, dist, toYou, dt); else folkCalm(d, f, me, dist, toYou, homeD, dt); break;
     }
   }
 }
@@ -1292,26 +1309,7 @@ function dressBouncer(d) {
 // something else: a drink at the bar (ordered, poured, carried about), a dance, a chat
 // with someone, and now and then a man and a woman get talking, and it goes somewhere.
 const LIFE_ROLES = new Set(['dancer', 'patron', 'chatter', 'phoner']);
-const glassGeo = new THREE.CylinderGeometry(0.036, 0.029, 0.12, 12, 1, true), glassMat = new THREE.MeshStandardMaterial({ color: 0xdfeeff, roughness: 0.05, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
-const drinkGeo = new THREE.CylinderGeometry(0.032, 0.027, 0.07, 12), DRINKS = [0xc8781c, 0x9a1e2a, 0xe8d070, 0x3aa0c8, 0x2a140a, 0xd8d8c8].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.25, transparent: true, opacity: 0.85 }));
-function giveGlass(d) {
-  if (!d.folk || d.folk.glass) return;
-  const g = new THREE.Group(), m = new THREE.Mesh(glassGeo, glassMat), q = new THREE.Mesh(drinkGeo, DRINKS[Math.floor(Math.random() * DRINKS.length)]);
-  m.position.y = 0.035; q.position.y = 0.012; g.add(m, q);
-  scene.add(g); d.folk.glass = g; bags.push(g);
-}
-function dropGlass(d) {
-  const g = d.folk?.glass; if (!g) return;
-  d.folk.glass = null; g.position.y = (d.base ?? 0) + 0.035; g.rotation.set(Math.PI / 2, d.yaw, 0);
-}
-function glassTick() {
-  for (const d of dummies) {
-    const g = d.folk?.glass; if (!g) continue;
-    if (!d.alive || d.state !== 'stand' || d.heldBy || d.folk.state === 'flee' || d.folk.fighting || d.bone.rForearm.severed || d.ga) { dropGlass(d); continue; }
-    if (d.asleep) continue;
-    g.position.copy(d.p.rHand.pos); g.position.y -= 0.02; g.rotation.set(0, d.yaw, 0);
-  }
-}
+const giveGlass = (d, kind, fill) => DR.give(d, kind, fill), dropGlass = (d, how) => DR.drop(d, how);   // [club2] (drinks.js)
 const newLife = role => ({ act: null, t: 0, bore: (role === 'dancer' ? 40 : role === 'phoner' ? 15 : 25) + Math.random() * 40, mate: null, dest: null, path: null, ph: null });
 function spotFree(x, z, me) {
   for (const o of dummies) {
@@ -1412,7 +1410,7 @@ function clubLife(d, f, me, dist, toYou, dt) {
           for (const o of dummies) if (o.folk?.role === 'bartender' && o.alive && o.folk.state === 'calm' && !o.folk.pour && (o.base ?? 0) < 0.5) { const dd = Math.hypot(o.p.pelvis.pos.x - me.x, o.p.pelvis.pos.z - me.z); if (dd < bd) { bd = dd; bt = o; } }
           L.bt = bt ?? 'none'; if (bt) { bt.folk.pour = { who: d, at: performance.now() / 1000 }; folkSleep(bt, false); }
         }
-        if (L.t > 5.2 || (L.bt === 'none' && L.t > 4)) { L.bt = null; dropGlass(d); giveGlass(d); L.ph = 'sip'; L.t = 0; }
+        if (L.t > 5.2 || (L.bt === 'none' && L.t > 4)) { L.bt = null; dropGlass(d, 'put'); giveGlass(d, undefined, 0.9); L.ph = 'sip'; L.t = 0; }   // [club2]
       } else {
         d.pose = L.t < 2.5 ? 'drink' : 'lean';
         if (L.t > 4) { f.role = 'patron'; f.home = { x: me.x, z: me.z, yaw: L.dest.yaw }; lifeEnd(d); }
@@ -1519,6 +1517,7 @@ function syncClub() {
 }
 // the everyday: clerks mind the counter, campers warm their hands, people walk the block
 function folkCalm(d, f, me, dist, toYou, homeD, dt) {
+  if (f.calm) { f.calm(d, f, me, dist, toYou, dt); return; }   // PRISON: people with their own way of passing the time
   const cust = f.serving;
   if (cust && (!cust.alive || cust.folk?.state !== 'calm' || !dummies.includes(cust))) f.serving = null;
   else if (cust && homeD < 0.6) { d.faceYaw = Math.atan2(cust.p.pelvis.pos.x - me.x, cust.p.pelvis.pos.z - me.z); d.pose = Math.sin(f.t * 1.3) > 0.3 ? 'pay' : null; return; }   // serving someone: ringing it up
@@ -1571,12 +1570,13 @@ const _yq = new THREE.Euler();
 function yawOf() { return _yq.setFromQuaternion(camera.getWorldQuaternion(qInvY), 'YXZ').y; }
 const qInvY = new THREE.Quaternion();
 function wallsBetween(a, b) {
+  const mw = MAPS[S.map]?.wallsBetween; if (mw) return mw(a, b) + (doors.count ? doors.between(a, b) : 0);   // MANOR: a house with floors at its own heights
   let n = doors.count ? doors.between(a, b) : 0;   // (a shut door counts as a wall)
   const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
   if (len < 0.6) return 0;
   const ux = dx / len, uz = dz / len, end = len - 0.45;   // stop short of the TV's own stand
   for (const bx of world.boxes) {
-    if (bx.max.y < 1.4 || bx.min.y > 1.2) continue;      // only things tall enough to stand between you (walls, shelves, doors)
+    if (bx.walk || bx.max.y < 1.4 || bx.min.y > 1.2) continue;      // only things tall enough to stand between you (walls, shelves, doors)
     let t0 = 0.3, t1 = end;
     for (const [o, u, lo, hi] of [[a.x, ux, bx.min.x, bx.max.x], [a.z, uz, bx.min.z, bx.max.z]]) {
       if (Math.abs(u) < 1e-6) { if (o < lo || o > hi) { t0 = 1; t1 = 0; } continue; }
@@ -1747,8 +1747,8 @@ function itemHits() {
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
-try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'follow', 'folk']) if (k in o) S[k] = o[k]; if (o.reload === false) S.reload = false; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
-function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow, folk: S.folk !== false, reload: S.reload !== false })); } catch { /* ignore */ } }
+try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'follow', 'folk', 'skinning']) if (k in o) S[k] = o[k]; if (o.reload === false) S.reload = false; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
+function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow, folk: S.folk !== false, reload: S.reload !== false, skinning: S.skinning !== false })); } catch { /* ignore */ } }
 // picking a track turns Ambient Following off (you've chosen your music)
 function setTrack(i) { S.track = i; if (S.follow) setFollow(false, true); else if (started) music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
 // AMBIENT FOLLOWING: the live film score takes over every bit of music but the TV's
@@ -1816,7 +1816,7 @@ function syncItems() {
 function disposeDummy(d) { dropWeapon(d); if (d.item) scene.remove(d.item.mesh); d.dispose(); }
 const FEM_OK = new Set(['dummy', 'zombie', 'runner', 'gunman']), FEM_HAIR_COL = [0x2a1b10, 0x5a3a1a, 0xc9a24a, 0x1a1a1a, 0x8a3b1e, 0xe0c27a, 0x3a2418, 0x7a1f2a];
 function spawnDummy(x, z, type = 'dummy') {
-  if (dummies.length >= MAX_DUMMIES + (S.map === 'club' ? FOLK.club?.length ?? 0 : 0)) {   // (the club's crowd doesn't count)
+  if (dummies.length >= MAX_DUMMIES + (S.map === 'club' ? FOLK.club?.length ?? 0 : MAPS[S.map]?.folkN ?? 0)) {   // (the club's crowd doesn't count)
     const i = Math.max(0, dummies.findIndex(d => !d.alive));
     releaseBody(dummies[i]); disposeDummy(dummies[i]); dummies.splice(i, 1);
   }
@@ -1827,7 +1827,10 @@ function spawnDummy(x, z, type = 'dummy') {
   let o = typeof type === 'object' ? type : DUMMY_TYPES[type];
   if (o && o.female == null && typeof type === 'string' && FEM_OK.has(type) && Math.random() < 0.35) o = { ...o, female: true };
   if (o?.female && o.scale == null) o = { ...o, scale: 0.92 + Math.random() * 0.05 };
+  const guest = (type === 'dummy' || type === 'woman') && MAPS[S.map]?.guest; if (guest) o = guest(o ?? {});   // MANOR: dressed for the evening
   const d = new Dummy(world, scene, gore, x, z, Math.atan2(head.x - x, head.z - z), o);
+  if (guest) MAPS[S.map].dressGuest(d);   // MANOR
+  MAPS[S.map]?.placeGuest?.(d, x, z, head);   // MANOR: up onto the hill, or the floor you're on
   d.onPeel = peelFx; d.onWrench = wrenchSound; d.onTear = tearSound; d.onSnap = at => sfx.snap(at);
   d.onDeath = () => { addKill(); if (SV.on) SV.kills++; if (d.brawl && BR.on) BR.kills++; };
   d.noPickup = !!o?.noPickup; d.mute = !!o?.mute;
@@ -2112,6 +2115,11 @@ TZ.init({ THREE, scene, sfx, hitscan: (o, d) => hitscan(o, d), dummies: () => du
 RL.init({ THREE, scene, sfx, S, hands: () => hands(), inVR: () => inVR, pulse: (h, i, ms) => pulse(h, i, ms), onEject: t => TZ.eject(t),
   floorAt: p => { let f = 0; for (const b of world.boxes) if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && b.max.y <= p.y + 0.06 && b.max.y > f) f = b.max.y; return f; },
   headPos: () => headPos(), bodyYaw: () => bodyYaw(), camera, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), started: () => started });
+// [club2] drinks.js and wallet.js
+DR.init({ scene, world, camera, rig, S, sfx, HOLD, vrHands: () => vrHands, desk: () => desk, hands: () => hands(), inVR: () => inVR, dummies: () => dummies, items, headPos: () => headPos(), bodyYaw: () => bodyYaw(), note: (t, s) => note(t, s), pulse: (h, i, ms) => pulse(h, i, ms),
+  map: () => MAPS[S.map], EYES_ONLY, beat: BEAT, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), wake: d => folkSleep(d, false), lifeEnd: d => lifeEnd(d), walk: (d, L, me, dt, g) => { L.dest = g; return lifeWalk(d, L, me, dt); }, heat: () => HEAT.t,
+  alarm: (p, a, r) => folkAlarm(p, a, r), hitBy: (d, part) => { pelted(d, d.bone.head, true); if (part === 'head') { d.stun = Math.max(d.stun, 0.6); gore.spurt?.(d.p.head.pos, 6, 1, 0.5); } },
+  spareHand: side => { const g = AV.buildHand(side, { glove: wornGlove(), gloveColor: wornGloveColor(), forearm: true }); scene.add(g); return g; } });
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
   wood: new THREE.MeshLambertMaterial({ color: 0x7a4a26 }), steel: new THREE.MeshLambertMaterial({ color: 0xcfd6de }),
@@ -2395,7 +2403,7 @@ function press(i) {
 function clearAll() {
   if (SV.on) endSurvival();
   if (BR.on && !BR.busy) endBrawl();
-  clearBags();
+  clearBags(); DR.clear();   // [club2]
   for (const d of dummies) { releaseBody(d); disposeDummy(d); }
   dummies.length = 0;
   for (const b of barrels) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
@@ -2929,6 +2937,8 @@ function headPos() { return camera.getWorldPosition(headV); }
 function grab(h) {
   if (front?.active || h.held || h.lost || h.limp) return;
   if (RL.grab(h)) return;   // ammo off your belt (reload.js)
+  if (DR.grab(h)) return;   // [club2] a glass, your wallet, a note
+  if (!h.ctrl) { const g = MAPS[S.map]?.grabRay?.(h.aimFrom ?? h.pos, tv.copy(NEG_Z).applyQuaternion(h.quat)); if (g) { h.held = { type: 'door', g }; return; } }   // [pelt] a deer's hide, on a flat screen (before the holsters)
   // reach for a holster first
   for (const hs of holsters) {
     if (!hs.tool || (inVR && holsterPos(hs, tv).distanceTo(h.pos) > 0.27)) continue;
@@ -2960,6 +2970,7 @@ function grab(h) {
   }
   for (const p of world.particles) {
     if (p.pinned || p.gone || !(p.grab || p.body instanceof Dummy)) continue;
+    if (MU.BODY2.on && p.body instanceof Dummy && !LOOSE.has(p.name)) continue;   // [body2]
     const d = p.pos.distanceTo(h.pos) - p.r;
     if (d < bd - 0.06) { bd = d + 0.06; best = { type: 'particle', p }; }
   }
@@ -2970,8 +2981,10 @@ function grab(h) {
     const p = name && (name === 'heart' ? dm.ripHeart() ?? dm.vit.pull(name) : dm.vit.pull(name));
     if (p) { sfx.squish(p.pos); sfx.splat(p.pos); backSpatter(p.pos, h, 10); bloody(h, 0.4); h.drip = 8; inside = { type: 'particle', p, dist: 0.8 }; break; }
   }
+  // [body2] anywhere on somebody: the nearest bit of their surface
+  if (MU.BODY2.on && (!best || bd > 0.03)) { const f = MU.find(h.pos, dummies, best ? Math.min(0.12, bd - 0.02) : 0.13); if (f) best = { type: 'particle', hit: f }; }
   // a hand round the throat beats anything else nearby
-  for (const dm of dummies) {
+  if (!MU.BODY2.on) for (const dm of dummies) {
     if (dm.bone.head.severed || dm.headGone || dm.skeleton || dm.p.neck.pinned) continue;
     if (tv.copy(dm.p.neck.pos).lerp(dm.p.head.pos, 0.4).distanceTo(h.pos) < 0.13 * dm.s) { best = { type: 'particle', p: dm.p.neck }; break; }
   }
@@ -2982,6 +2995,7 @@ function grab(h) {
   // another player's arm
   const other = !inside && (!best || best.type === 'particle') ? grabPlayer(h) : null;
   if (other) { h.held = other; h.grabbedAt = performance.now(); pulse(h, 0.5, 60); return; }
+  if (!best && h.ctrl) { const g = MAPS[S.map]?.grabAt?.(h.pos); if (g) { h.held = { type: 'door', g }; pulse(h, 0.4, 40); return; } }   // PRISON: a map's own sliding doors
   // a door's handle (or its edge): pull it open, push it shut
   if (!best && h.ctrl && doors.count) { const g = doors.grabAt(h.pos); if (g) { h.held = { type: 'door', g }; pulse(h, 0.4, 40); return; } }
   if (!best) {
@@ -2996,9 +3010,11 @@ function grab(h) {
       const d = Math.sqrt(segSeg(o, tv2, t.a.pos, t.b.pos));
       if (d < off) { off = d; best = { type: 'tool', tool: t }; }
     }
-    for (const p of world.particles) {
+    if (MU.BODY2.on && !inVR && off > 0.1) { const f = MU.look(o, tv, dummies, 2.2); if (f) best = { type: 'particle', hit: f }; }   // [body2]
+    if (!best?.hit) for (const p of world.particles) {
       if (p.pinned || p.gone) continue;
       const isDummy = p.body instanceof Dummy;
+      if (MU.BODY2.on && isDummy && !LOOSE.has(p.name)) continue;
       if (!(p.grab || (isDummy && !inVR))) continue;
       const d = Math.sqrt(segSeg(o, tv2, p.pos, p.pos)) - p.r;
       if (d < off - 0.1) { off = d + 0.1; best = { type: 'particle', p, dist: segSeg.s * range }; }
@@ -3006,6 +3022,7 @@ function grab(h) {
     if (!best) { const far = items.alongRay(o, tv, range, 0.22); if (far) best = { type: 'item', it: far, pull: true }; }
   }
   if (!best) return;
+  if (best.hit) { grabBody(h, best.hit); return; }   // [body2]
   h.held = best;
   if (best.type === 'item') {
     if (best.pull) { items.wake(best.it); best.it.pos.copy(h.pos); }   // pulled into your hand
@@ -3055,14 +3072,26 @@ function grab(h) {
   }
   pulse(h, 0.4, 40);
 }
+// [body2] take hold of somebody, right where the hand is
+function grabBody(h, f) {
+  const b = f.d; if (!h.ctrl) { h.pos.copy(f.at); h.holdDist = Math.max(0.5, Math.min(1.5, f.at.distanceTo(h.aimFrom ?? headPos()))); }
+  const g = MU.grab(h, f); h.held = { type: 'particle', p: g.p, grip: g }; h.grabbedAt = performance.now(); h.wrench = false; h.wind = 0;
+  tv.copy(f.at).sub(b.headMesh.position).applyQuaternion(qInv.copy(b.headMesh.quaternion).invert()).divideScalar(b.s);
+  h.jaw = f.kind === 'head' && tv.z > 0.045 && tv.y < -0.025 && tv.y > -0.15 && Math.abs(tv.x) < 0.09;
+  if (b.bleeding || b.hp < 60) bloody(h, 0.3);
+  if (b.alive && !g.loose) Dummy.say(b, f.kind === 'neck' ? 'choke' : 'grabbed');
+  pulse(h, 0.4, 40); sfx.cloth?.(f.at);
+}
 function drop(h) {
+  if (h.held?.grip) { const g = h.held.grip; h.held = null; MU.release(h, g, h.throwV); h.throwV = null; h.wind = 0; return; }   // [body2] let go, shoved or thrown
   if (RL.letGo(h)) return;   // let go of ammo from your belt
+  if (DR.letGo(h)) return;   // [club2]
   const held = h.held;
   if (!held) return;
   h.held = null;
   if (held.type === 'tool') RL.dropped(held.tool);
   if (held.type === 'player' || held.type === 'self') return;
-  if (held.type === 'door') { doors.release(held.g); return; }
+  if (held.type === 'door') { if (held.g.drag) held.g.release(); else doors.release(held.g); return; }   // PRISON: g.drag
   if (held.type === 'item') { items.release(held.it, h.vel); held.it.thrownAt = performance.now(); held.it.missed = null; return; }
   if (held.type === 'cord') { cordLine.visible = cordGrip.visible = false; if (held.out > 0.05) sfx.sawCord?.(held.tool.a.pos, 0.6); return; }
   if (held.type === 'pin') return;   // let go of the ring before it came out
@@ -3103,8 +3132,10 @@ const holsters = [
   { name: 'right hip', off: [0.25, -0.72, 0.02], tool: null },
   { name: 'back', off: [0.14, -0.22, 0.2], tool: null },
 ];
+// MANOR: an empty holster is shaped like one (a tapered leather pocket with rounded edges), not a plain box
+const HOLSTER_GEO = (() => { const s = new THREE.Shape(); s.moveTo(-0.03, 0.05); s.quadraticCurveTo(-0.01, 0.034, 0.012, 0.046); s.lineTo(0.026, 0.066); s.lineTo(0.032, 0.03); s.quadraticCurveTo(0.026, -0.02, 0.012, -0.064); s.quadraticCurveTo(0, -0.074, -0.012, -0.064); s.quadraticCurveTo(-0.03, -0.01, -0.03, 0.05); const g = new THREE.ExtrudeGeometry(s, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.005, bevelSegments: 2, curveSegments: 5 }); g.translate(0, 0, -0.008); g.rotateY(Math.PI / 2); return g; })();
 for (const hs of holsters) {
-  hs.mesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.13, 0.05), new THREE.MeshLambertMaterial({ color: 0x3a2a1c }));
+  hs.mesh = new THREE.Mesh(HOLSTER_GEO, new THREE.MeshLambertMaterial({ color: 0x4a3220 }));
   hs.mesh.visible = false; scene.add(hs.mesh);
 }
 const holQ = new THREE.Quaternion(), holDown = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2);
@@ -3144,6 +3175,7 @@ function holsterKey() {
 function releaseBody(body) {
   if (body instanceof Dummy) { body.heldBy = null; body.choked = false; }
   for (const h of [...vrHands, desk]) {
+    if (h.held?.grip?.d === body) { MU.unhand(h.held.grip); h.held = null; }   // [body2]
     if (h.held?.type === 'particle' && h.held.p.body === body) { h.held.p.pinned = false; h.held = null; }
     if (h.held?.type === 'tool' && h.held.tool.embed?.d === body) h.held.tool.embed = null;
   }
@@ -3219,7 +3251,8 @@ function updateHand(h, dt) {
     h.jab = Math.max(0, h.jab - dt);
     // desktop: a blade that's gone in stays at full reach until you click to pull it out
     const u = h.held?.tool?.embed ? 1 : h.jab > 0 ? Math.sin(Math.PI * (1 - h.jab / 0.22)) : 0;
-    if (h.held?.type === 'particle') tv.set(0, 0, -h.holdDist);
+    if (h.held?.grip) { const w = h.wind ? Math.min(1, (performance.now() - h.wind) / 800) : 0; tv.set(0, 0, -h.holdDist * (1 - 0.35 * w)); }   // [body2] (drawn back for a throw)
+    else if (h.held?.type === 'particle') tv.set(0, 0, -h.holdDist);
     else tv.set(0.22, -0.2, -0.45 - u * 0.65);
     if (h.held?.tool?.def.chop) {
       // up over the shoulder and down
@@ -3240,6 +3273,7 @@ function updateHand(h, dt) {
     h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0; h.trigTouch = h.trigger;
   }
   hurtHand(h, dt);
+  if (DR.hand(h, dt)) return;   // [club2] holding a drink or money (it also sways your hands when you're drunk)
   // finger pose: wrap round whatever is held, otherwise follow trigger / grip
   const k = Math.min(1, dt * 18);
   if (h.held && GR.pose(h, h.held, k)) { /* grip.js posed it */ }
@@ -3306,9 +3340,10 @@ function updateHand(h, dt) {
   } else if (held?.type === 'player') {
     if (!paused) holdPlayer(h, held, dt);
   } else if (held?.type === 'door') {
-    if (!paused && !doors.drag(held.g, h.pos)) { h.held = null; pulse(h, 0.3, 30); }   // (pulled too far: it slipped out of your hand)
+    if (!paused && !(held.g.drag ? held.g.drag(h.pos) : doors.drag(held.g, h.pos))) { h.held = null; pulse(h, 0.3, 30); }   // (pulled too far: it slipped out of your hand)
   } else if (held?.type === 'particle') {
-    held.p.pos.copy(h.pos); held.p.prev.copy(h.pos);
+    if (held.grip) { held.p = held.grip.p; if (!paused && !MU.hold(h, held.grip, dt)) { drop(h); pulse(h, 0.3, 30); h.wasTrigger = h.trigger; placeGlove(h); return; } }   // [body2]
+    else { held.p.pos.copy(h.pos); held.p.prev.copy(h.pos); }
     // Snap whatever you're holding. Desktop: click. VR: squeeze the trigger and wrench it.
     const b = held.p.body;
     if (!h.trigger) h.wrench = performance.now() - (h.grabbedAt ?? 0) > 300;
@@ -3329,6 +3364,8 @@ function updateHand(h, dt) {
   placeGlove(h);
   h.wasTrigger = h.trigger;
 }
+// [body2] let go without it counting as a throw
+function unhold(h) { if (h.held?.grip) { MU.unhand(h.held.grip); h.held = null; } else drop(h); }
 // First time, it breaks. If it's already broken, it comes off.
 function wrenchHeld(h, d, p) {
   let done = false;
@@ -3336,11 +3373,11 @@ function wrenchHeld(h, d, p) {
     const jaw = d.ripJaw();
     if (jaw) {
       // it's in your hand now, instead of them
-      drop(h); h.held = { type: 'particle', p: jaw }; jaw.pinned = true; h.grabbedAt = performance.now(); done = true;
+      unhold(h); h.held = { type: 'particle', p: jaw }; jaw.pinned = true; h.grabbedAt = performance.now(); done = true;
     }
   } else if (p.name === 'head' || p.name === 'neck') {
     if (!d.neckSnapped) done = d.snapNeck(Math.random() < 0.5 ? 1 : -1);
-    else if ((done = d.ripHead()) && p.name === 'neck') { drop(h); h.held = { type: 'particle', p: d.p.head }; d.p.head.pinned = true; h.grabbedAt = performance.now(); }
+    else if ((done = d.ripHead()) && p.name === 'neck') { unhold(h); h.held = { type: 'particle', p: d.p.head }; d.p.head.pinned = true; h.grabbedAt = performance.now(); }
   } else {
     const limb = d.bones.find(x => x.b === p && x.mesh) ?? d.bones.find(x => x.a === p && x.mesh);
     if (!limb) return;
@@ -3450,6 +3487,7 @@ function fire(h, t) {
     let r = hitscan(o, dirV);
     if (doors.count) doors.shot(o, dirV, Math.min(r.t, 80), (def.push ?? 3) * (def.gib ? 1.6 : 1));   // (a round knocks a door round, and goes on through)
     hitPt.copy(o).addScaledVector(dirV, r.t);
+    MAPS[S.map]?.shotAt?.(o, dirV, r.t);   // PRISON: a round can take a cell door's lock off
     tracer(fromV, hitPt);
     if (net.on) ends.push(r3(hitPt.x), r3(hitPt.y), r3(hitPt.z));
     // a sniper round keeps going through the first two bodies
@@ -3482,7 +3520,7 @@ function fire(h, t) {
         if (!c) clusters.set(key, c = { d, bone: r.bone, pt: new V3(), dir: dirV.clone(), n: 0 });
         c.pt.add(hitPt); c.n++;
       } else d.addWound(r.bone, hitPt, dirV, 'bullet', !!def.gib);
-      d.hit(r.bone, def.dmg, tv.copy(dirV).multiplyScalar(def.push), hitPt, { bullet: true, big: !!def.gib, dir: dirV });
+      d.hit(r.bone, def.dmg, tv.copy(dirV).multiplyScalar(def.push), hitPt, { bullet: true, big: !!def.gib, dir: dirV, dist: r.t, pellets: def.pellets });   // [gore2] dist, pellets
       hitsPer.set(d, (hitsPer.get(d) || 0) + 1);
     } else if (r.kind === 'wall') { gore.sparks(hitPt, 3); wallAt ??= hitPt.clone(); }
     else if (r.kind === 'player') {
@@ -3726,16 +3764,15 @@ function bluntHit(h, t, d, hit, dir, speed) {
   d.hit(hit, def.dmg, tv2.copy(dir).multiplyScalar(Math.min(def.heavy ? 22 : 12, speed * (def.heavy ? 3 : 1.6))), at, { blunt: true });
   let dent = null;
   if (head) {
-    d.bruise = Math.min(3, d.bruise + 0.5);
-    if (speed > 3.4) dent = def.heavy && speed > 8 ? 'burst' : d.crushHead(at, dir, deep * k, wide);
-    if (dent === 'burst') { d.explodeHead(); sfx.splat(at); sfx.squish(at); }
-    else if (dent && d.alive && !d.boss && Math.random() < 0.3) { d.state = 'out'; d.outT = 6 + Math.random() * 5; }
+    if (def.heavy && speed > 8) { dent = 'burst'; d.explodeHead(); sfx.splat(at); sfx.squish(at); }
+    else { const b = d.beat(hit, at, dir, speed, def.heavy ? 'heavy' : t.kind, false); dent = b?.steps ? 'dent' : null; if (b?.smashed) { sfx.splat(at); sfx.squish(at); } }   // [gore2]
+    if (dent === 'dent' && d.alive && !d.boss && Math.random() < 0.3) { d.state = 'out'; d.outT = 6 + Math.random() * 5; }
   } else if (hit) {
     if (hit.extra && along > 0.84 && (def.heavy || ham) && speed > 3.4 && d.crushEnd(hit)) sfx.squish(at);
     else if (speed > snapAt && Math.random() < odds) d.breakBone(hit, along, def.heavy || Math.random() < 0.35);
-  } else if (speed > 3.2 && d.crushTorso(at, dir, deep * k, wide * 1.35, force * k)) pulse(h, 1, 120);
-  if (hit && !head) d.bruiseAt(at, dir, wide * 1.2 + 0.015, hit, speed > 4.5);
-  d.hp -= def.heavy ? 22 : 16; d.vit.feel(def.heavy ? 0.5 : 0.3, hit); if (d.hp <= 0) d.die();
+  } else if (speed > 3.2 && d.crushTorso(at, dir, Math.min(0.012, deep * k * 0.4), wide * 1.35, force * k)) pulse(h, 1, 120);
+  if (!head) d.beat(hit, at, dir, speed, def.heavy ? 'heavy' : t.kind, false);   // [gore2] (d.hit above took the health)
+  d.vit.feel(def.heavy ? 0.4 : 0.2, hit);
   if (speed > 3.6) { if (def.heavy && speed > 5.5) d.fall(dir.x, dir.z, 2.5 + Math.random()); else d.stagger(dir.x, dir.z, (speed - 2) * (head ? 0.55 : 0.42) * (def.heavy ? 1.6 : 1)); }
   if (ham) { sfx.hammer(at, Math.min(1.2, 0.5 + speed * 0.1)); if (dent) sfx.snap(at, 0.7); } else sfx.bash(at, Math.min(1.2, 0.5 + speed * 0.1));
 }
@@ -4156,6 +4193,60 @@ function updateStuck(t) {
 }
 
 // fists (and open hands) shove particles around
+// [body2] An empty hand against somebody: it pushes the spot it touches, and a hard one's a punch. (The rules are the old ones.)
+const touchP = new V3();
+function touchPeople(h, speed) {
+  const n0 = speed > 2 ? 3 : 1;
+  for (const dm of dummies) {
+    if (dm.asleep || dm.gone || dm.p.chest.pos.distanceToSquared(h.pos) > 3.5 && dm.p.pelvis.pos.distanceToSquared(h.pos) > 3.5) continue;
+    if (speed < 2.2 && dm.vit.cut && dm.vit.atHole(h.pos)) continue;   // reaching in, not pushing
+    let n = null; for (let i = 1; i <= n0 && !n; i++) n = MU.touch(dm, touchP.copy(h.prevPos).lerp(h.pos, i / n0), 0.055);
+    if (!n) continue;
+    MU.press(n, Math.min(0.05, 0.055 - n.dist));
+    const front = n.kind === 'trunk' && tv.subVectors(n.at, dm.p.chest.pos).dot(tv3.set(0, 0, 1).applyQuaternion(dm.torsoMesh.quaternion)) > 0.02 && n.at.y > dm.p.pelvis.pos.y + 0.22 * dm.s;
+    if (front && speed > (dm.fight ? 6 : 3) && (!dm.folk || h.gripV > 0.6) && h.vel.dot(n.n) < -2 && !dm.heartOut && !dm.split && dm.torsoMesh.visible && h.trigger) {   // (reach in and pull the heart: hold the trigger)
+      const heart = dm.ripHeart();
+      if (heart) { heart.pinned = true; h.held = { type: 'particle', p: heart }; sfx.splat(); sfx.squish(); pulse(h, 1, 160); bloody(h, 0.6); h.punchCd = 0.5; return true; }
+    }
+    if (dm.folk && dm.alive && !(h.gripV > 0.6 && speed > 2.8)) {
+      if (speed > 0.8 && (dm.brushT ?? 0) < performance.now()) { dm.brushT = performance.now() + 500; dm.stagger(h.vel.x, h.vel.z, Math.min(0.5, speed * 0.12)); }
+      continue;
+    }
+    if (speed <= 2.2 || h.punchCd > 0) { if (dm.alive && speed > 0.9 && -h.vel.dot(n.n) > 0.8 && (h.shoveT ?? 0) < performance.now()) { h.shoveT = performance.now() + 350; MU.shove(dm, h.vel.x, h.vel.z, speed * 0.75); } continue; }   // an open-handed shove
+    h.punchCd = 0.25; const head = n.kind === 'head', limb = n.kind === 'limb' ? n.bone : null, at = n.at.clone();
+    dm.aggro = true; if (dm.fight) { dm.stun = Math.min(0.9, dm.stun + 0.25 + speed * 0.04); fighterRocked(dm, speed, head); }
+    const blow = MU.strike(dm, head || limb ? n.bone : null, at, tv.copy(h.vel).normalize().clone(), speed, 'fist');
+    if (blow?.steps) { bloody(h, 0.25); pulse(h, 1, 120); }
+    if (limb && !limb.broken && !limb.severed && (speed > 6.5 ? Math.random() < 0.4 : speed > 3.4 && (MU.gripped(limb.a) || MU.gripped(limb.b)))) dm.breakBone(limb, 0.5, Math.random() < 0.3);
+    else if (dm.alive && dm.hp > 0 && dm.state !== 'out') Dummy.say(dm, 'punched');
+    if (speed > 3.2) { gore.spray(at, tv.copy(h.vel).normalize(), head ? 10 : 4, 3, 0.7); bloody(h, 0.2); }
+    if (dm.hp <= 0 && dm.alive) dm.die();
+    sfx.punch(speed, head, at); pulse(h, 1, 70); return false;
+  }
+  return false;
+}
+// what it sounds like when they're put into a wall, the floor, or each other
+MU.MU_HIT.on = (d, bone, at, dir, speed, how) => { if (how === 'wall' || how === 'floor' || how === 'body') sfx.punch(Math.min(9, speed), bone?.name === 'head', at); };
+// A knee into somebody you've got by the head, and boots on somebody who's down.
+let wasAir = 0, kneeCd = 0;
+function kneeAndBoot(dt) {
+  if (!MU.BODY2.on || P.dead) return; kneeCd -= dt; const head = headPos();
+  if (P.onGround && wasAir > 0.12) {
+    for (const d of dummies) {
+      if (d.asleep || d.gone || Math.abs(d.p.pelvis.pos.x - head.x) > 1.5 || Math.abs(d.p.pelvis.pos.z - head.z) > 1.5) continue;
+      const n = MU.touch(d, touchP.set(head.x, P.y + 0.14, head.z), 0.24); if (!n || n.at.y > P.y + 0.5) continue;
+      const v = Math.min(8, 2.5 + wasAir * 6), at = n.at.clone(); MU.strike(d, n.bone, at, new V3(0, -1, 0), v, 'stomp'); sfx.punch(v, n.kind === 'head', at); if (d.alive && d.state !== 'out') Dummy.say(d, 'punched'); if (d.hp <= 0 && d.alive) d.die(); break;
+    }
+  }
+  wasAir = P.onGround ? 0 : wasAir + dt;
+  if (kneeCd > 0) return;
+  for (const h of hands()) {
+    const g = h.held?.grip; if (!g || g.loose || (g.kind !== 'head' && g.kind !== 'neck') || h.vel.length() < 2.2) continue;
+    camera.getWorldDirection(tv); tv.y = 0; tv.normalize(); touchP.set(head.x, rig.position.y + 0.72, head.z).addScaledVector(tv, 0.28); const q = g.d.p.head.pos;
+    if (q.distanceTo(touchP) > 0.26) continue; tv2.subVectors(touchP, q).normalize(); const v = h.vel.dot(tv2); if (v < 1.6) continue;
+    kneeCd = 0.5; const sp = Math.min(8, v * 1.1 + 2), at = q.clone().addScaledVector(tv2, 0.1 * g.d.s); MU.strike(g.d, g.d.bone.head, at, tv2.clone().negate(), sp, 'knee'); sfx.punch(sp, true, at); pulse(h, 1, 90); if (g.d.alive && g.d.state !== 'out') Dummy.say(g.d, 'punched'); if (g.d.hp <= 0 && g.d.alive) g.d.die();
+  }
+}
 function pushHands() {
   for (const h of hands()) {
     if (!h.active || h.held || h.lost || h.limp) continue;
@@ -4177,9 +4268,11 @@ function pushHands() {
       sfx.punch(speed, part === 'head', h.pos); pulse(h, 1, 70);
     }
     if (h.held) continue;
+    if (MU.BODY2.on && touchPeople(h, speed)) continue;   // [body2]
     for (const p of world.particles) {
       if (p.pinned) continue;
       const isDummy = p.body instanceof Dummy;
+      if (isDummy && MU.BODY2.on && !LOOSE.has(p.name)) continue;
       if (!isDummy && !p.grab) continue;
       if (isDummy && speed < 2.2 && !p.detached && p.body.vit.cut && p.body.vit.atHole(h.pos)) continue;   // reaching in, not pushing
       const dx = p.pos.x - h.pos.x, dy = p.pos.y - h.pos.y, dz = p.pos.z - h.pos.z;
@@ -4215,16 +4308,14 @@ function pushHands() {
       if (isDummy && speed > 2.2 && h.punchCd <= 0) {
         const dm = p.body, head = p.name === 'head';
         h.punchCd = 0.25;
-        dm.hp -= speed * (head ? 7 : 3.5); dm.stun = dm.fight ? Math.min(0.9, dm.stun + 0.25 + speed * 0.04) : 1.2; dm.aggro = true;
+        dm.stun = dm.fight ? Math.min(0.9, dm.stun + 0.25 + speed * 0.04) : 1.2; dm.aggro = true;
         if (dm.fight) fighterRocked(dm, speed, head);
-        dm.vit.feel(0.04 + speed * 0.025, dm.bones.find(b => b.b === p) ?? null);
         // a limb that's being held still, or a really hard punch, and it goes
         const limb = head ? null : dm.bones.find(b => b.mesh && !b.broken && (b.b === p || (b.a === p && b.b.pinned)));
-        dm.bruiseAt(p.pos, tv.copy(h.vel).normalize(), 0.03 + speed * 0.004, head ? p.body.bone.head : limb ?? null);
-        if (limb && (speed > 6.5 ? Math.random() < 0.4 : speed > 3.4 && (limb.a.pinned || limb.b.pinned))) dm.breakBone(limb, 0.5, Math.random() < 0.3);
+        const blow = dm.beat(head ? dm.bone.head : limb ?? null, h.pos, tv.copy(h.vel).normalize(), speed, 'fist');   // [gore2] what it does to them
+        if (blow?.steps) { bloody(h, 0.25); pulse(h, 1, 120); }
+        if (limb && !limb.broken && (speed > 6.5 ? Math.random() < 0.4 : speed > 3.4 && (limb.a.pinned || limb.b.pinned))) dm.breakBone(limb, 0.5, Math.random() < 0.3);
         else if (dm.alive && dm.hp > 0) Dummy.say(dm, 'punched');
-        if (limb === undefined && p.name === 'chest' && speed > 5.5) dm.crushTorso(h.pos, tv.copy(h.vel).normalize(), 0.012, 0.055, 0.5);
-        if (head) dm.bruise = Math.min(3, dm.bruise + 0.34);   // three good punches per stage of bruising
         if (speed > 2.6) dm.stagger(h.vel.x, h.vel.z, (speed - 1.6) * (head ? 0.42 : 0.34));   // rocked back, stumbling; enough of them and they go over
         if (speed > 3.2) { gore.spray(p.pos, tv.copy(h.vel).normalize(), head ? 10 : 4, 3, 0.7); bloody(h, 0.2); }
         if (dm.hp <= 0) dm.die();
@@ -5253,10 +5344,11 @@ const UI_ROWS = [
 ];
 // ---- gore level: four presets, or tune each part by hand (that makes it Custom)
 const GORE_PRESETS = {
-  none: { name: 'No gore', blood: 0, gibs: 0, sever: false, wounds: false, guts: false },
-  medium: { name: 'Medium', blood: 0.5, gibs: 0.5, sever: true, wounds: true, guts: false },
-  bravin: { name: "Bravin' it", blood: 1, gibs: 1, sever: true, wounds: true, guts: true },
-  ultra: { name: 'ULTRAMAX!!!', blood: 2.5, gibs: 2.5, sever: true, wounds: true, guts: true },
+  none: { name: 'No gore', blood: 0, gibs: 0, sever: false, wounds: false, guts: false, beat: 0 },   // [gore2] beat: how far a beating's allowed to go
+  medium: { name: 'Medium', blood: 0.5, gibs: 0.5, sever: true, wounds: true, guts: false, beat: 1 },
+  bravin: { name: "Bravin' it", blood: 1, gibs: 1, sever: true, wounds: true, guts: true, beat: 2 },
+  ultra: { name: 'ULTRAMAX!!!', blood: 2.5, gibs: 2.5, sever: true, wounds: true, guts: true, beat: 2 },
+  visceral: { name: 'VISCERAL', blood: 3, gibs: 3, sever: true, wounds: true, guts: true, beat: 3 },   // [gore2]
 };
 const PRESET_KEYS = Object.keys(GORE_PRESETS);
 S.goreSet ??= { preset: 'bravin', ...GORE_PRESETS.bravin };
@@ -5265,7 +5357,7 @@ const goreName = () => S.goreSet.preset === 'custom' ? 'Custom' : GORE_PRESETS[S
 function applyGore() {
   const g = S.goreSet;
   gore.blood = g.blood; gore.gibMult = g.gibs;
-  Dummy.gore.sever = g.sever; Dummy.gore.wounds = g.wounds; Dummy.gore.guts = g.guts;
+  Dummy.gore.sever = g.sever; Dummy.gore.wounds = g.wounds; Dummy.gore.guts = g.guts; Dummy.gore.beat = !g.wounds ? 0 : !g.guts ? 1 : g.beat === 3 ? 3 : 2;   // [gore2]
   try { localStorage.setItem('goreLabGore', JSON.stringify(g)); } catch { /* ignore */ }
 }
 function setGore(change) {
@@ -5289,6 +5381,7 @@ const GORE_ROWS = [
   { label: () => 'YOU CAN BREAK BONES & LOSE ARMS:  ' + onOff(S.maim !== false), act: () => { S.maim = S.maim === false; if (S.maim === false) healMe(); saveSettings(); } },
   { label: () => 'SAW ACCIDENTS:  ' + onOff(S.maim !== false && S.slips !== false), locked: () => S.maim === false, act: () => { if (S.maim === false) return; S.slips = S.slips === false; saveSettings(); } },
   { label: () => 'HEAL MY ARMS AND LEGS', act: () => { healMe(); sfx.spawn(); } },
+  ...DR.ROWS,   // [club2] drunk effects, vomit
 ];
 applyGore();
 
@@ -5779,9 +5872,10 @@ function updateArmed(d, sdt, head, dist) {
   if (d.folk && !d.weapon) return;   // townsfolk don't go looking for weapons
   if (d.weapon) {
     holdWeapon(d, head);
+    if (d.sentry) d.sentry.hold?.();   // [manor] both hands on it, the way his arms are carrying it
     const t = d.weapon;
     if (!t) return;
-    const hostile = (S.hostile && !d.folk) || d.aggro;
+    const hostile = ((S.hostile && !d.folk) || d.aggro) && !d.sentry;   // [manor] (and their own shooting)
     if (t.def.melee || !hostile || !d.alive || d.state !== 'stand' || d.vit.helpless || d.heldBy) { if (d.cb) cbStop(d); return; }
     d.hold = false;
     gunBrain(d, sdt, head, dist);
@@ -5856,7 +5950,7 @@ const CB_STILL = { x: 0, z: 0 };
 function losClear(a, b) {
   LOSD.subVectors(b, a); const L = LOSD.length(); if (L < 0.05) return true; LOSD.divideScalar(L);
   for (const bx of world.boxes) {
-    if (bx === TABLE || (bx.max.y - bx.min.y < 0.3 && bx.max.y < 1.0)) continue;
+    if (bx === TABLE || bx.walk || (bx.max.y - bx.min.y < 0.3 && bx.max.y < 1.0)) continue;
     const t = rayBox(a, LOSD, bx); if (t > 0.02 && t < L - 0.05) return false;
   }
   return true;
@@ -6346,6 +6440,8 @@ function desktopMove(dt) {
     playerPhysics(dt);
     clampRig();
   }
+  // [body2] X held: crouch (take whoever you're holding down with you)
+  const low = keys.KeyX && !freecam && !desk.held?.tool?.def.spawner ? 1.02 : 1.65; camera.position.y += (low - camera.position.y) * Math.min(1, dt * 7);
 }
 function vrMove(dt) {
   for (const h of vrHands) {
@@ -6414,21 +6510,30 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { paused ? closeMenu() : openMenu(); return; }
   if (e.code === 'KeyN' && net.on && net.micOk) { setMuted(!net.muted); banner(net.muted ? 'MIC OFF' : 'MIC ON', '', 1.2); drawMainMenu(); }
   if (paused) return;
-  if (e.code === 'KeyE') desk.held ? drop(desk) : (deskDoor() || grab(desk));
+  if (DR.key(e.code, true)) return;   // [club2] U wallet, 6-9 notes, K sip, L tip, O raise a glass or wave
+  if (e.code === 'KeyE' && DR.wants2()) { grab(desk); return; }   // [club2]
+  if (e.code === 'KeyE') desk.held?.grip ? (desk.wind = performance.now()) : desk.held ? drop(desk) : (deskDoor() || grab(desk));
   if (e.code === 'KeyB') holsterKey();
   if (e.code === 'KeyP') pinKey();   // holding a grenade: pull the pin
   if (e.code === 'Space' && !freecam) jump();
   if (e.code === 'KeyQ' || e.code === 'Tab') { e.preventDefault(); menuMove(e.shiftKey ? -1 : 1, 0); }
   if (e.code === 'KeyZ') menuMove(0, -1);
-  if (e.code === 'KeyX') menuMove(0, 1);
+  if (e.code === 'KeyX' && desk.held?.tool?.def.spawner) menuMove(0, 1);
   if (e.code === 'KeyF') { freecam = !freecam; $('free').hidden = !freecam; }
   if (e.code === 'Space' && !freecam) e.preventDefault();
 });
-addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('keyup', e => { keys[e.code] = false; DR.key(e.code, false);   /* [club2] */ if (e.code === 'KeyE') deskThrow(); });
+// [body2] tap to let go of somebody; hold it and let go to throw them where you're looking
+function deskThrow() {
+  if (!desk.wind || !desk.held?.grip) { desk.wind = 0; return; } const t = performance.now() - desk.wind;
+  desk.throwV = t < 220 ? new V3() : new V3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(tq)).multiplyScalar(3 + 5 * Math.min(1, (t - 220) / 800)); drop(desk);
+}
 // the desktop: E (or a click with an empty hand) on a door you're looking at swings it
 function deskDoor(maxT = 9) {
-  if (!doors.count || desk.held) return false;
+  if (desk.held) return false;
   const o = headPos(), d = tv.copy(NEG_Z).applyQuaternion(camera.getWorldQuaternion(tq));
+  if (MAPS[S.map]?.use?.(o, d, maxT)) return true;   // PRISON: its own doors and buttons
+  if (!doors.count) return false;
   const hit = doors.ray(o, d, Math.min(2.6, maxT + 0.05));
   if (!hit) return false;
   doors.toggle(hit.door, o); return true;
@@ -6437,12 +6542,13 @@ canvas.addEventListener('mousedown', e => {
   if (front?.active) { if (e.button === 0) frontClick = true; return; }
   if (!started || inVR) return;
   sfx.init();
-  if (e.button === 2) { desk.held ? drop(desk) : grab(desk); return; }
+  if (e.button === 2) { desk.held?.grip ? (desk.wind = performance.now()) : desk.held ? drop(desk) : grab(desk); return; }
   if (e.button !== 0) return;
   if (paused) { mouseN.x = e.clientX / innerWidth * 2 - 1; mouseN.y = 1 - e.clientY / innerHeight * 2; menuClick(); return; }
   dragging = true;
   if (!locked && !noLock) { try { canvas.requestPointerLock()?.catch?.(() => { noLock = true; }); } catch { noLock = true; } }
   desk.trigger = true;
+  if (DR.click()) return;   // [club2] the menu, or throwing a glass
   const tool = desk.held?.type === 'tool' ? desk.held.tool : null;
   if (tool?.def.saw || tool?.def.handsaw) return;   // the saw just runs while the button is held
   if (tool?.embed) { yankOut(desk, tool); return; }
@@ -6460,7 +6566,7 @@ canvas.addEventListener('mousedown', e => {
     if (desk.jab <= 0) desk.jab = 0.22;
   }
 });
-addEventListener('mouseup', e => { if (e.button === 0) { dragging = false; desk.trigger = false; } });
+addEventListener('mouseup', e => { if (e.button === 2) deskThrow(); if (e.button === 0) { dragging = false; desk.trigger = false; } });
 const mouseN = { x: 0, y: 0 };
 addEventListener('mousemove', e => {
   mouseN.x = e.clientX / innerWidth * 2 - 1; mouseN.y = 1 - e.clientY / innerHeight * 2;
@@ -6557,6 +6663,11 @@ async function mpGo(hosting, code = '') {
 front = new Front({
   renderer, camera, rig, music,
   mapsList: () => (net.on && !net.host ? [S.map] : MAP_KEYS).map(k => ({ key: k, name: MAPS[k].name, thumb: 'maps/' + k + '.jpg' })),
+  // [pelt] the deer hunt's warning
+  warningFor: key => key !== 'hunt' ? null : {
+    title: 'WARNING: DEER HUNTING', lines: ['This map is about hunting deer.', 'You can shoot them and cut them, and they bleed.', 'You can also skin them and take the pelt.', 'If that isn\'t for you, go back and pick another map.'],
+    options: [['GO HUNTING', () => { S.skinning = true; huntOK = true; saveSettings(); }], ['HUNT, NO SKINNING', () => { S.skinning = false; huntOK = true; saveSettings(); }]],
+  },
   onPlay: key => begin(key), onEnter: () => toGame(),
   onSettings: () => front.list('SETTINGS', SETTINGS_ROWS),
   onShop: () => front.list('SHOP', SHOP_ROWS.slice(1), undefined, 'Unlocked with kills. You have ' + fmtKills() + '.', f => f.showPreview(makeMannequin())),
@@ -6630,7 +6741,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=61').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=62').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -6723,8 +6834,8 @@ function frameBody(time) {
       for (const d of dummies) if (!d.asleep) d.tick(world.dt, head, (S.hostile && !d.folk) || d.aggro);
       world.step();
       if (doors.count) doors.step(world.dt, world.particles);
-      pushHands();
-      gore.update(world.dt);
+      pushHands(); kneeAndBoot(TICK);   // [body2]
+      gore.update(world.dt, head);   // [gore2] (head: for your bloody footprints)
       acc -= TICK; n++;
     }
     if (n === 4) acc = 0;
@@ -6797,6 +6908,7 @@ await step(0.75, 'Warming up the shaders');
   renderer.compile(scene, camera);
   rack.removeFromParent();
   d.group.removeFromParent(); world.removeBody(d); d.gone = true;   // (its materials are kept on purpose)
+  gore.warm(renderer, scene, camera);   // [gore2]
   gore.emitters.length = 0; gore.life.fill(0); Dummy.gore.guts = was;
   window.warmed = d;
 }
@@ -6809,5 +6921,5 @@ $('screen').hidden = true;
 front.intro();
 
 // for poking at things from the console
-window.lab = { fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { MU, GR, fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

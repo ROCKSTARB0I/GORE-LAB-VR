@@ -19,8 +19,8 @@
 // A line's id is its recording: never give an id new words (make a new id instead).
 // Never synthesised voices: no file, no sound.
 import * as THREE from '../vendor/three.module.js';
-import { audioCtx } from './audio.js?v=61';
-import ROOM from './maps/tutorial.js?v=61';
+import { audioCtx } from './audio.js?v=62';
+import ROOM from './maps/tutorial.js?v=62';
 
 // ------------------------------------------------------------------ the first-boot flag
 // goreLabTutorial: 'pending' = first-time player (menu shows only START TUTORIAL), 'done' =

@@ -19,8 +19,8 @@
 //    (the rocket into the front of the tube, the bolt back along the rail, the cartridge onto the nose).
 //  - Desktop (and in a headset with no hand free): R / the stick does the whole thing for you.
 // Settings can turn the whole thing off (infinite ammo, no belt).
-import * as BELT from './belt.js?v=61';
-import { audioCtx } from './audio.js?v=61';
+import * as BELT from './belt.js?v=62';
+import { audioCtx } from './audio.js?v=62';
 
 let C = null;   // { THREE, scene, sfx, hands, inVR, pulse, S, onEject, floorAt, headPos, bodyYaw, camera, holsters, holsterPos, started }
 const KIND = {

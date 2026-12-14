@@ -16,7 +16,7 @@
 // A door is drawn from one shared picture (door faces painted here in code) and one
 // instanced mesh per shape, so a whole house of them costs a couple of draw calls.
 import * as THREE from '../vendor/three.module.js';
-import { noise2, fbm, rng } from './props.js?v=61';
+import { noise2, fbm, rng } from './props.js?v=62';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -29,8 +29,8 @@ export const DOOR_STYLES = {
   grand: { cell: 1, hw: 'brass', handle: 'lever', m: 34, t: 0.058, creak: 1.0, fric: 0.6, mould: true },   // tall old walnut, raised and moulded panels
   flush: { cell: 2, hw: 'steel', handle: 'lever', m: 16, t: 0.04, creak: 0.25, fric: 0.45 },    // a plain painted interior door
   plank: { cell: 3, hw: 'iron', handle: 'ring', m: 20, t: 0.045, creak: 1.0, fric: 0.6 },        // boards and a brace (sheds, cabins, gates)
-  steel: { cell: 4, hw: 'steel', handle: 'lever', m: 40, t: 0.05, creak: 0.12, fric: 0.7, kick: true },   // painted steel with a wired-glass window
-  glass: { cell: 5, hw: 'steel', handle: 'bar', m: 28, t: 0.045, creak: 0.1, fric: 0.6 },        // a shop door: aluminium frame round a big pane
+  steel: { cell: 4, hw: 'steel', handle: 'lever', m: 40, t: 0.05, creak: 0.12, fric: 0.7, kick: true, pane: true },   // painted steel with a wired-glass window
+  glass: { cell: 5, hw: 'steel', handle: 'bar', m: 28, t: 0.045, creak: 0.1, fric: 0.6, pane: true },        // a shop door: aluminium frame round a big pane
   stall: { cell: 6, hw: 'steel', handle: 'knob', m: 8, t: 0.03, creak: 0.3, fric: 0.35 },        // a toilet cubicle's
   gate: { cell: 7, hw: 'iron', handle: 'none', m: 45, t: 0.05, creak: 1.0, fric: 0.8, bars: true },   // wrought-iron bars, spear tops
 };
@@ -110,7 +110,7 @@ function atlasTexture() {
   face(4, (x, y, w, h) => {
     const n = noise2(61), im = g.getImageData(x, y, w, h); for (let i = 0; i < im.data.length; i += 4) { const px = (i / 4) % w, py = (i / 4 / w) | 0, k = 214 + 16 * fbm(px / w, py / h, 4, 3, n); im.data[i] = k; im.data[i + 1] = k; im.data[i + 2] = k * 0.98; im.data[i + 3] = 255; } g.putImageData(im, x, y);
     const vx = x + w * 0.3, vy = y + h * 0.16, vw = w * 0.4, vh = h * 0.2;
-    g.fillStyle = '#1c2226'; g.fillRect(vx, vy, vw, vh); const q = g.createLinearGradient(vx, vy, vx + vw, vy + vh); q.addColorStop(0, 'rgba(150,170,180,.35)'); q.addColorStop(0.5, 'rgba(60,70,80,.1)'); q.addColorStop(1, 'rgba(140,160,170,.25)'); g.fillStyle = q; g.fillRect(vx, vy, vw, vh);
+    g.clearRect(vx, vy, vw, vh); g.fillStyle = 'rgba(28,34,38,.3)'; g.fillRect(vx, vy, vw, vh); const q = g.createLinearGradient(vx, vy, vx + vw, vy + vh); q.addColorStop(0, 'rgba(150,170,180,.35)'); q.addColorStop(0.5, 'rgba(60,70,80,.1)'); q.addColorStop(1, 'rgba(140,160,170,.25)'); g.fillStyle = q; g.fillRect(vx, vy, vw, vh);
     g.strokeStyle = 'rgba(200,210,210,.35)'; g.lineWidth = 0.8; for (let i = 0; i < vw; i += 9) { g.beginPath(); g.moveTo(vx + i, vy); g.lineTo(vx + i, vy + vh); g.stroke(); } for (let i = 0; i < vh; i += 9) { g.beginPath(); g.moveTo(vx, vy + i); g.lineTo(vx + vw, vy + i); g.stroke(); }
     g.strokeStyle = '#555'; g.lineWidth = 6; g.strokeRect(vx - 3, vy - 3, vw + 6, vh + 6);
     g.fillStyle = 'rgba(160,160,160,.6)'; g.fillRect(x, y + h * 0.88, w, h * 0.12);
@@ -121,7 +121,7 @@ function atlasTexture() {
   face(5, (x, y, w, h) => {
     g.fillStyle = '#9aa0a6'; g.fillRect(x, y, w, h);
     const gx = x + w * 0.14, gy = y + h * 0.06, gw = w * 0.72, gh = h * 0.78;
-    const q = g.createLinearGradient(gx, gy, gx + gw * 0.6, gy + gh); q.addColorStop(0, '#2a3238'); q.addColorStop(0.35, '#151a1e'); q.addColorStop(0.5, '#3a444a'); q.addColorStop(0.62, '#12161a'); q.addColorStop(1, '#20282c'); g.fillStyle = q; g.fillRect(gx, gy, gw, gh);
+    const q = g.createLinearGradient(gx, gy, gx + gw * 0.6, gy + gh); q.addColorStop(0, 'rgba(150,172,182,.2)'); q.addColorStop(0.35, 'rgba(120,140,150,.08)'); q.addColorStop(0.5, 'rgba(210,226,234,.3)'); q.addColorStop(0.62, 'rgba(120,140,150,.08)'); q.addColorStop(1, 'rgba(140,160,170,.16)'); g.clearRect(gx, gy, gw, gh); g.fillStyle = q; g.fillRect(gx, gy, gw, gh);   // (clear glass: you see through it)
     g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 3; g.strokeRect(gx, gy, gw, gh);
     g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(x, y, w, 3); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x, y + h - 4, w, 4);
   });
@@ -155,7 +155,8 @@ function doorMats() {
     m.customProgramCacheKey = () => 'door-flash';
     return m;
   };
-  MATS = { leaf: mk(), hw: mk() };
+  MATS = { leaf: mk(), hw: mk(), glass: mk() };
+  MATS.glass.transparent = true; MATS.glass.depthWrite = false; MATS.glass.name = 'kit:door-glass';   // doors with a pane in them
   MATS.leaf.name = 'kit:door-leaf'; MATS.hw.name = 'kit:door-hw';
   return MATS;
 }
@@ -316,9 +317,10 @@ export class Doors {
     for (const d of this.list) { const k = d.style + ':' + d.w.toFixed(2) + ':' + d.h.toFixed(2) + ':' + d.t.toFixed(3); (byKey.get(k) ?? byKey.set(k, []).get(k)).push(d); }
     for (const [k, list] of byKey) {
       const d0 = list[0], G = leafGeos(d0.style, d0.w, d0.h, d0.t);
-      const leaf = new THREE.InstancedMesh(G.leaf, mats.leaf, list.length), hw = new THREE.InstancedMesh(G.hw, mats.hw, list.length);
+      const leaf = new THREE.InstancedMesh(G.leaf, d0.st.pane ? mats.glass : mats.leaf, list.length), hw = new THREE.InstancedMesh(G.hw, mats.hw, list.length);
       // ('kit:' so a new map doesn't throw the shared material away)
       for (const m of [leaf, hw]) { m.name = 'kit:doors:' + k; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; this.group.add(m); this.meshes.push(m); }
+      if (d0.st.pane) leaf.renderOrder = 6;   // after the marks and stains on whatever's behind the glass
       if (!G.leaf.index.count) leaf.visible = false;
       list.forEach((d, i) => { d.mesh = leaf; d.hwMesh = hw; d.index = i; this._place(d, true); });
     }

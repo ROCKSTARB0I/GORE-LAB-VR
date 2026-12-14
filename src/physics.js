@@ -101,6 +101,7 @@ export class World {
         a.pos.x += dx * k * wa; a.pos.y += dy * k * wa; a.pos.z += dz * k * wa;
         b.pos.x -= dx * k * wb; b.pos.y -= dy * k * wb; b.pos.z -= dz * k * wb;
       }
+      this.solve?.(it);   // [body2] hands holding on to people (muscle.js)
       if (it === 2) { this.collide(); this.collideBodies(); }
     }
     this.collideSpheres();

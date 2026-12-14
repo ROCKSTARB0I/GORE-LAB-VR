@@ -18,9 +18,10 @@
 // the grip. The hand's frame is the canonical left hand's (avatar.js RIG): palm down (-Y), fingers
 // along -Z, thumb toward +X; a right hand is its mirror image.
 import * as THREE from '../vendor/three.module.js';
-import { RIG, GLOVES } from './avatar.js?v=61';
-import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=61';
-import { loft } from './handtools.js?v=61';
+import { RIG, GLOVES } from './avatar.js?v=62';
+import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=62';
+import { loft } from './handtools.js?v=62';
+import { NECKS } from './grips.js?v=62';   // [body2]
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t;
@@ -131,7 +132,7 @@ function polySD(P, x, y) {
   const n = P.length / 2; let d = Infinity, inside = true;
   for (let i = 0, j = n - 1; i < n; j = i++) {
     const ex = P[2 * i] - P[2 * j], ey = P[2 * i + 1] - P[2 * j + 1], wx = x - P[2 * j], wy = y - P[2 * j + 1];
-    const t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0, 1), dx = wx - ex * t, dy = wy - ey * t;
+    const t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey || 1e-12), 0, 1), dx = wx - ex * t, dy = wy - ey * t;
     d = Math.min(d, dx * dx + dy * dy);
     if (ex * wy - ey * wx < 0) inside = false;
   }
@@ -661,6 +662,197 @@ function solve(kind, mesh, s, thick, part, bucket) {
   return handle(B.stacks, B.fr, 0, { theta: 0.05, zc: -0.004, thumbSide: 0.6, thumbA: 0.035 });
 }
 
+// ================================================================ [body2] hands on people
+// The same fitting, on somebody's neck, head, arm or leg: the part's own meshes are cut into slices round the spot
+// the hand took hold of, the palm's put on the skin and the fingers closed until they touch. Worked out once, when
+// the hand closes, in the part's own frame, so the glove stays on the surface whatever the controller does.
+// Clothes (the trunk) are a fistful: a closed hand just proud of the cloth.
+const bq = new Q(), bqi = new Q(), bm = new M4(), bv = new V3(), bN = new V3(), bA = new V3(), bD = new V3(), bO = new V3();
+export const NK = { zc: -0.025, theta: 0.16, mix: 0.4, y: 0.004 };   // how a hand sits on a neck
+const partFits = new Map(), ONE = new V3(1, 1, 1);
+// triangles of these meshes near `at` (world), in the frame of a part at pos / quat
+function trisNear(meshes, skip, pos, quat, at, R) {
+  const out = [], a = new V3(), b = new V3(), c = new V3(), inv = new M4().compose(pos, quat, ONE).invert(), m = new M4(), ce = at.clone().applyMatrix4(inv);
+  for (const root of meshes) {
+    if (!root?.visible) continue; root.updateWorldMatrix(true, true);
+    root.traverseVisible(o => {
+      if (!o.isMesh || o.isSkinnedMesh || skip.includes(o) || !o.geometry?.attributes?.position || o.material?.transparent) return;
+      m.multiplyMatrices(inv, o.matrixWorld); const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, g = (v, k) => v.fromBufferAttribute(P, I ? I.getX(k) : k).applyMatrix4(m);
+      for (let k = 0; k + 2 < n; k += 3) { g(a, k); g(b, k + 1); g(c, k + 2); if (Math.min(a.distanceToSquared(ce), b.distanceToSquared(ce), c.distanceToSquared(ce)) < R * R) out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); }
+    });
+  }
+  return new Float32Array(out);
+}
+const partOf = (g, d) => g.kind === 'neck' ? d.neckMesh : g.kind === 'head' ? d.headMesh : g.kind === 'limb' ? g.mesh : g.kind === 'trunk' ? d.torsoMesh : null;
+// Hands round necks, worked out ahead of time (wip/bakeneck.js; far too slow to do on a headset). Everybody's neck and
+// jaw are the same shape, only bigger or smaller, so it depends on: their size, which way the head's been pushed over,
+// whether the hand's upside down, and which way round the neck it came from. Right hand only; the left is its mirror image.
+export const NECK_SIZES = [0.92, 0.96, 1, 1.05, 1.1, 1.2, 1.32, 1.45, 1.6, 1.75], NANG = 12;
+export const tipAxisOf = (t, out = new V3()) => out.set(-Math.sin(t * Math.PI / 2), 0, -Math.cos(t * Math.PI / 2)).cross(Y).normalize();   // t: quarter turns, the way the hand pushes it
+const NI = 28;   // numbers to each: 12 finger joints, the thumb (4 + 2), the hand's turn (4), a point on the neck (3), the same point in the hand (3)
+let neckTab = null;
+export const packNeck = (sol, out, at) => { let k = at; for (const f of sol.J.f) for (let j = 0; j < 3; j++) out[k++] = Math.round(f[j] * 5000); for (const v of sol.J.tq.toArray()) out[k++] = Math.round(v * 30000); out[k++] = Math.round(sol.J.t1 * 5000); out[k++] = Math.round(sol.J.t2 * 5000);
+  for (const v of sol.place.q.toArray()) out[k++] = Math.round(v * 30000); for (const v of [...sol.place.Ot.toArray(), ...sol.oc.toArray()]) out[k++] = Math.round(v * 1e5); };
+function bakedNeck(sc, t, flip, a, s, thick) {
+  if (!NECKS.d) return null; if (!neckTab) { const b = atob(NECKS.d), u = new Uint8Array(b.length); for (let i = 0; i < u.length; i++) u[i] = b.charCodeAt(i); neckTab = new Int16Array(u.buffer); }
+  if (s > 0) { t = (4 - t) % 4; a = (NANG - a) % NANG; }   // (seen in a mirror)
+  let z = 0; for (let i = 1; i < NECK_SIZES.length; i++) if (Math.abs(NECK_SIZES[i] - sc) < Math.abs(NECK_SIZES[z] - sc)) z = i;
+  let k = (((z * 4 + t) * 2 + flip) * NANG + a) * NI; const T = neckTab, J = restJ(); if (!T[k + 18] && !T[k + 19] && !T[k + 20] && !T[k + 21]) return null;
+  for (const f of J.f) for (let j = 0; j < 3; j++) f[j] = T[k++] / 5000 - (j ? thick * 3 : thick * 5); J.tq.set(T[k++], T[k++], T[k++], T[k++]).normalize(); J.t1 = T[k++] / 5000; J.t2 = T[k++] / 5000;
+  const q = new Q(T[k++], T[k++], T[k++], T[k++]).normalize(), m = sc / NECK_SIZES[z], Ot = new V3(T[k++], T[k++], T[k++]).multiplyScalar(m / 1e5), oc = new V3(T[k++], T[k++], T[k++]).multiplyScalar(1 / 1e5);
+  if (s > 0) { q.y = -q.y; q.z = -q.z; Ot.x = -Ot.x; } const n = new V3(Math.sin(a * 2 * Math.PI / NANG) * (s > 0 ? -1 : 1), 0, Math.cos(a * 2 * Math.PI / NANG)); Ot.addScaledVector(n, -thick - Math.max(0, m - 1) * 0.02);
+  return { J, place: { q, Ot, Or: RIG.toRoot(oc, s > 0 ? 'left' : 'right', new V3(), 1) } };
+}
+// The slow way: every way the hand could sit, and the one where the fingertips and the thumb end up on the skin and the palm isn't in it.
+export function solveNeck(d, t, flip, a, quick = false) {
+  const sc = d.s, hm = d.headMesh, part = d.neckMesh; bq.copy(hm.quaternion); bv.copy(hm.position); tipHead(d, hm, part, tipAxisOf(t), TIP);
+  const A = new V3(0, flip ? -1 : 1, 0), w = a * 2 * Math.PI / NANG, N = new V3(Math.sin(w), 0, Math.cos(w)), O = new V3(), R = 0.14 * sc, fr = frameOf(O, A, null, N, -1);
+  const tris = trisNear([part, hm], [d.faceMesh, d.hairMesh], part.position, part.quaternion, bD.copy(part.position), R + 0.09); hm.quaternion.copy(bq); hm.position.copy(bv); hm.updateMatrixWorld(true);
+  const S = slice(tris, fr, -0.09, 0.09, 0.005, R), pts = palmPts(), C = [], R2 = 0.24 * sc;
+  const T = slice(trisNear([d.torsoMesh], [], part.position, part.quaternion, part.position, 0.4), fr, -0.12, 0.12, 0.005, R2);   // (their collar and shoulders: cloth gives a bit, but the hand shouldn't be buried in it)
+  const bury = (f, p, r) => { tv3.subVectors(p, f.O); return Math.max(0, r - 0.007 - unionSD([T], tv3.dot(f.A), tv3.dot(f.F), tv3.dot(f.N))); };
+  for (const y of quick ? [0, -0.02] : [0.014, 0.009, 0.005, 0, -0.005, -0.01, -0.015, -0.02, -0.025]) for (const tilt of quick ? [0, 0.3] : [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4]) for (const theta of quick ? [0.16] : [-0.1, 0.05, 0.2, 0.35, 0.5]) for (const zc of quick ? [-0.025] : [0, -0.012, -0.025, -0.04]) for (const off of quick ? [0.006] : [0, 0.005, 0.01]) {
+    const f = new Fit([S], 0); seat(f, shifted(S, y * A.y), { theta, zc, tilt }); f.O.addScaledVector(f.A, -y * A.y).addScaledVector(f.N, off); let deep = 0, gap = 0, tb = 0;
+    for (const q of pts) { const v = f.sd(q); deep = Math.max(deep, -v); tb = Math.max(tb, bury(f, q, 0)); } gap = Math.max(0, f.sd(bD.set(0.009, palmY(0.009, -0.03), -0.03)));
+    C.push([Math.max(0, deep - 0.001) * 30 + gap * 6 + tb * 0.8 + Math.abs(y) * 0.2 + Math.abs(tilt) * 0.22 + Math.abs(theta - 0.16) * 0.05, f]);
+  }
+  C.sort((a, b) => a[0] - b[0]); const gapOf = (f, c) => Math.max(0, f.sd(RIG.FK[c][3]) - CH[c].r[3] * 0.9), L = [];
+  for (const [c0, f] of C.slice(0, quick ? 3 : 60)) {
+    const J = restJ(); let c = c0;
+    for (let i = 0; i < 4; i++) { RIG.fk(J); if (fingerHit(f, i) >= 0) { const F = J.f[i]; F[1] = F[2] = 0; for (F[0] = 0.1; F[0] > -0.5; F[0] -= 0.1) { RIG.fk(J); if (fingerHit(f, i) < 0) break; } if (fingerHit(f, i) >= 0) c += 1; } curl(f, J, i); RIG.fk(J); c += Math.min(0.03, gapOf(f, i)) * 8 + bury(f, RIG.FK[i][3], 0.008) * 0.6 + Math.max(0, 0.1 - J.f[i][0]) * 0.3 + Math.max(0, 0.25 - J.f[i][1]) * 0.1; }
+    for (let i = 0; i < 3; i++) c += Math.max(0, Math.abs(J.f[i][0] - J.f[i + 1][0]) - 0.25) * 0.15;   // (fingers lie side by side)
+    L.push([c, f, J]);
+  }
+  // the thumb: tip on the skin, well round the side, and not folded up
+  const thumbCost = (f, K) => { tv3.subVectors(RIG.FK[4][3], f.O); return Math.min(0.04, gapOf(f, 4)) * 10 + 600 * thumbPen(f) + bury(f, RIG.FK[4][3], 0.01) * 0.6 + (Math.max(0, K.t1) + Math.max(0, K.t2)) * 0.1 + Math.max(0, 0.04 - tv3.dot(f.N)) * 2; };
+  L.sort((a, b) => a[0] - b[0]); let best = null;
+  for (const [c0, f, J] of L.slice(0, quick ? 1 : 5)) for (const al of quick ? [0] : [-0.015, 0, 0.015, 0.03]) for (const nk of quick ? [0.5] : [0.3, 0.5, 0.7, 0.85]) {
+    const K = copyJ(J); RIG.fk(K); fitThumb(f, K, backSide(f, al, nk), [0.5, 1.0]); const c = c0 + thumbCost(f, K); if (!best || c < best.c) best = { c, f, J: K };
+  }
+  const sol = { J: best.J, place: placement(fr, best.f, -1), oc: best.f.O.clone(), fit: best.f, c: best.c, fr };
+  // back it off from the skin by `m` and close it again (bakeneck.js measures the real glove against the real neck)
+  sol.back = m => { const f = best.f, K = sol.J; f.O.addScaledVector(f.N, m); for (let i = 0; i < 4; i++) { const F = K.f[i]; F[0] = Math.max(0.02, F[0] - 0.35); F[1] *= 0.3; F[2] *= 0.3; curl(f, K, i); } RIG.fk(K); let b = 1e9, keep = null; for (const al of [-0.015, 0, 0.015]) for (const nk of [0.3, 0.5, 0.7, 0.85]) { fitThumb(f, K, backSide(f, al, nk), [0.5, 1.0]); const c = thumbCost(f, K); if (c < b) { b = c; keep = copyJ(K); } } sol.J = keep; sol.place = placement(fr, f, -1); sol.oc = f.O.clone(); return sol; };
+  return sol;
+}
+// (a generator: it's done a slice a frame, so closing your hand never costs a dropped frame)
+function* fitBody(h, g) {
+  const d = g.d, s = h.side === 'left' ? 1 : -1, side = s > 0 ? 'left' : 'right', thick = thickOf(h), part = partOf(g, d); if (!part) return null;
+  bqi.copy(part.quaternion).invert(); const sc = d.s;
+  // the hand as it came in: which way its palm faces, its knuckles run, its fingers point (in the part's frame)
+  RIG.toRoot(bv.set(0, -1, 0), side, bN, 0); bN.applyQuaternion(h.quat).applyQuaternion(bqi);
+  RIG.toRoot(bv.set(1, 0, 0), side, bA, 0); bA.applyQuaternion(h.quat).applyQuaternion(bqi);
+  const at = bO.copy(g.wp).sub(part.position).applyQuaternion(bqi), out = bv.copy(g.n).applyQuaternion(bqi);
+  if (g.kind === 'trunk') {
+    const N = out.clone().negate(), A = bA.clone().addScaledVector(N, -bA.dot(N)); if (A.lengthSq() < 0.02) A.set(0, 1, 0).addScaledVector(N, -N.y); A.normalize();
+    const fr = frameOf(at.clone().addScaledVector(N, -0.018), A, null, N, s), J = restJ(); for (let c = 0; c < 4; c++) for (let k = 0; k < 3; k++) J.f[c][k] = RIG.FIST[c][k] * (k ? 0.92 : 0.86);
+    J.tq.copy(RIG.thumbKeys.TH_OVER.q); J.t1 = RIG.thumbKeys.TH_OVER.f1; J.t2 = RIG.thumbKeys.TH_OVER.f2; RIG.fk(J); RIG.thumbFK(J);
+    const fit = new Fit([], thick); fit.A.set(1, 0, 0); fit.F.set(0, 0, -1); fit.N.set(0, -1, 0); fit.O.set(0, 0, 0); for (let c = 0; c < 4; c++) fit.O.add(RIG.FK[c][1]).add(RIG.FK[c][2]); fit.O.multiplyScalar(1 / 8);   // the middle of the fist
+    return { J, place: placement(fr, fit, s) };
+  }
+  let N; if (g.kind === 'neck') {
+    const flip = bA.y < -0.45 ? 1 : 0, other = d.mus?.grips.find(x => x !== g && x.kind === 'neck' && x.nt !== undefined); N = new V3(-out.x, 0, -out.z).normalize(); bD.set(bN.x, 0, bN.z); if (bD.lengthSq() > 0.05) { bD.normalize(); if (bD.dot(N) > -0.5) N.addScaledVector(bD, NK.mix).normalize(); }
+    let w = Math.atan2(N.x, N.z); const turn = 2 * Math.PI;
+    if (other) { let k = ((w - other.nw) % turn + turn * 1.5) % turn - turn / 2; if (Math.abs(k) < 1.7) { if (Math.abs(k) < 0.35) k = (Math.abs(other.nw) > Math.PI / 2 ? 1 : -1) * s; w = other.nw + Math.sign(k) * 1.7; } }   // (two hands on one throat: one each side of it, not both in the same place)
+    const a = ((Math.round(w / turn * NANG) % NANG) + NANG) % NANG; g.nw = w; g.nt = other ? other.nt : ((Math.round(w / turn * 4) % 4) + 4) % 4; g.tipAxis = tipAxisOf(g.nt);
+    const sol = bakedNeck(sc, g.nt, flip, a, s, thick); if (sol) return sol;
+  }
+  let A, O, meshes, R, key, o = { theta: 0.1, zc: -0.014 };
+  if (g.kind === 'head') {
+    N = out.clone().negate(); if (bN.dot(N) > 0.2) N.lerp(bN, 0.25).normalize();
+    A = bA.clone().addScaledVector(N, -bA.dot(N)); if (A.lengthSq() < 0.05) A.set(0, 1, 0).addScaledVector(N, -N.y); A.normalize();
+    O = at.clone().addScaledVector(N, 0.07 * sc); meshes = [d.headMesh]; R = 0.17 * sc; o = { theta: 0, zc: -0.028 };
+  } else {
+    // a bar: the knuckles run along it, whichever way up the hand is; the palm comes from where the hand is, turned the way the palm was
+    A = new V3(0, bA.y < (g.kind === 'neck' ? -0.45 : 0) ? -1 : 1, 0); const neck = g.kind === 'neck'; R = (neck ? 0.14 * sc : Math.max(0.07, (g.bone?.r ?? 0.05) * 1.7)) * 1;
+    N = new V3(-out.x, 0, -out.z).normalize(); bD.set(bN.x, 0, bN.z); if (bD.lengthSq() > 0.05) { bD.normalize(); if (bD.dot(N) > -0.5) N.addScaledVector(bD, neck ? NK.mix : 0.9).normalize(); }
+    const ang = Math.round(Math.atan2(N.x, N.z) / 0.35) * 0.35; N.set(Math.sin(ang), 0, Math.cos(ang));
+    const y = neck ? NK.y * sc : Math.round(at.y / 0.03) * 0.03, lim = neck ? 0 : Math.max(0, g.bone.len / 2 - 0.045); O = new V3(0, neck ? y : clamp(y, -lim, lim), 0);
+    meshes = neck ? [d.neckMesh, d.headMesh] : [g.mesh]; if (neck) o = { theta: NK.theta, zc: NK.zc }; else if ((g.bone?.r ?? 0) > 0.04) o.zc = -0.014 - Math.min(0.026, (g.bone.r - 0.04) * 1.3);   // (the thicker it is, the further up the fingers it lies)
+    if (!d.split && !(d.wounds?.length > 12)) key = [g.kind, g.bone?.name ?? '', s, Math.round(sc * 40), d.female ? 1 : 0, A.y, ang.toFixed(2), O.y.toFixed(2), thickKey(thick), Math.round((g.bone?.len ?? 0) * 50)].join('|');
+    const second = neck && d.mus?.grips.some(x => x !== g && x.kind === 'neck' && x.tipAxis);   // (the head's already over the way the first hand pushed it)
+    if (key && !second && partFits.has(key)) return partFits.get(key);
+  }
+  // a hand round the throat forces the head over, away from it: fit it to the head as it's going to be
+  const hm = d.headMesh; if (g.kind === 'neck') { const other = d.mus?.grips.find(x => x !== g && x.kind === 'neck' && x.tipAxis); if (other) key = null; bq.copy(hm.quaternion); bv.copy(hm.position); tipHead(d, hm, d.neckMesh, g.tipAxis, TIP); }
+  const tris = trisNear(meshes, [d.faceMesh], part.position, part.quaternion, bD.copy(O).applyQuaternion(part.quaternion).add(part.position), R + 0.13);
+  if (g.kind === 'neck') { hm.quaternion.copy(bq); hm.position.copy(bv); hm.updateMatrixWorld(true); }
+  yield; const fr = frameOf(O, A, null, N, s), S = slice(tris, fr, -0.096, 0.096, 0.006, R); if (!S.polys.some(Boolean)) return null;
+  yield; let fit = new Fit([S], thick); const J = restJ(); seat(fit, S, o);
+  if (g.kind === 'neck') {
+    // up or down the neck, and leant away from the jaw, until the palm and the root of the thumb are clear of it
+    let best = 1e9, keep = null;
+    for (const y of [0, -0.01, -0.02, -0.03]) { yield; for (const tilt of [0, 0.16, 0.32, 0.48, -0.16, -0.32, -0.48]) for (const off of [0, 0.006, 0.012]) {
+      const f = new Fit([S], thick); seat(f, shifted(S, y * A.y), { ...o, tilt }); f.O.addScaledVector(f.A, -y * A.y).addScaledVector(f.N, off); let deep = 0;
+      for (const q of palmPts()) deep = Math.max(deep, -f.sd(q)); const c = Math.max(0, deep - 0.002) * 10 + Math.abs(y) * 0.5 + Math.abs(tilt) * 0.02 + off * 1.2; if (c < best) { best = c; keep = f; }
+    } }
+    fit = keep; yield;
+  } else {
+    // flat on a face, or round a limb: backed off and leant until the palm only just touches
+    let best = 1e9, keep = fit;
+    for (const tilt of [0, 0.15, 0.3, -0.15, -0.3]) for (const th of [0, 0.35, -0.35]) { yield; for (const off of [0, 0.006, 0.012, 0.02, 0.03]) {
+      const f = new Fit([S], thick); seat(f, S, { ...o, theta: o.theta + th, tilt }); f.O.addScaledVector(f.N, off); let deep = 0, gap = 9; for (const q of palmPts()) { const v = f.sd(q); deep = Math.max(deep, -v); gap = Math.min(gap, v); }
+      const c = Math.max(0, deep - 0.002) * 10 + Math.max(0, gap - 0.002) * 4 + Math.abs(tilt) * 0.02 + Math.abs(th) * 0.02; if (c < best) { best = c; keep = f; }
+    } }
+    fit = keep; yield;
+  }
+  for (const c of [0, 1, 2, 3]) {
+    RIG.fk(J); if (fingerHit(fit, c) >= 0) { const F = J.f[c]; F[1] = F[2] = 0; for (F[0] = 0.1; F[0] > -0.6; F[0] -= 0.1) { RIG.fk(J); if (fingerHit(fit, c) < 0) break; } }   // (bent back, to start from outside)
+    curl(fit, J, c); yield;
+  }
+  RIG.fk(J);
+  if (g.kind === 'neck') {   // the thumb round the other side from the fingers, as far as it'll go
+    let best = 1e9, keep = null; for (const a of [-0.008, 0.012]) for (const nk of [0.35, 0.6]) { yield; RIG.fk(J); const c = fitThumb(fit, J, backSide(fit, a, nk), [0.7]) + 300 * thumbPen(fit); if (c < best) { best = c; keep = copyJ(J); } }
+    J.tq.copy(keep.tq); J.t1 = keep.t1; J.t2 = keep.t2; RIG.thumbFK(J);
+  } else { wrapThumb(fit, J, 1.15); if (thumbHit(fit)) { yield; openThumb(fit, J); } }
+  const sol = { J: copyJ(J), place: placement(fr, fit, s), fit }; if (key) partFits.set(key, sol);
+  return sol;
+}
+// too thick for the thumb to lie beside the palm: swing it out, whichever way clears it soonest
+const oq9 = new Q(), or9 = new V3();
+function openThumb(fit, J) {
+  thumbAt(J, 0, -0.35); oq9.copy(J.tq);
+  for (let a = 0.1; a < 1.4; a += 0.1) for (const [x, y, z] of [[0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 0.7, 0.7], [0, 0.7, -0.7], [0, -0.7, 0.7], [0, -0.7, -0.7]]) {
+    J.tq.copy(oq9).premultiply(tqa.setFromAxisAngle(or9.set(x, y, z), a)); RIG.thumbFK(J); if (!thumbHit(fit)) return;
+  }
+  J.tq.copy(oq9); RIG.thumbFK(J);
+}
+// the skin of the palm, its edges and the ball of the thumb (canonical hand)
+let PALM = null;
+function palmPts() {
+  if (PALM) return PALM; PALM = []; for (let x = -0.04; x <= 0.0401; x += 0.016) for (let z = -0.04; z <= 0.0721; z += 0.016) { const y = palmY(x, z); if (y < -0.002 && y > -0.045) PALM.push(new V3(x, y, z)); }
+  const J = restJ(); RIG.fk(J); RIG.thumbFK(J); for (const t of [0, 0.5, 1]) { const q = RIG.FK[4][0].clone().lerp(RIG.FK[4][1], t), R = lerp(CH[4].r[0], CH[4].r[1], t) * 0.85; for (const a of [-0.5, 0.5, 1.4]) PALM.push(q.clone().add(new V3(Math.sin(a) * R, -Math.cos(a) * R, 0))); }   // (round the ball of the thumb)
+  for (const t of [0.3, 0.6]) for (const u of [0.5, 1]) PALM.push(RIG.FK[4][0].clone().lerp(RIG.FK[4][1], u).lerp(RIG.FK[0][0], t).add(new V3(0, -0.011, 0))); return PALM;   // (and the web between the two)
+}
+// The head tipped over by `a` about an axis across the neck, hinged where it meets the neck. (muscle.js says how far; ragdoll.js sync() does it.)
+export const TIP = 0.38;
+const tq9 = new Q(), tv9 = new V3();
+export function tipHead(d, hm, nm, axis, a) {
+  tq9.setFromAxisAngle(axis, a); const s = d.s; tv9.set(0, -0.085 * s, -0.01 * s);   // the hinge, from the middle of the head
+  const px = tv9.x, py = tv9.y, pz = tv9.z; tv9.applyQuaternion(tq9); tv9.set(px - tv9.x, py - tv9.y + 0.012 * s * a / TIP, pz - tv9.z).applyQuaternion(nm.quaternion);
+  hm.position.add(tv9); hm.quaternion.copy(nm.quaternion).multiply(tq9); hm.updateMatrixWorld(true);
+}
+const JB = restJ();
+function bodySol(h) { const g = h.held?.grip; if (!g) return null; if (g.fit === undefined || g.fitMesh !== partOf(g, g.d)) { g.fitMesh = partOf(g, g.d); g.fit = null; g.job = fitBody(h, g); }
+  if (g.job) { const t0 = performance.now(); try { do { const r = g.job.next(); if (r.done) { g.fit = r.value ?? null; g.job = null; } } while (g.job && performance.now() - t0 < 1.2); } catch (e) { console.warn('grip.js body:', e); g.job = g.fit = null; } }
+  return g.fit; }
+const WP0 = new V3(0, -0.03, 0.12), d9 = (g, h) => { const m = g.d.mus; if (m && m.grips.find(q => !q.leg && !q.loose) === g) m.hands(g); void h; };
+function placeBody(h, held) {
+  const sol = bodySol(h), g = held.grip, part = g.fitMesh; if (!sol || !part) return false; const G0 = h.glove, P = sol.place;
+  G0.quaternion.copy(part.quaternion).multiply(P.q); G0.position.copy(P.Ot).applyQuaternion(part.quaternion).add(part.position).sub(ga.copy(P.Or).applyQuaternion(G0.quaternion));
+  // what they grab at: your wrist, and which way your arm runs from it
+  const ud = G0.userData, W = ud.wrist; (g.wrist ??= new V3()).copy(ud.wristPoint ?? WP0).applyQuaternion(G0.quaternion).add(G0.position); g.wax ??= new V3();
+  if (W) { W.updateWorldMatrix(true, false); tm.copy(G0.matrixWorld).invert().multiply(W.matrixWorld); g.wax.setFromMatrixColumn(tm, 2).applyQuaternion(G0.quaternion).normalize(); } else g.wax.set(0, 0, 1).applyQuaternion(G0.quaternion);
+  d9(g, h);
+  (g.ideal ??= new V3()).subVectors(g.wp, G0.position);   // (muscle.js eases its hold so the hand and the glove end up in the same place)
+  return true;
+}
+// the harder the squeeze, the deeper the fingers go in
+function poseBody(h, k) {
+  const sol = bodySol(h); if (!sol || !h.glove?.userData?.poseJoints) return false; const J = sol.J, q = h.ctrl ? clamp(((h.gripV ?? 1) - 0.4) / 0.6, 0, 1) : 1, m = 0.8 + 0.22 * q;
+  for (let c = 0; c < 4; c++) { for (let j = 0; j < 3; j++) JB.f[c][j] = J.f[c][j] * (j ? m : 0.5 + 0.5 * m); JB.f[c][3] = J.f[c][3]; }
+  JB.cup = J.cup; JB.tq.copy(J.tq); JB.t1 = J.t1 * m; JB.t2 = J.t2 * m; JB.swell = J.swell; h.glove.userData.poseJoints(JB, k, 0.95, 0.95); return true;
+}
+
 // ================================================================ main.js hooks
 const gq = new Q(), gp = new V3(), ga = new V3();
 // the fit a hand holding `held` uses
@@ -688,6 +880,7 @@ function pick(h, held) {
 }
 // put h.glove on the held thing; true if handled
 export function place(h, held) {
+  if (held.grip) return placeBody(h, held);   // [body2]
   const sol = pick(h, held);
   if (!sol?.place) return false;
   const t = held.tool, g = h.glove, P = sol.place;
@@ -698,6 +891,7 @@ export function place(h, held) {
 // set h.glove's finger pose (k = smoothing 0..1); true if handled
 const JW = restJ();
 export function pose(h, held, k) {
+  if (held.grip) return poseBody(h, k);   // [body2]
   const sol = pick(h, held);
   if (!sol?.J) return false;
   const J = sol.J;
@@ -725,4 +919,4 @@ function warm() {
   setTimeout(step, 4000);
 }
 // (for the test pages)
-export const _debug = { fitThumb, farSide, thumbPen, SPEC, kindData, solution, kinds, sols, slice, trianglesOf, stackSD, pick, RIG, thumbHit, wrapThumb, thumbAt, restJ, copyJ, fingerHit, curl, solveGun, seat, segSeg, CH };
+export const _debug = { partFits, fitThumb, farSide, thumbPen, SPEC, kindData, solution, kinds, sols, slice, trianglesOf, stackSD, pick, RIG, thumbHit, wrapThumb, thumbAt, restJ, copyJ, fingerHit, curl, solveGun, seat, segSeg, CH };

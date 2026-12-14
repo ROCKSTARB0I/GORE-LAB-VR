@@ -457,52 +457,60 @@ void recipe(vec2 uv, out T t, out float alpha) {
   // Bullet wounds, 2 units across. uLevel 1 = through the skin, 2 = into muscle, 3 = to the bone, 4 = chest torn open.
   wound: /* glsl */`
 void recipe(vec2 uv, out T t, out float alpha) {
-  vec2 p = (uv - 0.5) * 2.0; float l = length(p); vec2 dir = p / max(l, 0.001), m = p * 4.0 + uSeed * 3.0;
-  float tear = 0.34 * (fbm(dir * 2.2 + uSeed) - 0.5) + 0.16 * (vn(dir * 8.0 + uSeed) - 0.5);
-  float d = l - 0.72 + tear;
-  float smear = smoothstep(1.0, 0.72, l + 0.25 * (vn(p * 7.0 + uSeed) - 0.5));
-  alpha = max(below(d, 0.03), smear * 0.75) * smoothstep(1.0, 0.93, l);
-  t = T(vec3(0.36, 0.01, 0.015), 0.0);
-  float lip = exp(-abs(d + 0.05) * 14.0);
-  t.h = 0.14 * lip;
-  vec3 sk = mix(vec3(0.46, 0.07, 0.06), vec3(0.82, 0.48, 0.40), fbm(p * 9.0 + uSeed));
-  T s0 = T(sk, t.h); t.c = mix(t.c, s0.c, below(d, 0.03));
-  if (uLevel > 1.5) { T f = fatT(m); f.h = f.h * 0.5; t.c = mix(t.c, f.c * 0.9, below(d + 0.10, 0.02)); t.h = mix(t.h, f.h, below(d + 0.10, 0.02)); }
-  float rim = uLevel > 1.5 ? 0.19 : 0.11, in0 = d + rim + 0.06 * vn(p * 10.0);
-  T mu = muscleL(m); float bowl = smoothstep(0.0, 0.5, -in0);
-  mu.h = mu.h * 0.6 - 0.34 * bowl; mu.c *= 1.0 - 0.35 * bowl;
-  t.c *= 1.0 - 0.45 * exp(-max(in0, 0.0) * 22.0);
-  float mm = below(in0, 0.025); t.c = mix(t.c, mu.c, mm); t.h = mix(t.h, mu.h, mm);
-  if (uLevel < 2.5) {
-    float r = uLevel < 1.5 ? 0.24 : 0.28, hd = l - r + 0.6 * tear;
-    float hm = below(hd, 0.07); t.c = mix(t.c, vec3(0.055, 0.0, 0.004), hm); t.h = mix(t.h, -0.75, hm);
-    // shreds hanging over the edge of the hole
-    float shred = smoothstep(0.66, 0.8, vn(vec2(atan(p.y, p.x) * 5.0 + uSeed, l * 2.5))) * smoothstep(r * 0.4, r, l) * below(hd - 0.05, 0.05);
-    t.c = mix(t.c, vec3(0.64, 0.10, 0.09), shred * 0.8); t.h += 0.3 * shred;
-  } else if (uLevel < 3.5) {
-    // splintered bone at the bottom of it
-    vec3 v = vor(p * 4.4 + uSeed * 5.0); float bd = l - 0.36 + 0.7 * tear;
-    T bn = boneT(m); bn.h = bn.h + 0.22 * (v.z - 0.5) - 0.12; float crack = 1.0 - smoothstep(0.02, 0.11, v.y);
-    bn.c *= 0.75 + 0.35 * v.z; bn.c = mix(bn.c, vec3(0.22, 0.01, 0.015), crack); bn.h -= 0.25 * crack;
-    if (v.z < 0.22) { bn.c = marrow(m).c * 0.5; bn.h -= 0.3; }
-    t.c *= 1.0 - 0.6 * exp(-max(bd, 0.0) * 16.0);
-    float bm = below(bd, 0.02); t.c = mix(t.c, bn.c, bm); t.h = mix(t.h, bn.h, bm);
-  } else {
-    // a hole through the ribs: snapped ends either side, dark wet cavity with lung behind
-    float hd = l - 0.50 + 0.6 * tear, hm = below(hd, 0.03);
-    vec3 deep = mix(vec3(0.06, 0.0, 0.005), lungX(m * 1.2).c * 0.42, smoothstep(0.05, 0.4, l));
-    t.c *= 1.0 - 0.6 * exp(-max(hd, 0.0) * 14.0);
-    t.c = mix(t.c, deep, hm); t.h = mix(t.h, -0.8, hm);
-    float y = p.y + 0.12 * p.x * p.x, row = floor(y / 0.34 + 0.5), ry = y - row * 0.34;
-    float stop = 0.16 + 0.22 * h21(vec2(row, sign(p.x) + uSeed)) + 0.07 * sin(ry * 70.0);
-    float rd = max(max(abs(ry) - 0.072, stop - abs(p.x)), max(l - 0.60, abs(row) - 1.5));
-    T rb = boneT(m); rb.h = 0.35 * sqrt(max(0.0, 1.0 - pow(ry / 0.075, 2.0))); rb.c *= 0.65 + rb.h;
-    rb.c = mix(marrow(m).c, rb.c, smoothstep(0.0, 0.05, abs(p.x) - stop));
-    float rm = below(rd, 0.012); t.c *= 1.0 - 0.5 * exp(-max(rd, 0.0) * 25.0) * hm;
-    t.c = mix(t.c, rb.c, rm); t.h = mix(t.h, rb.h, rm);
+  vec2 p = (uv - 0.5) * 2.0; float l = length(p); vec2 dir = p / max(l, 0.001), m = p * 4.0 + uSeed * 3.0, sd = vec2(uSeed * 1.7, uSeed * 0.9);
+  // The edge of the hole. A bullet going in leaves it small and nearly round; coming out (or a big one)
+  // it bursts open in a star, splitting further along a few lines than others.
+  float star = pow(vn(dir * 2.6 + sd), 2.2), split = pow(vn(dir * 6.5 + sd + 3.0), 4.0), rag = 0.05 * (vn(p * 9.0 + sd) - 0.5) + 0.03 * (vn(p * 23.0 + sd) - 0.5);
+  float hd = uLevel < 1.5 ? l - 0.215 - 0.10 * star - 0.14 * split + rag * 0.8
+    : uLevel < 2.5 ? l - 0.25 - 0.34 * star - 0.26 * split + rag
+    : uLevel < 3.5 ? l - 0.32 - 0.36 * star - 0.24 * split + rag * 1.3 : l - 0.50 - 0.28 * star - 0.16 * split + rag;
+  float thin = uLevel < 1.5 ? 0.055 : 0.075;   // how thick the skin is at its cut edge
+  // blood on what's round it, thick by the hole and broken up further out
+  float n = fbm(p * 3.4 + sd * 2.0), film = smoothstep(0.62, 0.05, hd + 0.75 * (n - 0.42)), far = 1.0 - smoothstep(0.80, 0.99, l);
+  alpha = max(below(hd, 0.02), film * 0.96) * far;
+  t = T(mix(vec3(0.34, 0.022, 0.028), vec3(0.20, 0.008, 0.013), film), 0.0);
+  // scraped and bruised dark right at the edge, and turned up a little
+  t.c = mix(t.c, vec3(0.16, 0.022, 0.022), smoothstep(0.11, 0.0, hd + 0.06 * (vn(p * 14.0 + sd) - 0.5)) * 0.9);
+  t.h = 0.06 * exp(-max(hd, 0.0) * 16.0) + 0.012 * n;
+  // the cut edge of the skin: a thin pale line, where blood isn't over it
+  float bloody = fbm(p * 5.0 + sd * 3.0);
+  if (hd < 0.02) {
+    float in0 = -hd, down = smoothstep(0.0, uLevel < 1.5 ? 0.16 : 0.34, in0);
+    vec3 c = mix(vec3(0.60, 0.24, 0.20), vec3(0.30, 0.03, 0.035), smoothstep(0.0, thin * 0.6, in0 + 0.05 * (bloody - 0.5)));
+    float h = -0.22 * smoothstep(0.0, thin, in0);
+    if (uLevel > 1.5) {
+      // beads of fat under it, only here and there
+      T f = fatT(m * 1.5); float fm = smoothstep(thin * 0.4, thin, in0) * smoothstep(thin * 3.0, thin * 1.7, in0) * smoothstep(0.50, 0.62, vn(dir * 4.0 + sd + 7.0) * 0.7 + 0.3 * bloody);
+      c = mix(c, f.c * vec3(0.74, 0.50, 0.34), fm * 0.85); h += 0.12 * f.h * fm;
+    }
+    // torn muscle down the sides, its strands dragged towards the hole
+    float an = atan(p.y, p.x), st = vn(vec2(an * 9.0, l * 2.5) + sd) * 0.55 + vn(vec2(an * 24.0, l * 4.0) + sd) * 0.45;
+    float mm = smoothstep(thin, thin * 2.0, in0 + 0.04 * (st - 0.5));
+    c = mix(c, mix(vec3(0.17, 0.008, 0.013), vec3(0.50, 0.055, 0.05), st) * (1.0 - 0.45 * down), mm); h = mix(h, -0.25 - 0.60 * down + 0.16 * st, mm);
+    if (uLevel < 2.5) {
+      float core = smoothstep(uLevel < 1.5 ? 0.09 : 0.20, uLevel < 1.5 ? 0.17 : 0.40, in0 + 0.07 * (st - 0.5));
+      c = mix(c, vec3(0.050, 0.0, 0.004), core); h = mix(h, -0.95, core);
+    } else if (uLevel < 3.5) {
+      // splintered bone at the bottom of it
+      vec3 v = vor(p * 4.0 + uSeed * 5.0); T bn = boneT(m); float bd = smoothstep(0.20, 0.27, in0 + 0.10 * (v.z - 0.5)), crack = 1.0 - smoothstep(0.02, 0.12, v.y), gap = step(v.z, 0.34);
+      vec3 bc = bn.c * vec3(0.92, 0.80, 0.74) * (0.65 + 0.4 * v.z); bc = mix(bc, vec3(0.20, 0.008, 0.013), max(crack, smoothstep(0.46, 0.62, bloody) * 0.85)); bc = mix(bc, vec3(0.05, 0.0, 0.004), gap);
+      c = mix(c, bc, bd); h = mix(h, mix(-0.60 + 0.34 * (v.z - 0.5) - 0.2 * crack, -0.97, gap), bd);
+    } else {
+      // through the ribs: snapped ends either side, and the dark behind them
+      float deep = smoothstep(0.10, 0.20, in0); c = mix(c, mix(vec3(0.045, 0.0, 0.004), lungX(m * 1.2).c * 0.25, smoothstep(0.1, 0.45, l)), deep); h = mix(h, -1.0, deep);
+      float y = p.y + 0.12 * p.x * p.x, row = floor(y / 0.34 + 0.5), ry = y - row * 0.34, stop = 0.16 + 0.22 * h21(vec2(row, sign(p.x) + uSeed)) + 0.07 * sin(ry * 70.0);
+      float rd = max(max(abs(ry) - 0.072, stop - abs(p.x)), max(0.07 - in0, abs(row) - 1.5)), rm = below(rd, 0.012), rr = sqrt(max(0.0, 1.0 - pow(ry / 0.075, 2.0)));
+      vec3 rb = mix(marrow(m).c, boneT(m).c * (0.5 + 0.4 * rr), smoothstep(0.0, 0.05, abs(p.x) - stop)); rb = mix(rb, vec3(0.28, 0.012, 0.018), smoothstep(0.48, 0.6, bloody) * 0.8);
+      c = mix(c, rb, rm); h = mix(h, -0.45 + 0.25 * rr, rm);
+    }
+    // shreds still hanging across it
+    if (uLevel > 1.5) {
+      float sh = smoothstep(0.70, 0.78, vn(vec2(an * 5.0, l * 1.2) + sd * 1.3)) * smoothstep(0.42, 0.10, in0);
+      c = mix(c, mix(vec3(0.30, 0.025, 0.03), vec3(0.58, 0.16, 0.13), st), sh * 0.9); h = mix(h, -0.10 + 0.06 * st, sh);
+    }
+    c = mix(c, vec3(0.19, 0.004, 0.010), smoothstep(0.50, 0.66, bloody) * 0.75);
+    float k = below(hd, 0.012); t.c = mix(t.c, c, k); t.h = mix(t.h, h, k);
   }
-  float pool = smoothstep(0.56, 0.78, fbm(p * 3.0 + uSeed * 2.0));
-  t.c = mix(t.c, vec3(0.32, 0.005, 0.012), pool * 0.6);
 }`,
 
   // A throat cut from side to side, laid open: skin, a little fat, the strap muscles
@@ -576,34 +584,114 @@ void recipe(vec2 uv, out T t, out float alpha) {
   t.h = 0.05 * smoothstep(0.0, 0.05, -d) - 0.018 * deep + 0.015 * vn(p * 9.0);
 }`,
 
+  // Sixteen marks blood leaves, four by four: 0-3 drops that fell straight, 4-5 a heavy splash, 6-7 fine spray,
+  // 8-10 drops that came in at a slant (tail up the picture), 11 a long flick, 12-14 runs down a wall, 15 a small puddle.
+  spatter: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  vec2 cell = floor(uv * 4.0), p = (fract(uv * 4.0) - 0.5) * 2.0; float k = cell.x + cell.y * 4.0;
+  vec2 sd = vec2(k * 7.3 + 1.0, k * 3.1 + uSeed);
+  float d = 1.0, l = length(p); vec2 dir = p / max(l, 0.001);
+  float edge = 0.05 * (vn(p * 7.0 + sd) - 0.5) + 0.02 * (vn(p * 19.0 + sd) - 0.5);
+  if (k < 3.5) {
+    // scalloped, with short fine spines and a few beads thrown clear
+    float sp = pow(vn(dir * 8.0 + sd), 5.0) * 0.34 + pow(vn(dir * 17.0 + sd), 3.0) * 0.10;
+    d = l - 0.34 - sp - 0.10 * (vn(dir * 1.7 + sd) - 0.5) + edge;
+  } else if (k < 5.5) {
+    // several that hit together
+    vec2 q = p + 0.22 * vec2(vn(p * 2.4 + sd) - 0.5, vn(p * 2.4 + sd + 9.0) - 0.5);
+    d = length(q) - 0.36 - 0.34 * pow(vn(dir * 4.5 + sd), 2.5) - 0.24 * pow(vn(dir * 11.0 + sd), 4.0);
+    for (int i = 0; i < 5; i++) { float f = float(i); vec2 c = (h22(vec2(f, k)) - 0.5) * 1.15; d = min(d, length(q - c) - 0.05 - 0.15 * h21(vec2(f, k + 3.0))); }
+    d += edge;
+  } else if (k < 7.5) {
+    vec3 v = vor(p * 5.0 + sd), w = vor(p * 12.0 + sd); float keep = 1.0 - smoothstep(0.2, 0.95, l);
+    d = min(v.z < 0.62 * keep ? (v.x - 0.10 - 0.22 * v.z) / 5.0 : 1.0, w.z < 0.5 * keep + 0.08 ? (w.x - 0.12 - 0.20 * w.z) / 12.0 : 1.0) + step(0.97, l);
+  } else if (k < 10.5) {
+    float yy = (p.y + 0.35) / (0.42 + 0.06 * (k - 8.0)), w = (0.27 - 0.035 * (k - 8.0)) * sqrt(max(0.0, 1.0 - min(1.0, yy * yy)));
+    float tail = 0.13 * pow(smoothstep(0.92, -0.25, p.y), 1.6) * step(-0.3, p.y) * (0.75 + 0.5 * vn(vec2(p.y * 6.0, k)));
+    d = abs(p.x + 0.035 * sin(p.y * 4.0 + k)) - max(w, tail) + edge * 0.7;
+    float e = 1.0; for (int i = 0; i < 4; i++) { float f = float(i); e = min(e, ell(p, vec2((h21(vec2(f, k)) - 0.5) * 0.22, 0.50 + 0.12 * f), vec2(0.018, 0.034) * (1.2 - 0.2 * f))); }
+    d = min(d, e);
+  } else if (k < 11.5) {
+    // cast off a blade: a string of beads that were one rope
+    float x = p.x + 0.05 * sin(p.y * 5.0), w = 0.055 + 0.075 * pow(vn(vec2(p.y * 4.2, k)), 2.0) - 0.06 * smoothstep(0.35, 0.65, vn(vec2(p.y * 9.0, k + 4.0)));
+    d = max(abs(x) - w * smoothstep(1.0, 0.7, abs(p.y)), abs(p.y) - 0.96) + edge * 0.5;
+  } else if (k < 14.5) {
+    d = length((p - vec2(0.0, 0.66)) * vec2(0.9, 1.0)) - 0.19 - 0.16 * pow(vn(dir * 5.0 + sd), 2.0) + edge;
+    for (int i = 0; i < 4; i++) {
+      float f = float(i), x = (f - 1.5) * 0.115 + 0.05 * (h21(vec2(f, k)) - 0.5) + 0.018 * sin(p.y * 5.0 + f * 2.0 + k) + 0.012 * sin(p.y * 13.0 + f), end = 0.35 - 1.28 * h21(vec2(f + 2.0, k * 1.7));
+      float w = 0.013 + 0.013 * h21(vec2(f, k + 5.0)) + 0.006 * vn(vec2(p.y * 7.0, f));
+      d = min(d, min(max(abs(p.x - x) - w, max(p.y - 0.66, end - p.y)), length((p - vec2(x, end)) * vec2(1.0, 0.62)) - w * 1.75));
+    }
+  } else d = l - 0.66 - 0.30 * (fbm(dir * 1.3 + sd) - 0.5) - 0.07 * (vn(dir * 5.0 + sd) - 0.5);
+  if (k < 5.5) {
+    vec3 v = vor(p * 6.0 + sd), w = vor(p * 13.0 + sd); float out1 = smoothstep(0.98, 0.7, l);
+    if (v.z > 0.80) d = min(d, (v.x - (0.10 + 0.9 * (v.z - 0.80)) * out1) / 6.0);
+    if (w.z > 0.78) d = min(d, (w.x - 0.26 * out1) / 13.0);
+  }
+  alpha = below(d, 0.012) * smoothstep(1.0, 0.95, max(abs(p.x), abs(p.y)));
+  float deep = smoothstep(0.0, 0.13, -d) * (0.80 + 0.2 * vn(p * 5.0 + sd));
+  t = T(mix(vec3(0.47, 0.045, 0.045), vec3(0.265, 0.018, 0.024), deep), 0.0);
+  t.h = 0.045 * smoothstep(0.0, 0.07, -d) + 0.010 * vn(p * 8.0);
+}`,
+
+  // Liquid thrown into the air, two by two: three fans (bottom = where it came from) and a puff of mist. alpha is
+  // how thick it is: the game draws only what's over a level that rises, so it tears into strings and drops.
+  sheet: /* glsl */`
+void recipe(vec2 uv, out T t, out float alpha) {
+  vec2 cell = floor(uv * 2.0), q = fract(uv * 2.0); float k = cell.x + cell.y * 2.0; vec2 p = vec2((q.x - 0.5) * 2.0, q.y);
+  vec2 sd = vec2(k * 5.1 + 2.0, k * 9.7); float f;
+  if (k < 2.5) {
+    float r = length(vec2(p.x * 0.82, p.y + 0.03)), a = atan(p.x * 0.9, p.y + 0.07);
+    float wide = 0.62 + 0.14 * k, side = abs(a + 0.12 * (vn(vec2(r * 3.0, k)) - 0.5)) / wide;
+    float warp = 0.5 * (fbm(vec2(a * 3.0, r * 3.0) + sd) - 0.5);
+    // strings, forking as they go out
+    float s1 = 1.0 - abs(2.0 * vn(vec2(a * 9.0 + warp * 3.0, r * 1.6) + sd) - 1.0), s2 = 1.0 - abs(2.0 * vn(vec2(a * 21.0 + warp * 5.0, r * 3.2) + sd + 4.0) - 1.0);
+    float strings = pow(s1, 3.0) * 0.75 + pow(s2, 4.0) * 0.45;
+    // the film between them, with holes
+    vec3 v = vor(vec2(a * 5.0 + warp, r * 5.5 - 0.6) + sd); float film = 0.62 + 0.38 * fbm(vec2(a * 4.0, r * 5.0) + sd) - smoothstep(0.10, 0.5, v.y) * smoothstep(0.12, 0.65, r) * 0.95;
+    float reach = 0.66 + 0.34 * vn(vec2(a * 6.5, k + 3.0)) + 0.1 * vn(vec2(a * 19.0, k));
+    f = max(film * smoothstep(0.75, 0.15, r), strings * smoothstep(reach, reach - 0.22, r)) * smoothstep(1.05, 0.55, side) * (1.08 - 0.35 * r);
+    // beads off the ends
+    vec3 w = vor(vec2(p.x * 9.0, p.y * 9.0) + sd); float bead = smoothstep(0.30, 0.05, w.x) * step(0.45, w.z) * smoothstep(0.45, 0.85, r) * smoothstep(1.25, 0.8, side);
+    f = max(f, bead * (0.45 + 0.6 * w.z));
+    f = max(f, smoothstep(0.16, 0.0, length(p)) );
+  } else {
+    float l = length(vec2(p.x, (p.y - 0.5) * 2.0)); vec2 c = vec2(p.x, p.y * 2.0);
+    f = smoothstep(1.0, 0.15, l + 0.55 * (fbm(c * 2.3 + sd) - 0.5)) * (0.45 + 0.75 * fbm(c * 5.0 + 3.0));
+  }
+  alpha = clamp(f, 0.0, 1.0) * smoothstep(0.0, 0.015, min(min(q.x, 1.0 - q.x), min(q.y + 0.02, 1.0 - q.y)));
+  t = T(vec3(0.4, 0.02, 0.02), 0.16 * alpha);
+}`,
+
   // A long cut running up the picture. uLevel 1 = stab or slash, 2 = laid open to the ribs.
   slit: /* glsl */`
 void recipe(vec2 uv, out T t, out float alpha) {
-  vec2 p = (uv - 0.5) * uSize; float L = uSize.y * 0.5, y = p.y / (L * 0.96);
-  vec2 m = p * 2.0 + uSeed * 3.0;
-  float wid = 0.60 * pow(max(0.0, 1.0 - y * y), 0.65) * (0.82 + 0.36 * vn(vec2(p.y * 2.2, uSeed)));
-  float x = p.x + 0.10 * (vn(vec2(p.y * 1.6, uSeed + 4.0)) - 0.5), d = abs(x) - wid + 0.05 * (vn(p * 9.0) - 0.5);
-  alpha = max(below(d, 0.03), 0.7 * smoothstep(0.30, 0.0, d + 0.12 * vn(p * 6.0))) * smoothstep(1.0, 0.90, abs(p.x)) * smoothstep(1.04, 0.94, abs(y));
-  t = T(vec3(0.36, 0.01, 0.015), 0.16 * exp(-abs(d + 0.04) * 14.0));
-  t.c = mix(t.c, mix(vec3(0.56, 0.12, 0.10), vec3(0.84, 0.52, 0.43), vn(p * 8.0)), below(d, 0.025));
-  T f = fatT(m); float fm = below(d + 0.10, 0.02);
-  t.c = mix(t.c, f.c * 0.92, fm); t.h = mix(t.h, f.h * 0.5, fm);
-  float in0 = d + (uLevel > 1.5 ? 0.18 : 0.20);
-  T mu = muscleL(vec2(p.y, p.x) * 2.4 + uSeed); float bowl = smoothstep(0.0, 0.35, -in0);
-  mu.h = mu.h * 0.5 - 0.4 * bowl; mu.c *= 1.0 - 0.45 * bowl;
-  float mm = below(in0, 0.02); t.c *= 1.0 - 0.4 * exp(-max(in0, 0.0) * 22.0);
-  t.c = mix(t.c, mu.c, mm); t.h = mix(t.h, mu.h, mm);
-  float cut = abs(x) - wid * (uLevel > 1.5 ? 0.46 : 0.26) + 0.05 * (vn(p * vec2(4.0, 9.0)) - 0.5);
-  float cm = below(cut, 0.05) * smoothstep(1.0, 0.8, abs(y));
-  t.c = mix(t.c, vec3(0.07, 0.0, 0.005), cm); t.h = mix(t.h, -0.8, cm);
-  if (uLevel > 1.5) {
-    float ry = fract(p.y * 0.9) - 0.5, stop = 0.07 + 0.12 * h21(vec2(floor(p.y * 0.9), sign(x)));
-    float rd = max(max(abs(ry) / 0.9 - 0.15, stop - abs(x)), in0 + 0.04);
-    T rb = boneT(m); rb.h = 0.3 * sqrt(max(0.0, 1.0 - pow(ry / 0.145, 2.0))); rb.c *= 0.7 + rb.h;
-    rb.c = mix(marrow(m).c, rb.c, smoothstep(0.0, 0.05, abs(x) - stop));
-    t.c = mix(t.c, rb.c, below(rd, 0.015)); t.h = mix(t.h, rb.h, below(rd, 0.015));
+  vec2 p = (uv - 0.5) * uSize; float L = uSize.y * 0.5, y = p.y / (L * 0.96), big = step(1.5, uLevel);
+  vec2 m = p * 2.0 + uSeed * 3.0; float s0 = uSeed;
+  // it gapes: widest where it's deepest, pinched shut at both ends, and never quite even
+  float gape = pow(max(0.0, 1.0 - y * y), 0.75) * (0.72 + 0.56 * vn(vec2(p.y * 0.75, s0))), wid = 0.50 * gape + 0.02;
+  float x = p.x + 0.16 * (vn(vec2(p.y * 0.8, s0 + 4.0)) - 0.5) + 0.04 * (vn(vec2(p.y * 4.0, s0 + 9.0)) - 0.5), rag = 0.045 * (vn(p * 7.0) - 0.5) + 0.02 * (vn(p * 21.0) - 0.5);
+  float d = abs(x) - wid + rag;
+  float n = fbm(p * vec2(2.6, 1.6) + s0), film = smoothstep(0.46, 0.0, d + 0.62 * (n - 0.45)), ends = smoothstep(1.04, 0.92, abs(y));
+  alpha = max(below(d, 0.02), film * 0.95) * smoothstep(1.0, 0.86, abs(p.x)) * ends;
+  t = T(mix(vec3(0.34, 0.022, 0.028), vec3(0.19, 0.008, 0.013), film), 0.07 * exp(-max(d, 0.0) * 11.0) + 0.012 * n);
+  if (d < 0.02) {
+    float in0 = -d, bloody = fbm(p * vec2(3.2, 2.2) + s0 * 2.0), st = vn(vec2(p.y * 11.0 + 2.0 * x, abs(x) * 2.0) + s0) * 0.5 + vn(vec2(p.y * 27.0, abs(x) * 3.0) + s0) * 0.5;
+    // skin, cut clean: pale at the edge, then white-pink, then red
+    vec3 c = mix(vec3(0.74, 0.40, 0.34), vec3(0.40, 0.05, 0.05), smoothstep(0.02, 0.10, in0 + 0.05 * (bloody - 0.5))); float h = -0.20 * smoothstep(0.0, 0.08, in0);
+    T f = fatT(m * 1.3); float fm = smoothstep(0.06, 0.10, in0) * smoothstep(big > 0.5 ? 0.24 : 0.17, 0.12, in0) * smoothstep(0.42, 0.60, vn(vec2(p.y * 1.5, sign(x) * 3.0 + s0)) * 0.7 + 0.3 * bloody);
+    c = mix(c, f.c * vec3(0.80, 0.56, 0.38), fm * 0.85); h += 0.1 * f.h * fm;
+    float mm = smoothstep(0.11, 0.17, in0 + 0.04 * (st - 0.5)), down = smoothstep(0.10, 0.48, in0);
+    c = mix(c, mix(vec3(0.20, 0.010, 0.015), vec3(0.56, 0.075, 0.065), st) * (1.0 - 0.5 * down), mm); h = mix(h, -0.26 - 0.5 * down + 0.10 * st, mm);
+    float core = smoothstep(0.12, 0.02, abs(x) + 0.10 * (st - 0.5)) * smoothstep(0.22, 0.34, wid) * (1.0 - big * 0.4); c = mix(c, vec3(0.055, 0.0, 0.004), core); h = mix(h, -0.95, core);
+    if (big > 0.5) {
+      float ry = fract(p.y * 0.9) - 0.5, stop = 0.05 + 0.12 * h21(vec2(floor(p.y * 0.9), sign(x))), rd = max(max(abs(ry) / 0.9 - 0.15, stop - abs(x)), 0.17 - in0), rr = sqrt(max(0.0, 1.0 - pow(ry / 0.145, 2.0)));
+      vec3 rb = mix(marrow(m).c, boneT(m).c * (0.55 + 0.4 * rr), smoothstep(0.0, 0.05, abs(x) - stop)); rb = mix(rb, vec3(0.28, 0.012, 0.018), smoothstep(0.47, 0.6, bloody) * 0.8);
+      float rm = below(rd, 0.015); c = mix(c, rb, rm); h = mix(h, -0.42 + 0.2 * rr, rm);
+    }
+    c = mix(c, vec3(0.19, 0.004, 0.010), smoothstep(0.50, 0.66, bloody) * 0.7);
+    float k = below(d, 0.012); t.c = mix(t.c, c, k); t.h = mix(t.h, h, k);
   }
-  t.c = mix(t.c, vec3(0.32, 0.005, 0.012), smoothstep(0.56, 0.78, fbm(p * 2.4 + uSeed)) * 0.6);
 }`,
 
   // blood soaking into cloth and running down
@@ -767,13 +855,13 @@ void recipe(vec2 uv, out T t, out float alpha) {
   float a = uv.x * 2.0 * PI; vec3 p = vec3(cos(a) * 2.7, uv.y * uSize.y, sin(a) * 2.7);
   float f = fbm3(p * 0.7), g = fbm3(p * 2.2 + 5.0);
   float ring = sin(p.y * 4.2 + 3.5 * f + 0.6 * cos(a)), vs = max(vein(fbm3(p * 0.8 + 3.0), 0.05), 0.7 * vein(fbm3(p * 1.9 + 9.0), 0.06));
-  t = T(mix(vec3(0.62, 0.27, 0.28), vec3(0.92, 0.65, 0.58), 0.45 * f + 0.35 * g + 0.12 + 0.10 * ring), 0.09 * ring + 0.05 * g + 0.06 * vs);
+  t = T(mix(vec3(0.46, 0.17, 0.18), vec3(0.80, 0.50, 0.45), 0.45 * f + 0.30 * g + 0.12 + 0.20 * ring), 0.13 * ring + 0.05 * g + 0.06 * vs);
   t.c = mix(t.c, vec3(0.46, 0.03, 0.08), vs * 0.85);
   // the strip of fat where it was attached
-  float fat = smoothstep(0.86, 1.08, cos(a) + 0.6 * (f - 0.5)); vec3 v = vor3(p * 2.4);
-  t.c = mix(t.c, mix(vec3(0.72, 0.36, 0.20), vec3(0.95, 0.80, 0.48), smoothstep(0.0, 0.22, v.y)), fat * 0.9);
+  float fat = smoothstep(0.92, 1.12, cos(a) + 0.7 * (f - 0.5)); vec3 v = vor3(p * 2.4);
+  t.c = mix(t.c, mix(vec3(0.52, 0.20, 0.12), vec3(0.80, 0.60, 0.34), smoothstep(0.0, 0.22, v.y)), fat * 0.85);
   t.h += fat * 0.14 * smoothstep(0.0, 0.4, v.y);
-  t.c = mix(t.c, vec3(0.36, 0.008, 0.015), smoothstep(0.54, 0.72, fbm3(p * 0.55 + 21.0)) * 0.7);
+  float bl = fbm3(p * 0.55 + 21.0) * 0.75 + 0.25 * fbm3(p * 2.6); t.c = mix(t.c, vec3(0.34, 0.012, 0.020), (0.22 + 0.78 * smoothstep(0.2, -0.8, ring)) * smoothstep(0.40, 0.72, bl) * 0.80); t.h += 0.010 * smoothstep(0.46, 0.66, bl);
 }`,
 
   // Loose chunks. Pale, because each chunk is tinted as meat, skin, bone or brain; blood sits in the creases.
@@ -801,7 +889,7 @@ void main() {
   vec2 e = uTexel, cm = uSize * e * 2.0;
   vec2 s = vec2(hAt(vUv + vec2(e.x, 0.0)) - hAt(vUv - vec2(e.x, 0.0)), hAt(vUv + vec2(0.0, e.y)) - hAt(vUv - vec2(0.0, e.y))) / cm;
   s *= min(1.0, 2.2 / max(length(s), 0.001));   // no razor-sharp cliffs: they sparkle in a headset
-  gl_FragColor = vec4(normalize(vec3(-s, 1.0)) * 0.5 + 0.5, 1.0);
+  gl_FragColor = vec4(normalize(vec3(-s, 1.0)) * 0.5 + 0.5, clamp(1.0 + hAt(vUv), 0.0, 1.0));   // (alpha: how high it is, 1 = level with the skin, 0 = 1 deep)
 }`;
 
 const jobs = [];
@@ -844,6 +932,45 @@ export function bakeInsides(renderer) {
 const wet = (tex, opts = {}) => new THREE.MeshPhongMaterial({
   ...tex, normalScale: new THREE.Vector2(0.7, 0.7), specular: 0x6e6060, shininess: 60, emissive: 0xffffff, emissiveMap: tex.map, emissiveIntensity: 0.1, ...opts,
 });
+// A wet surface mirrors the room a little, most at a low angle. Made from the light that's falling on it, so it's dark in the dark.
+export const SHEEN = (wetness, tight = '70.0') => /* glsl */`{
+  vec3 gV = normalize(vViewPosition), gR = inverseTransformDirection(reflect(-gV, normal), viewMatrix), gI = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(0.004));
+  float gF = 0.012 + 0.22 * pow(1.0 - clamp(dot(gV, normal), 0.0, 1.0), 5.0), gE = 0.25 + 0.9 * smoothstep(0.1, 0.95, gR.y) * (0.45 + 0.55 * smoothstep(-0.25, 0.45, sin(gR.x * 7.0 + 1.3) * sin(gR.z * 5.0 + 0.6)));
+  outgoingLight += gI * gF * gE * (${wetness});
+#if NUM_DIR_LIGHTS > 0
+  outgoingLight += directionalLights[0].color * pow(max(0.0, dot(normal, normalize(directionalLights[0].direction + gV))), ${tight}) * 0.16 * (${wetness});
+#endif
+}
+`;
+// Real depth: each point of the picture is looked up where your eye would meet it, in a hole as deep as it
+// says, so it opens up and shifts between your two eyes. Only worked out near you.
+const sunk = (m, metres) => {
+  m.emissiveIntensity = 0.03; m.normalScale.set(1, 1); m.specular.setHex(0x241c1c); m.shininess = 34;
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', /* glsl */`
+      vec2 wUv = vMapUv; float sunkIn = 0.0;
+      if (wUv.x > 5.0) wUv.x -= 10.0;   // (a flap of skin, standing up: it's got its own shape)
+      else {
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), nn = cross(px, py), vw = normalize(vViewPosition); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
+        float away = length(vViewPosition), fade = smoothstep(1.7, 1.0, away), nl = dot(nn, nn), tall = abs(dot(nn, vw)) / sqrt(max(nl, 1e-20));
+        if (fade > 0.0 && tall > 0.12) {
+          vec3 D = -vw * (${metres.toFixed(4)} * fade / max(tall, 0.30));
+          vec2 go = (dot(cross(D, py), nn) * ux + dot(cross(px, D), nn) * uy) / nl, st = go / 9.0, at = wUv; float h = 1.0, was = 1.0, lev = 1.0;
+          for (int i = 0; i < 9; i++) { h = textureGrad(normalMap, at, ux, uy).a; if (h >= lev) break; was = h - lev; at += st; lev -= 1.0 / 9.0; }
+          if (lev < 1.0) { float b = h - lev; at -= st * clamp(b / max(1e-4, b - was), 0.0, 1.0); }
+          wUv = at; sunkIn = 1.0 - lev;
+        }
+      }
+      vec4 sampledDiffuseColor = texture2D(map, wUv); diffuseColor *= sampledDiffuseColor;
+      diffuseColor.rgb *= 1.0 - 0.45 * sunkIn;`)
+      .replace('#include <normal_fragment_maps>', 'vec3 mapN = texture2D(normalMap, wUv).xyz * 2.0 - 1.0; mapN.xy *= normalScale; normal = normalize(tbn * mapN);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= diffuseColor.rgb;')
+      .replace('#include <opaque_fragment>', SHEEN('0.55 * (1.0 - 0.6 * sunkIn) * smoothstep(1.4, 0.5, length(fwidth(normal)))', '40.0') + '#include <opaque_fragment>');
+  };
+  const key = 'sunk' + metres; m.customProgramCacheKey = () => key;
+  return m;
+};
 const decal = (tex, factor, opts = {}) => wet(tex, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: factor, ...opts });
 const cap = tex => wet(tex, { alphaTest: 0.5, side: THREE.DoubleSide });
 
@@ -852,21 +979,23 @@ export const sideMat = cap(picture('side', 512, 1280, 23.6, 60, 1));
 export const sideMatNH = cap(picture('side', 512, 1280, 23.6, 60, 0));
 export const brainMat = cap(picture('brain', 512, 512, 22.6, 22.6));
 // three versions of each bullet wound, so no two next to each other match
-export const woundMats = [1, 2, 3].map(level => [1, 2, 3].map(seed => decal(picture('wound', 256, 256, 2, 2, level, seed * 3.7 + level), -5 - level)));
-export const stabMat = decal(picture('slit', 128, 256, 2, 5, 1, 2), -6);
-export const slashMat = decal(picture('slit', 128, 512, 2, 14, 1, 5), -6);
+export const woundMats = [1, 2, 3].map(level => [1, 2, 3].map(seed => sunk(decal(picture('wound', 256, 256, 2, 2, level, seed * 3.7 + level), -5 - level, { side: THREE.DoubleSide }), [0.016, 0.022, 0.026][level - 1])));
+export const stabMat = sunk(decal(picture('slit', 128, 256, 2, 5, 1, 2), -6, { side: THREE.DoubleSide }), 0.016);
+export const slashMat = sunk(decal(picture('slit', 128, 512, 2, 14, 1, 5), -6, { side: THREE.DoubleSide }), 0.016);
 export const throatMat = decal(picture('throat', 1024, 288, 15, 4.2, 1, 3), -7, { shininess: 38, specular: 0x4a3a3a });
 // blood on floors and walls, and on you
 const spatPic = picture('spat', 512, 512, 4, 4, 0, 5);
 export const bodySpatMat = wet(spatPic, { alphaTest: 0.4, shininess: 90, specular: 0x8a7070, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 export const floorSpatMat = wet(spatPic, { alphaTest: 0.4, shininess: 80, specular: 0x3a2020, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+// the marks blood leaves on floors and walls, and the sheets of it in the air (see blood.js)
+export const spatterPic = picture('spatter', 1024, 1024, 8, 8, 0, 5), sheetPic = picture('sheet', 1024, 1024, 4, 4);
 // each splash on the floor shows one of the four pictures (its instance's aCell)
 floorSpatMat.onBeforeCompile = sh => {
   sh.vertexShader = 'attribute vec2 aCell;\n' + sh.vertexShader.replace('#include <uv_vertex>',
     '#include <uv_vertex>\n' + ['vMapUv', 'vNormalMapUv', 'vEmissiveMapUv'].map(v => `${v} = ${v} * 0.5 + aCell;`).join('\n'));
 };
-export const gashMat = decal(picture('slit', 256, 1024, 2, 10, 2, 8), -6);
-export const chestHoleMat = decal(picture('wound', 512, 512, 2, 2, 4, 6), -8);
+export const gashMat = sunk(decal(picture('slit', 256, 1024, 2, 10, 2, 8), -6, { side: THREE.DoubleSide }), 0.030);
+export const chestHoleMat = sunk(decal(picture('wound', 512, 512, 2, 2, 4, 6), -8, { side: THREE.DoubleSide }), 0.050);
 export const stainMat = decal(picture('stain', 256, 256, 2, 2, 0, 0, false), -3, { shininess: 25, specular: 0x2a1414 });
 export const stumpMats = [1, 2, 3].map(level => wet(picture('stump', 256, 256, 10, 10, level, level * 2.3)));
 // [on skin, through cloth], three of each
@@ -874,9 +1003,9 @@ export const tearMats = [1, 2].map(level => [1, 2, 3].map(seed => { const m = de
 export const underSkinMat = wet(picture('underskin', 256, 256, 7, 7, 0, 2), { side: THREE.BackSide });
 export const cuffSkinMat = wet(picture('underskin', 256, 128, 14, 5, 0, 6), { side: THREE.DoubleSide });
 export const rawBoneMat = wet(picture('rawbone', 128, 256, 6, 12, 0, 4));
-export const organMats = Object.fromEntries(['liver', 'stomach', 'kidney', 'heart', 'lung'].map((k, i) => [k, wet(picture('organ', 512, 256, 31, 15.5, i, i))]));
+export const organMats = Object.fromEntries(['liver', 'stomach', 'kidney', 'heart', 'lung'].map((k, i) => [k, wet(picture('organ', 512, 256, 31, 15.5, i, i), { color: 0x8c5a58, emissiveIntensity: 0.02 })]));
 export const coreMat = wet(picture('organ', 512, 256, 62, 31, 5, 3));
-export const gutMat = wet(picture('gut', 128, 1024, 17, 100));
+export const gutMat = wet(picture('gut', 128, 1024, 17, 100), { color: 0xc49a94, emissiveIntensity: 0.04 });
 export const chunkMat = wet(picture('chunk', 256, 128, 20, 10), { emissiveIntensity: 0 });
 
 // burned: dry and dull
@@ -969,6 +1098,62 @@ export const chunkGeo = sculpt(v => {
   v.multiplyScalar(k);
 }, 10, 8);
 
+// What comes off people: a torn strip of meat, a piece of skull, a flap of skin with the fat still under it,
+// and a lump of brain. Each about 2 units long, lying along x, y up. Coloured at the corners.
+function gibShape(nx, nz, fn) {
+  const pos = [], col = [], uv = [], idx = [], W = nx + 1;
+  for (const s of [1, -1]) for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const r = fn(i / nx * 2 - 1, j / nz * 2 - 1, s); pos.push(r[0], r[1], r[2]); col.push(r[3], r[4], r[5]); uv.push(i / nx, j / nz);
+  }
+  const N = W * (nz + 1);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * W + i, b = a + W; idx.push(a, b, a + 1, a + 1, b, b + 1, N + a, N + a + 1, N + b, N + a + 1, N + b + 1, N + b); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const wob = (x, z, k) => Math.sin(x * 3.1 + k) * Math.cos(z * 2.7 - k * 1.3) + 0.5 * Math.sin(x * 7.3 - z * 5.1 + k * 2);
+export const gibGeos = [
+  // meat: torn along its strands, thick in the middle, ragged at the ends
+  gibShape(8, 5, (x, z, s) => {
+    const rag = 0.16 * Math.sin(z * 9 + 1) + 0.12 * Math.sin(z * 17), th = (1 - z * z) ** 0.5 * (1 - Math.abs(x) ** 3 * 0.75);
+    const f = 0.55 + 0.45 * Math.sin(z * 14 + x * 1.5), w = 0.12 + 0.1 * wob(x, z, 2);
+    return [x * (1 + rag * Math.abs(x)), s * th * (0.34 + 0.08 * f) + 0.16 * Math.sin(x * 2.2), z * (0.52 - 0.12 * x) + 0.1 * Math.sin(x * 3), 0.20 + 0.16 * f + w * 0.3, 0.014 + 0.02 * f + w * 0.08, 0.014 + 0.016 * f + w * 0.05];
+  }),
+  // skull: a curved plate, broken across, the spongy layer showing at its edge
+  gibShape(6, 6, (x, z, s) => {
+    const a = Math.atan2(z, x), r = Math.hypot(x, z), m = Math.max(Math.abs(x), Math.abs(z)) || 1, out = 0.72 + 0.16 * Math.sin(a * 3 + 1) + 0.14 * Math.sin(a * 7) + 0.08 * Math.sin(a * 13), k = m / (r || 1) * out;
+    const X = x * k, Z = z * k, e = m > 0.95, blood = wob(x * 2, z * 2, 5) > 0.2 ? 0.45 : 1;
+    return [X, s * (e ? 0.03 : 0.085) + 0.28 * (0.6 - X * X - Z * Z), Z, e ? 0.30 : (s > 0 ? 0.62 : 0.42) * (0.6 + 0.4 * blood), (e ? 0.035 : (s > 0 ? 0.50 : 0.20)) * blood * blood, (e ? 0.02 : (s > 0 ? 0.35 : 0.14)) * blood * blood];
+  }),
+  // skin: thin, curling, pale outside; yellow fat and red underneath
+  gibShape(7, 6, (x, z, s) => {
+    const a = Math.atan2(z, x), m = Math.max(Math.abs(x), Math.abs(z)), r = Math.hypot(x, z) || 1, k = m / r * (0.78 + 0.2 * Math.sin(a * 2 + 0.6) + 0.13 * Math.sin(a * 5) + 0.09 * Math.sin(a * 11));
+    const X = x * k, Z = z * k * 0.8, c = 0.42 * X * X - 0.3 * Z * Z + 0.10 * Math.sin(X * 5), fat = wob(x * 3, z * 3, 1) > -0.15, e = m > 0.9;
+    const smear = wob(x * 2, z * 2, 8) > 0.35 ? 0.35 : 1;
+    return s > 0 ? [X, c + 0.05, Z, e ? 0.55 : 0.95 * (0.5 + 0.5 * smear), e ? 0.08 : 0.9 * smear * smear, e ? 0.06 : 0.85 * smear * smear] : [X, c - 0.06 - 0.05 * Math.abs(wob(x * 4, z * 4, 3)), Z, fat && !e ? 0.46 : 0.17, fat && !e ? 0.19 : 0.008, fat && !e ? 0.045 : 0.009];
+  }),
+  // brain: soft folds
+  gibShape(8, 7, (x, z, s) => {
+    const m = Math.max(Math.abs(x), Math.abs(z)), r = Math.hypot(x, z) || 1, k = m / r, X = x * k, Z = z * k * 0.8, f = Math.abs(Math.sin(X * 6 + 1.6 * Math.sin(Z * 5) + (s > 0 ? 0 : 2))), th = Math.sqrt(Math.max(0, 1 - m * m));
+    return [X * (1 + 0.1 * Math.sin(Z * 6)), s * th * (0.42 + 0.12 * f), Z * (1 + 0.12 * Math.sin(X * 5)), (0.16 + 0.26 * f) * Math.max(0.5, 0.8 + 0.3 * wob(x * 3, z * 3, 4)), (0.012 + 0.085 * f) * Math.max(0.15, 0.7 + 0.5 * wob(x * 3, z * 3, 4)), (0.014 + 0.070 * f) * Math.max(0.15, 0.7 + 0.5 * wob(x * 3, z * 3, 4))];
+  }),
+];
+// Anything ripped: strands and mottling worked out from where it is on the piece, blood lying on it in patches that catch
+// the light. metres: how big one unit of the shape is. red: how much of it is covered.
+function torn(m, metres, red, shine) {
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vTorn;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvTorn = position * ${metres};`);
+    sh.fragmentShader = 'varying vec3 vTorn;\n' + NOISE_GLSL + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 tq = vTorn + 50.0; float a = sN(tq * vec3(210.0, 60.0, 210.0)), b = sN(tq * vec3(800.0, 150.0, 800.0)), d = sN(tq * 75.0);
+  diffuseColor.rgb *= 0.45 + 0.75 * a + 0.5 * b; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.0009, 0.0018), smoothstep(0.42, 0.62, d) * ${red.toFixed(2)}); tornW = 0.04 + ${shine.toFixed(2)} * smoothstep(0.45, 0.7, 0.5 * a + 0.5 * d); }`)
+      .replace('void main() {', 'float tornW;\nvoid main() {').replace('#include <opaque_fragment>', SHEEN('tornW', '90.0') + '#include <opaque_fragment>');
+  };
+  m.customProgramCacheKey = () => 'torn' + metres + red + shine;
+  return m;
+}
+const gibMat = (o = {}) => new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x9a8484, shininess: 60, side: THREE.DoubleSide, ...o });
+export const gibMats = [torn(gibMat({ specular: 0x2a2020 }), '0.03', 0.6, 0.6), torn(gibMat({ specular: 0x2a2420, shininess: 35 }), '0.025', 0.45, 0.35), torn(gibMat({ specular: 0x1c1616 }), '0.03', 0.7, 0.5), torn(gibMat({ shininess: 70, specular: 0x3a2c2c }), '0.022', 0.45, 0.6)];
+
 // A splash of blood: an uneven blob with fingers and a few flecks thrown clear.
 export const splatGeo = new THREE.PlaneGeometry(2.8, 2.8);
 
@@ -1026,7 +1211,7 @@ const SIDES = 10, STEPS = 5;
 const A = new THREE.Vector3(), B = new THREE.Vector3(), N1 = new THREE.Vector3(), N2 = new THREE.Vector3(), TAN = new THREE.Vector3();
 const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 export class GutTube {
-  constructor(chain, r = 0.027) {
+  constructor(chain, r = 0.0215) {
     this.chain = chain; this.r = r;
     this.rings = (chain.length - 1) * STEPS + 1;
     const total = this.rings + 2, uv = [], idx = [];   // one extra ring at each end, pinched shut
@@ -1043,7 +1228,7 @@ export class GutTube {
   _point(s, out) {
     const c = this.chain, n = c.length - 1, i = Math.min(n - 1, Math.floor(s)), t = s - i;
     const a = c[Math.max(0, i - 1)].pos, b = c[i].pos, d = c[i + 1].pos, e = c[Math.min(n, i + 2)].pos;
-    return out.set(cr(a.x, b.x, d.x, e.x, t), cr(a.y, b.y, d.y, e.y, t), cr(a.z, b.z, d.z, e.z, t));
+    const k = 0.70 * this.r * Math.min(1, s, n - s); this.bend ??= Math.random() * 6; return out.set(cr(a.x, b.x, d.x, e.x, t) + k * Math.sin(s * 2.9 + this.bend), cr(a.y, b.y, d.y, e.y, t) + 0.5 * k * Math.sin(s * 4.1), cr(a.z, b.z, d.z, e.z, t) + k * Math.cos(s * 2.3 + this.bend));   // [gore2] it kinks on itself
   }
   update() {
     // lying still: nothing to do
@@ -1088,7 +1273,8 @@ export class GutTube {
 // Not a sticker: the cloth or skin itself is coloured near each wound, so it
 // wraps round arms and legs. Spots are kept in the part's own space (metres).
 // Holes torn right through a body (see Opening): each is a capsule from A to B, and w is its radius.
-const HOLES = 6, HOLE_GLSL = /* glsl */`
+const HOLES = 6;
+export const HOLE_GLSL = /* glsl */`
 uniform vec4 uHoleA[${HOLES}];
 uniform vec3 uHoleB[${HOLES}];
 float holeR = 0.0;
@@ -1105,7 +1291,7 @@ float holeAt(vec3 p, float size) {
   }
   return d;
 }`;
-const NOISE_GLSL = /* glsl */`
+export const NOISE_GLSL = /* glsl */`
 float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float sN(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -1113,7 +1299,7 @@ float sN(vec3 p) {
     mix(mix(sH(i + vec3(0, 0, 1)), sH(i + vec3(1, 0, 1)), f.x), mix(sH(i + vec3(0, 1, 1)), sH(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 const MARKS = 5, PEELS = 3;   // bruises on each part, and places the skin's been pulled off it
-const SPOTS = 8, tmpM = new THREE.Vector3(), sclM = new THREE.Matrix4();
+const SPOTS = 8, tmpM = new THREE.Vector3(), sclM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion();
 // Fire works on the same surfaces: skin (kind 1) reddens, blisters, splits open and
 // chars to a cracked crust; cloth (kind 0) scorches and burns into holes with
 // charred flesh under them. It spreads in patches, and embers glow in the
@@ -1122,7 +1308,7 @@ export class Soak {
   // down: which way along y the blood runs (-1 torso and head, 1 limbs, whose +y points to the hand or foot)
   constructor(mesh, down = -1, kind = 0) {
     this.burn = { value: 0 }; this.glow = { value: 0 }; this.mats = [];
-    this.down = { value: down };
+    this.down = down; this.dry = { value: 0 }; this.runs = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, down, 0, 0)); this.lastWet = 0;
     this.mesh = mesh; this.born = []; this.size = []; this.next = 0;
     this.spots = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0));
     this.peelA = Array.from({ length: PEELS }, () => new THREE.Vector4(0, 0, 0, 0)); this.peelB = Array.from({ length: PEELS }, () => new THREE.Vector4(0, 0, 0, 0)); this.peeled = { value: 0 }; this.peelN = 0;
@@ -1136,19 +1322,23 @@ export class Soak {
     mat.onBeforeCompile = sh => {
       if (kind === 1) { sh.uniforms.uBruise = { value: this.marks }; sh.uniforms.uBruiseAge = { value: this.ages }; sh.uniforms.uBruised = this.bruised; }
       sh.uniforms.uPeelA = { value: this.peelA }; sh.uniforms.uPeelB = { value: this.peelB }; sh.uniforms.uPeeled = this.peeled;
-      sh.uniforms.uSoakDown = this.down; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
+      sh.uniforms.uRuns = { value: this.runs }; sh.uniforms.uDry = this.dry; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
       sh.uniforms.uSpots = { value: this.spots }; sh.uniforms.uSoakInv = { value: this.inv }; sh.uniforms.uSoakOn = this.on;
       if (this.kerf) { sh.uniforms.uKerf = { value: this.kerf.k }; sh.uniforms.uKerfN = { value: this.kerf.n }; }
+      if (this.face) { sh.uniforms.uEyes = { value: this.face.eyes }; sh.uniforms.uMouth = { value: this.face.mouth }; }   // [gore2] a beaten face (see face.js)
       if (this.cut) { sh.uniforms.uHoleA = { value: this.cut.a }; sh.uniforms.uHoleB = { value: this.cut.b }; }
-      sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + sh.vertexShader.replace('#include <project_vertex>',
-        '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = `uniform vec4 uSpots[${SPOTS}];
+      const FG = this.face ? Soak.faceGlsl : null, FL = this.flesh ? Soak.fleshGlsl : null; if (FL) Object.assign(sh.uniforms, this.flesh.uniforms);   // [gore2] beaten anywhere else (see flesh.js)
+      const IT = this.flesh?.inside; sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + (IT ? 'uniform mat4 uTrunkInv;\nvarying vec3 vTrunk;\n' : '') + (FG ? FG.vert : '') + sh.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;' + (IT ? ' vTrunk = (uTrunkInv * modelMatrix * vec4(position, 1.0)).xyz;' : '') + (FG ? FG.main : ''));
+      if (FG && kind === 1) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', FG.map);
+      sh.fragmentShader = (FG ? FG.frag : '') + (FL ? FL.frag : '') + (IT ? 'varying vec3 vTrunk;\nuniform vec2 uTrunkR[12];\n' : '') + `uniform vec4 uSpots[${SPOTS}];
 #if BURN_KIND == 1
 uniform vec4 uBruise[${MARKS}];
 uniform float uBruiseAge[${MARKS}];
 uniform float uBruised;
 #endif
-uniform float uSoakOn, uSoakDown, uBurn, uGlow, uPeeled;
+uniform vec4 uRuns[${SPOTS}];
+uniform float uSoakOn, uDry, uBurn, uGlow, uPeeled;
 uniform vec4 uPeelA[${PEELS}], uPeelB[${PEELS}];
 varying vec3 vSoak;
 float sH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -1174,7 +1364,7 @@ ${HOLE_GLSL}
 uniform vec4 uKerf; // where along it, half its width, how far from the middle it has got
 uniform vec2 uKerfN;
 #endif
-` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+` + sh.fragmentShader.replace('#include <opaque_fragment>', 'if (soakWet > 0.02) ' + SHEEN('soakWet', '150.0') + '#include <opaque_fragment>').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (uBurn > 0.001 || uPeeled > 0.5) {
   // bumps for the crust, the split flesh and bare muscle and the split flesh
   vec3 bX = dFdx(-vViewPosition), bY = dFdy(-vViewPosition), r1 = cross(bY, normal), r2 = cross(normal, bX);
@@ -1185,7 +1375,7 @@ if (uBurn > 0.001 || uPeeled > 0.5) {
 totalEmissiveRadiance += vec3(1.0, 0.13, 0.012) * burnGlow;
 // bare muscle is wet
 if (peelM > 0.01) { float gl = max(dot(normalize(normal), normalize(vViewPosition + vec3(0.25, 0.5, 0.0) * length(vViewPosition))), 0.0); totalEmissiveRadiance += vec3(0.95, 0.86, 0.84) * (0.30 * pow(gl, 42.0) + 0.05 * pow(gl, 8.0)) * peelM; }`).replace('#include <color_fragment>', `#include <color_fragment>
-float burnH = 0.0, burnGlow = 0.0, peelM = 0.0;
+float burnH = 0.0, burnGlow = 0.0, peelM = 0.0, soakM = 0.0, soakWet = 0.0;
 if (uBurn > 0.001) {
   vec3 bp = vSoak + 50.0;
   float n1 = sN(bp * 13.0), n2 = sN(bp * 41.0), n3 = sN(bp * 140.0);
@@ -1249,26 +1439,40 @@ if (uBruised > 0.5) {
 }
 #endif
 if (uSoakOn > 0.5) {
-  vec3 sp = vSoak + 50.0;
-  float sn = 0.5 * sN(sp * 34.0) + 0.3 * sN(sp * 90.0) + 0.2 * sN(sp * 260.0), soak = 0.0, near = 0.0;
-  for (int i = 0; i < ${SPOTS}; i++) {
-    float r = uSpots[i].w;
-    if (r > 0.0) {
-      vec3 sv = vSoak - uSpots[i].xyz;
-      if (sv.y * uSoakDown > 0.0) sv.y *= 0.6;   // it runs further down than up
-      float sd = length(sv) / r;
-      soak = max(soak, 1.0 - smoothstep(0.62, 0.95, sd + (sn - 0.5) * 0.95));
-      near = max(near, 1.0 - smoothstep(0.7, 1.9, sd));
+  // how close is any of it? (nothing more to work out if it's nowhere near)
+  float sNear = 9.0;
+  for (int i = 0; i < ${SPOTS}; i++) { float r = uSpots[i].w; if (r > 0.0) { vec3 sv = vSoak - uSpots[i].xyz; sNear = min(sNear, length(sv - uRuns[i].xyz * clamp(dot(sv, uRuns[i].xyz), 0.0, uRuns[i].w)) / r); } }
+  if (sNear < 1.7) {
+    vec3 sp = vSoak + 50.0;
+    float sa = sN(sp * 26.0), sb = sN(sp * 78.0), sc = sN(sp * 290.0), sn = 0.5 * sa + 0.3 * sb + 0.2 * sc, deepS = 0.0;
+    for (int i = 0; i < ${SPOTS}; i++) {
+      float r = uSpots[i].w;
+      if (r > 0.0) {
+        vec3 sv = vSoak - uSpots[i].xyz, dn = uRuns[i].xyz; float al = dot(sv, dn), len = uRuns[i].w; vec3 lat = sv - dn * al;
+        float sd = length(sv - dn * clamp(al, 0.0, r * 0.5)) / r + (sn - 0.5) * 1.05;
+        soakM = max(soakM, 1.0 - smoothstep(0.72, 0.84, sd)); deepS = max(deepS, 1.0 - smoothstep(0.25, 0.75, sd));
+        if (al > 0.0 && al < len) {
+          // runs: each finds its own way down and stops where it ran out
+          vec3 ax = normalize(cross(dn, vec3(uSpots[i].x, 0.0, uSpots[i].z)) + vec3(1e-5));   // across, the way that side of the body faces
+          float u = (dot(lat, ax) + 0.0022 * sin(al * 23.0 + float(i) * 2.0)) / 0.0085, cell = floor(u), q1 = sH(vec3(cell, float(i) * 3.7, 2.3)), q2 = sH(vec3(cell, float(i) * 1.9, 8.1));
+          float wide = r * 0.72, near0 = 1.0 - min(1.0, abs(cell + 0.5) * 0.0085 / wide), end = len * (0.18 + 0.82 * q1 * q1) * smoothstep(0.0, 0.35, near0), rad = (0.0009 + 0.0017 * q2) * (0.85 + 0.5 * smoothstep(end - 0.014, end - 0.002, al));
+          float off = (u - cell - 0.36 - 0.28 * q2) * 0.0085 + 0.0010 * sin(al * (50.0 + 60.0 * q1) + q2 * 40.0), over = max(0.0, al - (end - rad)), run = near0 > 0.0 && sH(vec3(cell, float(i) * 5.3, 4.7)) < 0.36 && length(lat) < r * 0.95 ? smoothstep(rad, rad * 0.65, length(vec2(off, over))) : 0.0;
+          soakM = max(soakM, run); deepS = max(deepS, run * 0.80);
+        }
+      }
     }
-  }
-  float fleck = smoothstep(0.74, 0.80, sN(sp * 120.0)) * near;   // spatter thrown round the wound
-  soak = max(soak, fleck);
+    float drop = smoothstep(0.80, 0.84, 0.75 * sb + 0.35 * sc) * smoothstep(1.7, 0.9, sNear);   // fine spatter round it
+    soakM = max(soakM, drop); float dryS = uDry * (1.0 - 0.6 * deepS);
 #if BURN_KIND == 1
-  // on bare skin it's thin and bright, patchy where it has smeared
-  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.15, 0.001, 0.003), vec3(0.34, 0.006, 0.008), sn), soak * (0.72 + 0.24 * smoothstep(0.35, 0.6, sN(sp * 150.0))));
+    // on bare skin it's a film: bright where it's thin, nearly black where it's thick
+    vec3 bl = mix(vec3(0.200, 0.0032, 0.0045), vec3(0.055, 0.0007, 0.0013), deepS * (0.5 + 0.5 * sb)); bl = mix(bl, vec3(0.088, 0.006, 0.005), dryS * 0.7);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.75, 0.16, 0.13), soakM); diffuseColor.rgb = mix(diffuseColor.rgb, bl, soakM * (0.72 + 0.28 * max(deepS, smoothstep(0.3, 0.6, sb)))); soakWet = soakM * (1.0 - dryS) * (0.10 + 0.75 * smoothstep(0.42, 0.66, 0.6 * sb + 0.4 * sc));
 #else
-  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.001, 0.003), vec3(0.24, 0.004, 0.008), sn), soak * 0.93);
+    // cloth drinks it: dark all through, a little lighter where it's creeping outwards
+    vec3 bl = mix(vec3(0.130, 0.0026, 0.0038), vec3(0.030, 0.0004, 0.0009), deepS * 0.85 + 0.15 * sb); bl = mix(bl, vec3(0.046, 0.0075, 0.0045), dryS * 0.8);
+    diffuseColor.rgb = mix(diffuseColor.rgb, bl * (0.42 + 0.42 * smoothstep(0.0, 0.5, dot(diffuseColor.rgb, vec3(0.33)))), soakM * 0.95); soakWet = soakM * (1.0 - dryS) * (0.02 + 0.22 * deepS * deepS * smoothstep(0.35, 0.65, sb));
 #endif
+  }
 }
 if (uPeeled > 0.5) {
   // the skin's been pulled off here: wet red muscle, with scraps of fat and white tissue left on it
@@ -1279,6 +1483,7 @@ if (uPeeled > 0.5) {
     if (w > 0.0) {
       vec3 e = uPeelB[i].xyz - uPeelA[i].xyz; float l = dot(e, e), k = l > 1e-7 ? dot(vSoak - uPeelA[i].xyz, e) / l : 0.0, ahead = (k - 1.0) * sqrt(l);
       if (uPeelB[i].w > 0.5) { float L = sqrt(l); pd = min(pd, max(-k * L - 0.03, (k - 1.0) * L)); }   // all the way round
+      else if (uPeelB[i].w > 0.1) pd = min(pd, length(vSoak - uPeelA[i].xyz - e * clamp(k, 0.0, 1.0)) - w * (1.0 - 1.1 * abs(clamp(k, 0.0, 1.0) - 0.5)));   // [gore2] a split: widest in the middle
       else { k = clamp(k, 0.0, 1.0); pd = min(pd, max(length(vSoak - uPeelA[i].xyz - e * k) - w * (0.5 + 0.5 * smoothstep(0.0, 0.28, k)), ahead)); }   // straight across where it's still attached
     }
   }
@@ -1314,9 +1519,11 @@ if (uPeeled > 0.5) {
   float hn = 0.5 * sN(hq * 30.0) + 0.3 * sN(hq * 85.0) + 0.2 * sN(hq * 230.0), hd = holeAt(vSoak, 1.0);
   hd += (hn - 0.5) * min(0.052, holeR * 1.15);
   if (hd < 0.0) discard;
-  vec3 raw = mix(vec3(0.62, 0.36, 0.12), vec3(0.30, 0.012, 0.016), smoothstep(0.0, 0.0045, hd + 0.008 * (sN(hq * 60.0) - 0.55)));
-  raw = mix(raw, vec3(0.13, 0.002, 0.004), smoothstep(0.004, 0.012, hd));
-  diffuseColor.rgb = mix(raw, diffuseColor.rgb, smoothstep(0.010, 0.026, hd + 0.012 * hn));
+  // a thin torn edge of skin, a bead of fat under it only here and there, and everything round it soaked through
+  float hf = smoothstep(0.66, 0.76, sN(hq * 52.0)) * smoothstep(0.0030, 0.0014, hd) * 0.7;
+  vec3 raw = mix(mix(vec3(0.15, 0.010, 0.010) * (0.6 + 0.9 * sN(hq * 240.0)), vec3(0.30, 0.13, 0.04), hf), vec3(0.075, 0.0012, 0.0022), smoothstep(0.0004, 0.0024, hd + 0.002 * (sN(hq * 190.0) - 0.5) - 0.0012 * hf));
+  float hs = smoothstep(0.040, 0.014, hd + 0.034 * (hn - 0.35));
+  diffuseColor.rgb = mix(diffuseColor.rgb, raw, hs); soakWet = max(soakWet, 0.4 * hs);
 }
 #endif
 #ifdef KERF
@@ -1325,23 +1532,32 @@ if (uPeeled > 0.5) {
   float kn = sN((vSoak + 50.0) * 170.0) - 0.5;   // (its edges only ever hang over the slot, never open it wider)
   float kd = max(abs(vSoak.y - uKerf.x) - uKerf.y + (kn + 0.5) * 0.0022, uKerf.z - dot(vSoak.xz, uKerfN));
   if (kd < 0.0) discard;
-  diffuseColor.rgb = mix(vec3(0.22, 0.004, 0.008), diffuseColor.rgb, smoothstep(0.001, 0.010, kd + 0.004 * kn));
+  float ks = smoothstep(0.014, 0.003, kd + 0.010 * kn); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.090, 0.0016, 0.003), ks); soakWet = max(soakWet, 0.8 * ks);
 }
-#endif`);
+#endif
+` + (FG ? (kind === 1 ? FG.skin : FG.hair) : '') + (FL ? FL.skin : ''));
     };
-    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}), ...(this.kerf ? { KERF: 1 } : {}) };
-    const key = 'soak' + kind + (this.cut ? 'h' : '') + (this.kerf ? 'k' : '');
+    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}), ...(this.kerf ? { KERF: 1 } : {}), ...(this.flesh?.inside ? { INTRUNK: 1 } : {}) };
+    const key = 'soak' + kind + (this.cut ? 'h' : '') + (this.kerf ? 'k' : '') + (this.face ? 'f' : '') + (this.flesh ? this.flesh.inside ? 'di' : 'd' : '');
     mat.customProgramCacheKey = () => key;
     mat.needsUpdate = true;
   }
+  // which way is down for this part just now, in its own space
+  _down(i) {
+    const R = this.runs[i];
+    if (!this.mesh?.matrixWorld || this.metres === undefined && !this.mesh.parent) { R.set(0, this.down, 0, R.w); return; }
+    tmpQ.setFromRotationMatrix(sclM.extractRotation(this.mesh.matrixWorld)).invert(); tmpM.set(0, -1, 0).applyQuaternion(tmpQ);
+    R.x = tmpM.x; R.y = tmpM.y; R.z = tmpM.z;
+  }
   // a wound at (x, y, z) in the part's own space, spreading to r metres
   add(x, y, z, r, time) {
+    this.lastWet = time;
     for (let i = 0; i < this.size.length; i++) {
       // a second wound in the same place makes that stain bigger
       if (tmpM.set(x, y, z).distanceTo(this.spots[i]) < Math.min(r, this.size[i]) * 0.5) { this.size[i] = Math.min(0.2, Math.max(r, this.size[i]) * 1.15); return; }
     }
     const i = this.next; this.next = (i + 1) % SPOTS;
-    this.spots[i].set(x, y, z, r * 0.35); this.size[i] = r; this.born[i] = time; this.on.value = 1;
+    this.spots[i].set(x, y, z, r * 0.35); this.size[i] = r; this.born[i] = time; this.on.value = 1; this.runs[i].w = 0; this._down(i);
   }
   // a bruise at (x, y, z) in the part's own space, r metres across its middle
   bruise(x, y, z, r, time) {
@@ -1355,7 +1571,7 @@ if (uPeeled > 0.5) {
   // skin gone from a to b, w either side (or all the way round)
   peel(i, a, b, w, round) {
     if (i < 0) return;
-    this.peelA[i].set(a.x, a.y, a.z, w); this.peelB[i].set(b.x, b.y, b.z, round ? 1 : 0); this.peeled.value = 1;
+    this.peelA[i].set(a.x, a.y, a.z, w); this.peelB[i].set(b.x, b.y, b.z, round === 'split' ? 0.3 : round ? 1 : 0); this.peeled.value = 1;
   }
   // the same bare patches on a piece whose middle has moved
   copyPeels(other, dx, dy) {
@@ -1381,10 +1597,10 @@ if (uPeeled > 0.5) {
   }
   // carry the stains over to a piece cut from this part, whose origin has moved
   copyTo(other, dx, dy, time) {
-    for (let i = 0; i < this.size.length; i++) other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10);
+    for (let i = 0; i < this.size.length; i++) { const k = other.next; other.add(this.spots[i].x + dx, this.spots[i].y + dy, this.spots[i].z, this.size[i], time - 10); if (other.size[k] === this.size[i]) other.runs[k].copy(this.runs[i]); }
   }
   update(time) {
-    if (!this.on.value && this.burn.value <= 0 && !this.cut && !this.kerf && !this.bruised.value && !this.peeled.value) return;
+    if (!this.on.value && this.burn.value <= 0 && !this.cut && !this.kerf && !this.bruised.value && !this.peeled.value && !this.flesh) return;
     for (const h of this.hits) {
       const age = time - h.born;
       this.marks[h.i].w = h.r * (0.5 + 0.5 * Math.min(1, Math.max(0, age / 5))); this.ages[h.i] = Math.min(1, Math.max(0, age / 16));
@@ -1392,14 +1608,18 @@ if (uPeeled > 0.5) {
     for (let i = 0; i < this.size.length; i++) {
       const k = Math.min(1, Math.max(0, (time - this.born[i]) / 7));
       this.spots[i].w = this.size[i] * (0.35 + 0.65 * Math.sqrt(k));
+      // it runs: quickly at first, then it creeps, then it dries
+      const age = Math.max(0, time - this.born[i]);
+      this.runs[i].w = Math.max(this.runs[i].w, Math.min(0.42, this.size[i] * 3.6) * (1 - Math.exp(-age / 6)));
     }
+    this.dry.value = Math.min(1, Math.max(0, (time - this.lastWet - 18) / 70));
     this.mesh.updateWorldMatrix(true, false);
     this.inv.copy(this.mesh.matrixWorld).invert();
     // the player's arms and legs are stretched to length: measure in real metres
     if (this.metres) this.inv.premultiply(sclM.makeScale(tmpM.setFromMatrixScale(this.mesh.matrixWorld).x, tmpM.y, tmpM.z));
   }
   dispose() { for (const m of this.mats) m.dispose(); }
-  clear() { this.peeled.value = 0; this.peelN = 0; for (const v of this.peelA) v.w = 0; this.bruised.value = 0; this.hits.length = 0; for (const m of this.marks) m.w = 0; this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; }
+  clear() { this.peeled.value = 0; this.peelN = 0; for (const v of this.peelA) v.w = 0; this.bruised.value = 0; this.hits.length = 0; for (const m of this.marks) m.w = 0; this.on.value = 0; this.burn.value = this.glow.value = 0; this.size.length = 0; this.next = 0; for (const v of this.spots) v.w = 0; for (const v of this.runs) v.w = 0; this.dry.value = 0; }
 }
 
 // ---------------------------------------------------------------- wounds that wrap
@@ -1478,6 +1698,39 @@ export function wrapWound(geo, pos, quat, w, h) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos2, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+// Skin and cloth burst outwards round a wound: torn points standing up from its edge, curling back. Added to the
+// wound's own shape (see wrapWound), so it's still one thing to draw. at: how far out the edge is (0..1 of the picture).
+export function burstRim(g, w, h, count, at, size) {
+  const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, pos = Array.from(P.array), nor = Array.from(N.array), uv = Array.from(U.array);
+  const on = (u, v, out, nm) => {   // the surface there, from the corners nearest to it
+    let sw = 0; out.set(0, 0, 0); nm.set(0, 0, 0);
+    for (let i = 0; i < P.count; i++) { const k = 1 / (1e-4 + ((U.getX(i) - u) ** 2 + (U.getY(i) - v) ** 2) ** 1.5); sw += k; out.z += P.getZ(i) * k; nm.x += N.getX(i) * k; nm.y += N.getY(i) * k; nm.z += N.getZ(i) * k; }
+    out.set((u - 0.5) * w, (v - 0.5) * h, out.z / sw); nm.normalize();
+  };
+  const a0 = Math.random() * 6.28, b = [new THREE.Vector3(), new THREE.Vector3()], n = new THREE.Vector3(), o = new THREE.Vector3(), q = [], fn = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (let f = 0; f < count; f++) {
+    const a = a0 + (f + Math.random() * 0.55) / count * Math.PI * 2, half = Math.PI / count * (0.55 + Math.random() * 0.5), len = size * (0.35 + Math.random() * 0.85), up = 0.45 + Math.random() * 0.75, skew = (Math.random() - 0.5) * half;
+    const rows = [];
+    for (const [t, wide] of [[0, 1], [0.5, 0.72], [1, 0.10]]) {
+      const row = [];
+      for (const s of [-1, 1]) {
+        const ang = a + s * half * wide + skew * t, r = at * (0.88 + 0.12 * Math.sin(ang * 3));
+        on(0.5 + Math.cos(ang) * r * 0.5, 0.5 + Math.sin(ang) * r * 0.5, b[0], n);
+        o.set(Math.cos(a), Math.sin(a), 0);
+        row.push(b[0].clone().addScaledVector(n, -0.0015 + len * up * Math.sin(t * 1.9) * 0.62).addScaledVector(o, len * (t * 0.35 + t * t * 0.45)));
+      }
+      rows.push(row);
+    }
+    const ua = Math.random() * 6.28, tri = (A, B, C, ta, tb, tc) => {
+      fn.crossVectors(e1.subVectors(B, A), e2.subVectors(C, A)).normalize();
+      for (const [v, t] of [[A, ta], [B, tb], [C, tc]]) { pos.push(v.x, v.y, v.z); nor.push(fn.x, fn.y, fn.z); const ru = 0.5 * at * (0.62 + 0.30 * t[0]); uv.push(10.5 + Math.cos(ua + t[1]) * ru, 0.5 + Math.sin(ua + t[1]) * ru); }
+    };
+    for (let k = 0; k < 2; k++) { const [A, B] = rows[k], [C, D] = rows[k + 1], t0 = k * 0.5, t1 = t0 + 0.5; tri(A, B, C, [t0, 0], [t0, 0.5], [t1, 0]); tri(B, D, C, [t0, 0.5], [t1, 0.5], [t1, 0]); }
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return g;
 }
 
@@ -1633,32 +1886,55 @@ const LAYER = [
   // torn along its strands, which run a little differently from place to place
   vec3 fq = hq + 0.05 * vec3(0.0, sN(hq * 12.0), 0.0);
   float fib = 0.6 * sN(fq * vec3(26.0, 420.0, 40.0)) + 0.4 * sN(fq * vec3(9.0, 130.0, 14.0));
-  c = mix(vec3(0.085, 0.003, 0.005), vec3(0.50, 0.060, 0.048), smoothstep(0.22, 0.78, fib));
-  c = mix(c, vec3(0.70, 0.40, 0.33), smoothstep(0.72, 0.8, sN(hq * vec3(9.0, 60.0, 12.0))) * 0.5);
-  c = mix(vec3(0.60, 0.22, 0.17), c, smoothstep(0.0, 0.0025, hd));
-  c = mix(c, vec3(0.13, 0.001, 0.003), smoothstep(0.45, 0.7, 0.7 * sN(hq * 26.0) + 0.3 * n) * 0.85);`,
+  c = mix(vec3(0.050, 0.0016, 0.003), vec3(0.235, 0.020, 0.018), smoothstep(0.22, 0.78, fib));
+  c = mix(c, vec3(0.26, 0.085, 0.055), smoothstep(0.76, 0.84, sN(hq * vec3(9.0, 60.0, 12.0))) * 0.4);
+  c = mix(vec3(0.21, 0.030, 0.026), c, smoothstep(0.0, 0.0020, hd));
+  c = mix(c, vec3(0.055, 0.0006, 0.0013), smoothstep(0.34, 0.56, 0.7 * sN(hq * 26.0) + 0.3 * n) * 0.94);`,
   /* lining */ `
   if (holeAt(vSoak, 0.78) + (n - 0.5) * min(0.045, holeR * 1.0) < 0.0) discard;
-  c = mix(vec3(0.045, 0.002, 0.003), vec3(0.17, 0.020, 0.020), sN(hq * 26.0));
-  c = mix(c, vec3(0.22, 0.05, 0.045), smoothstep(0.35, 0.9, sin(vSoak.y * 155.0 + 9.0 * abs(vSoak.x))) * step(-0.08, vSoak.y) * 0.6);
-  c = mix(c, vec3(0.30, 0.02, 0.03), smoothstep(0.04, 0.0, abs(sN(hq * 17.0) - 0.5)) * 0.6);`,
+  c = mix(vec3(0.020, 0.0007, 0.001), vec3(0.085, 0.007, 0.007), sN(hq * 26.0));
+  c = mix(c, vec3(0.13, 0.022, 0.018), smoothstep(0.35, 0.9, sin(vSoak.y * 155.0 + 9.0 * abs(vSoak.x))) * step(-0.08, vSoak.y) * 0.6);
+  c = mix(c, vec3(0.11, 0.004, 0.006), smoothstep(0.04, 0.0, abs(sN(hq * 17.0) - 0.5)) * 0.6);`,
   /* bone */ `
   float hd = holeAt(vSoak, 0.68) + (n - 0.5) * min(0.03, holeR * 0.8);
   if (hd < 0.0) discard;
-  c = mix(vec3(0.62, 0.50, 0.36), vec3(0.80, 0.72, 0.56), n);
-  c = mix(vec3(0.34, 0.02, 0.02), c, smoothstep(0.001, 0.005, hd));   // marrow where it's snapped
-  c = mix(c, vec3(0.30, 0.012, 0.016), smoothstep(0.24, 0.56, 0.7 * sN(hq * 34.0) + 0.3 * n) * 0.9);`,
+  c = mix(vec3(0.34, 0.19, 0.10), vec3(0.60, 0.43, 0.26), n);
+  c = mix(c, vec3(0.28, 0.026, 0.020), smoothstep(0.62, 0.40, 0.55 * sN(hq * vec3(40.0, 130.0, 40.0)) + 0.45 * sN(hq * 190.0)) * 0.75);   // streaks
+  c = mix(vec3(0.17, 0.008, 0.008), c, smoothstep(0.001, 0.005, hd));   // marrow where it's snapped
+  c = mix(c, vec3(0.20, 0.016, 0.014), smoothstep(0.36, 0.56, 0.6 * sN(hq * vec3(70.0, 24.0, 70.0)) + 0.4 * n) * 0.72);
+  c = mix(c, vec3(0.095, 0.002, 0.003), smoothstep(0.34, 0.60, 0.7 * sN(hq * 34.0) + 0.3 * n) * 0.92);`,
+  /* skull: broken across in plates, cracks running out from the hole */ `
+  float hd = holeAt(vSoak, 0.90) + (n - 0.5) * min(0.04, holeR * 0.9) + 0.018 * (abs(sN(hq * 44.0) - 0.5) - 0.12);
+  if (hd < 0.0) discard;
+  float crk = smoothstep(0.030, 0.008, abs(sN(hq * 26.0 + 3.0) - 0.5)) * smoothstep(0.05, 0.0, hd);
+  c = mix(vec3(0.46, 0.33, 0.22), vec3(0.66, 0.54, 0.40), n);
+  c = mix(vec3(0.20, 0.030, 0.022) + 0.16 * step(0.5, sN(hq * 420.0)), c, smoothstep(0.0012, 0.0030, hd));   // the spongy layer, at the break
+  c = mix(c, vec3(0.06, 0.001, 0.002), crk);
+  c = mix(c, vec3(0.105, 0.0018, 0.003), smoothstep(0.38, 0.56, 0.7 * sN(hq * 40.0) + 0.3 * n) * 0.9);`,
+  /* what lines it */ `
+  if (holeAt(vSoak, 0.86) + (n - 0.5) * min(0.04, holeR * 0.9) < 0.0) discard;
+  c = mix(vec3(0.018, 0.0006, 0.001), vec3(0.11, 0.008, 0.009), sN(hq * 46.0));
+  c = mix(c, vec3(0.20, 0.012, 0.016), smoothstep(0.035, 0.0, abs(sN(hq * 30.0) - 0.5)) * 0.6);`,
+  /* brain: soft folds, bruised and torn where it went through */ `
+  float hd = holeAt(vSoak, 0.72) + (n - 0.5) * min(0.05, holeR * 1.1);
+  if (hd < 0.0) discard;
+  vec3 bq = hq * 58.0 + 1.6 * vec3(sN(hq * 34.0), sN(hq * 34.0 + 7.0), sN(hq * 34.0 + 13.0));
+  float fold = smoothstep(0.03, 0.24, abs(sN(bq) - 0.5)), vein = smoothstep(0.02, 0.0, abs(sN(hq * 38.0 + 21.0) - 0.5));
+  c = mix(vec3(0.060, 0.003, 0.004), mix(vec3(0.17, 0.035, 0.032), vec3(0.30, 0.115, 0.095), n), fold);
+  c = mix(c, vec3(0.16, 0.006, 0.014), vein * 0.8);
+  c = mix(vec3(0.125, 0.004, 0.006), c, smoothstep(0.002, 0.026, hd + 0.012 * (sN(hq * 120.0) - 0.5)));
+  c = mix(c, vec3(0.070, 0.0010, 0.002), smoothstep(0.40, 0.56, 0.7 * sN(hq * 30.0 + 2.0) + 0.3 * n) * 0.9);`,
 ];
 function layerMat(k, soak) {
-  const m = new THREE.MeshPhongMaterial({ specular: 0x5e5050, shininess: 55, side: [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide][k] });
+  const m = new THREE.MeshPhongMaterial({ specular: 0x2c2222, shininess: 70, side: [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide, THREE.DoubleSide, THREE.BackSide, THREE.DoubleSide][k] });
   m.onBeforeCompile = sh => {
     sh.uniforms.uSoakInv = { value: soak.inv }; sh.uniforms.uHoleA = { value: soak.cut.a }; sh.uniforms.uHoleB = { value: soak.cut.b };
-    sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + sh.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = 'varying vec3 vSoak;\n' + NOISE_GLSL + HOLE_GLSL + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+    sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\nvarying float vFar;\n' + sh.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz; { vec3 mid = modelViewMatrix[3].xyz; vFar = dot(mvPosition.xyz - mid, normalize(mid)); }');
+    sh.fragmentShader = 'varying vec3 vSoak;\nvarying float vFar;\n' + NOISE_GLSL + HOLE_GLSL + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `
 vec3 hq = vSoak + 50.0, c; float n = 0.5 * sN(hq * 30.0) + 0.3 * sN(hq * 85.0) + 0.2 * sN(hq * 230.0);
 ${LAYER[k]}
-diffuseColor.rgb = c;`);
+diffuseColor.rgb = c${k === 2 ? ' * mix(vec3(1.0), vec3(0.30, 0.16, 0.14), smoothstep(-0.055, 0.045, vFar))' : k === 1 ? ' * mix(1.0, 0.55, smoothstep(-0.02, 0.10, vFar))' : ''};`).replace('#include <opaque_fragment>', SHEEN(k === 5 ? '0.16 + 0.5 * smoothstep(0.5, 0.75, n)' : '0.10 + 0.5 * smoothstep(0.45, 0.75, n)', '110.0') + '#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => 'layer' + k;
   return m;
@@ -1669,11 +1945,11 @@ export class Opening {
   constructor(torso, soak, bones) {
     this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector3());
     this.n = 0; this.max = [];
-    soak.cut = this; soak.attach(torso.material, 0); soak.mats = [...new Set(soak.mats)];
+    soak.cut = this; soak.attach(torso.material, torso.material.defines?.BURN_KIND ?? 0); soak.mats = [...new Set(soak.mats)];
     this.mats = [0, 1, 2].map(k => layerMat(k, soak));
     this.group = new THREE.Group(); torso.add(this.group);
     const wall = this.wall = new THREE.Mesh(torso.geometry, this.mats[0]), lining = this.lining = new THREE.Mesh(torso.geometry, this.mats[1]), cage = this.cage = new THREE.Mesh(bones, this.mats[2]);
-    wall.scale.set(0.975, 0.99, 0.945); lining.scale.set(0.965, 0.985, 0.93); cage.scale.set(0.96, 0.95, 0.93);
+    wall.scale.set(0.975, 0.99, 0.945); lining.scale.set(0.955, 0.985, 0.93); cage.scale.set(0.96, 0.95, 0.93);
     this.group.add(wall, lining, cage);
   }
   // a new hole, or one that's already there torn wider
@@ -1700,6 +1976,95 @@ export class Opening {
   edge(p) { let d = 9; for (let i = 0; i < this.n; i++) d = Math.min(d, this.dist(i, p)); return d; }
   dispose() { this.group.removeFromParent(); for (const m of this.mats) m.dispose(); }
 }
+
+// The same for a head: a hole through the scalp, the skull broken in a ragged ring inside it, and what's left of the brain.
+export const brainLump = sculpt(v => { v.x *= 0.076; v.z *= 0.088; v.y *= 0.066; v.y -= 0.010 * Math.exp(-((v.x / 0.010) ** 2)) * (v.y > 0 ? 1 : 0); v.y += 0.018; }, 24, 18);
+export class HeadOpening {
+  constructor(head, soak) {
+    this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector3());
+    this.n = 0; this.max = []; this.gone = 0;
+    soak.cut = this; for (const m of new Set(soak.mats)) soak.attach(m, m.defines?.BURN_KIND ?? 0); soak.mats = [...new Set(soak.mats)];
+    this.mats = [3, 4, 5].map(k => layerMat(k, soak));
+    this.group = new THREE.Group(); head.add(this.group);
+    [head.geometry, head.geometry, brainLump].forEach((g, i) => { const m = new THREE.Mesh(g, this.mats[i]); m.scale.setScalar([0.950, 0.895, 1][i]); this.group.add(m); });
+    this.flaps = [];
+  }
+  dispose() { this.group.removeFromParent(); for (const m of this.mats) m.dispose(); for (const f of this.flaps) f.geometry.dispose(); }
+}
+for (const k of ['add', 'dist', 'edge']) HeadOpening.prototype[k] = Opening.prototype[k];
+
+export const tornMat = torn(new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, specular: 0x140e0e, shininess: 40 }), 'length(modelMatrix[0].xyz)', 0.85, 0.40);
+// rounded off: corners that meet share one normal
+function smooth(g) {
+  g.computeVertexNormals();
+  const P = g.attributes.position.array, N = g.attributes.normal.array, at = new Map(), key = i => Math.round(P[i] * 2e4) + ',' + Math.round(P[i + 1] * 2e4) + ',' + Math.round(P[i + 2] * 2e4);
+  for (let i = 0; i < P.length; i += 3) { const k = key(i), v = at.get(k); if (v) { v[0] += N[i]; v[1] += N[i + 1]; v[2] += N[i + 2]; } else at.set(k, [N[i], N[i + 1], N[i + 2]]); }
+  for (let i = 0; i < P.length; i += 3) { const v = at.get(key(i)), l = Math.hypot(v[0], v[1], v[2]) || 1; N[i] = v[0] / l; N[i + 1] = v[1] / l; N[i + 2] = v[2] / l; }
+  return g;
+}
+const tC = new THREE.Color();
+// Scalp peeled back round a hole in a ball of radius R, with bits of the skull still stuck to it. at: which way the
+// hole faces, r: how big it is, skin: colour of the outside.
+// what: 1 the skin, 2 the splinters, 3 both
+// on: (angle, how far out, height, out) if it's not a ball (R is 1 then)
+export function scalpFlaps(R, at, r, skin, what = 3, pale = 1, on = null) {
+  const pos = [], col = [], c = at.clone().normalize(), u = new THREE.Vector3(Math.abs(c.y) < 0.9 ? 0 : 1, Math.abs(c.y) < 0.9 ? 1 : 0, 0).cross(c).normalize(), w = c.clone().cross(u), rnd = (a, b) => a + (b - a) * Math.random();
+  const al = Math.asin(Math.min(0.95, r / R)); on ??= (an, th, h, out = new THREE.Vector3()) => out.copy(c).multiplyScalar(Math.cos(th)).addScaledVector(u, Math.sin(th) * Math.cos(an)).addScaledVector(w, Math.sin(th) * Math.sin(an)).multiplyScalar(R + h);
+  const put = (p, q) => { pos.push(p.x, p.y, p.z); const v = rnd(0.7, 1.25); col.push(q[0] * v, q[1] * v, q[2] * v); }, tri = (A, B, C, ca, cb, cc) => { put(A, ca); put(B, cb); put(C, cc); };
+  tC.setHex(skin); const red = [0.17, 0.007, 0.009], dark = [0.060, 0.0012, 0.002], sk = [tC.r * 0.20 * pale + 0.06, tC.g * 0.08 * pale * pale, tC.b * 0.08 * pale * pale], fat = [0.14, 0.012, 0.010], bone = [0.42, 0.26, 0.16], bb = [0.16, 0.018, 0.012];
+  // the skin: torn all the way round into tongues of every length, each curling its own way and crumpled
+  const S = Math.max(22, Math.round(22 + r * 560)), ph = rnd(0, 6.3), len = [], curl = [], lean = [], most = Math.min(0.042, 0.010 + r * 0.55);
+  for (let i = 0; i < S; i++) {
+    const a = i / S * 6.283, tongue = Math.max(0, 0.50 * Math.sin(a * 3 + ph) + 0.40 * Math.sin(a * 5 + ph * 2.3) + 0.25 * Math.sin(a * 11 + ph * 3.7) + 0.12);
+    len.push(most * tongue * rnd(0.6, 1.25)); curl.push(0.5 + 0.42 * Math.sin(a * 2 + ph * 1.7) + rnd(-0.15, 0.15)); lean.push(0.07 * Math.sin(a * 4 + ph * 5));
+  }
+  const row = [0, 0.35, 0.72, 1].map(t => Array.from({ length: S }, (_, i) => { const L = len[i], a = i / S * 6.283; return on(a + lean[i] * t, al * 1.06 + (t - 0.12) * L * 0.95 / R, -0.0035 + t * 0.0055 + L * curl[i] * 0.62 * Math.sin(t * 2.5) + (t > 0.1 ? rnd(-0.0008, 0.0022) : 0)); }));
+  const cs = [dark, red, sk, fat];
+  if (what & 1) for (let k = 0; k < 3; k++) for (let i = 0; i < S; i++) { const n = (i + 1) % S; if (len[i] + len[n] < most * 0.16) continue; const A = row[k][i], B = row[k][n], C = row[k + 1][i], D = row[k + 1][n]; tri(A, B, C, cs[k], cs[k], cs[k + 1]); tri(B, D, C, cs[k], cs[k + 1], cs[k + 1]); }
+  // splinters of the skull, hinged out with it
+  if (what & 2) for (let n = Math.round(3 + r * 70); n > 0; n--) {
+    const an = rnd(0, 6.283), z = rnd(0.004, 0.011) / Math.max(0.02, r), L = rnd(0.006, 0.020), h = rnd(0.2, 1.0) * L;
+    const P = [on(an - z, al * 0.98, -0.007), on(an + z * rnd(0.6, 1.2), al * 0.95, -0.007), on(an + z * rnd(0.1, 0.8), al + L * 0.45 / R, h * rnd(0.4, 0.8)), on(an + rnd(-0.3, 0.3) * z, al + L * 0.3 / R, h), on(an - z * rnd(0.5, 1.0), al + L * 0.25 / R, h * 0.45)], mid = P.reduce((a, b) => a.add(b), new THREE.Vector3()).divideScalar(5), up = mid.clone().normalize().multiplyScalar(0.0028);
+    for (let k = 0; k < 5; k++) { const A = P[k], B = P[(k + 1) % 5], A2 = A.clone().add(up), B2 = B.clone().add(up), m2 = mid.clone().add(up); tri(mid, A, B, bone, bb, bb); tri(m2, B2, A2, bone, bone, bb); tri(A, B, A2, bb, bb, bb); tri(B, B2, A2, bb, bb, bb); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return smooth(g);
+}
+// The torn end of something round: a tube of skin ripped into strips and folded back, wet red inside, with strings of
+// muscle and tendon hanging out of it. r: how thick, foot: how far down the outside it starts, tall: the longest strip.
+function tornTube(r, foot, tall, S, outer, strings) {
+  const pos = [], col = [], rnd = (a, b) => a + (b - a) * Math.random(), ph = Math.random() * 6.28, jag = [], curl = [], push = [];
+  const put = (p, c, v) => { pos.push(p[0], p[1], p[2]); col.push(c[0] * v, c[1] * v, c[2] * v); };
+  for (let i = 0; i < S; i++) {
+    const a = i / S * 6.283, t = 0.42 + 0.30 * Math.sin(a * 2 + ph) + 0.26 * Math.sin(a * 5 + ph * 2.1) + rnd(-0.24, 0.24);
+    jag.push(tall * Math.max(0.06, Math.min(1, t))); curl.push(0.10 + 0.55 * Math.max(0, Math.sin(a * 3 + ph * 1.7)) * rnd(0.6, 1.2)); push.push(rnd(0.94, 1.06));
+  }
+  const soaked = [0.085, 0.0022, 0.0035], raw = [0.19, 0.010, 0.011], deep = [0.030, 0.0006, 0.001], edge = [0.22, 0.045, 0.026];
+  const rows = [[1.00, i => foot, outer], [1.03, i => foot * 0.4, soaked], [1.04, i => jag[i] * 0.4, soaked], [1.06, i => jag[i] * 0.78, soaked], [1.08, i => jag[i], edge], [0.98, i => jag[i] * 0.80, raw], [0.84, i => jag[i] * 0.38, raw], [0.55, i => tall * 0.05 * Math.sin(i * 2.1), deep]];
+  const V = rows.map(([k, y], j) => Array.from({ length: S }, (_, i) => { const a = i / S * 6.283 + (j > 1 && j < 6 ? rnd(-0.06, 0.06) : 0), up = Math.max(0, y(i) / tall), kk = r * (k * (j > 0 ? push[i] : 1) + curl[i] * up * up * 0.8 + (j > 1 ? rnd(-0.025, 0.025) : 0)); return [Math.cos(a) * kk, y(i), Math.sin(a) * kk]; }));
+  const T = rows.map(() => Array.from({ length: S }, () => rnd(0.5, 1.45)));
+  for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i < S; i++) {
+    const n = (i + 1) % S, A = rows[j][2], B = rows[j + 1][2];
+    put(V[j][i], A, T[j][i]); put(V[j + 1][i], B, T[j + 1][i]); put(V[j][n], A, T[j][n]); put(V[j][n], A, T[j][n]); put(V[j + 1][i], B, T[j + 1][i]); put(V[j + 1][n], B, T[j + 1][n]);
+  }
+  for (let q = 0; q < strings; q++) {
+    // a string: a thin three-sided strip, sagging outwards
+    let a = rnd(0, 6.283), k = rnd(0.25, 0.8), y = tall * 0.1, w = r * rnd(0.035, 0.10), L = tall * rnd(0.5, 1.5), out = rnd(0.1, 0.8), white = Math.random() < 0.35, c0 = white ? [0.36, 0.20, 0.15] : raw, at = t => [Math.cos(a) * r * (k + out * t * t), y + L * Math.sin(t * rnd(1.7, 2.1)) * 0.6, Math.sin(a) * r * (k + out * t * t)];
+    let was = null;
+    for (let m = 0; m <= 4; m++) {
+      const t = m / 4, c = at(t), ww = w * (1 - 0.75 * t), ring = [0, 1, 2].map(h => [c[0] + Math.cos(h * 2.09 + a) * ww, c[1] + (h === 1 ? ww * 0.5 : 0), c[2] + Math.sin(h * 2.09 + a) * ww]);
+      if (was) for (let h = 0; h < 3; h++) { const g = (h + 1) % 3, v = rnd(0.6, 1.3); put(was[h], c0, v); put(ring[h], c0, v); put(was[g], c0, v); put(was[g], c0, v); put(ring[h], c0, v); put(ring[g], c0, v); }
+      was = ring;
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return smooth(g);
+}
+// What's left standing on a neck when the head's gone. y up, z forward.
+export function neckRag(r, skin) { tC.setHex(skin); return tornTube(r, -0.045, 0.062, 40, [tC.r * 0.5, tC.g * 0.16, tC.b * 0.14], 9); }
+// Where an arm or a leg came off: a few to pick from, made for a limb one across.
+const rags = [];
+export const limbRag = () => { if (!rags.length) for (let i = 0; i < 5; i++) rags.push(tornTube(1.03, -0.22, 1.05, 26, [0.060, 0.0014, 0.0022], 7)); return rags[Math.floor(Math.random() * 5)]; };
 
 // ---------------------------------------------------------------- things being forced out of shape
 const pD = new THREE.Vector3(), pK = new THREE.Vector3();

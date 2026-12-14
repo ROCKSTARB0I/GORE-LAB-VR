@@ -1,8 +1,8 @@
 // What keeps a body going, and what a wound does to it: organs that can be hit,
 // a limited amount of blood, breath, and pain that doesn't just go away.
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=61';
-import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn } from './insides.js?v=61';
+import { segSeg } from './physics.js?v=62';
+import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn, tornMat } from './insides.js?v=62';
 
 const V3 = THREE.Vector3;
 const a = new V3(), b = new V3(), c = new V3(), dir = new V3(), out = new V3(), q = new THREE.Quaternion(), Z = new V3(0, 0, 1);
@@ -210,16 +210,8 @@ export class Vitals {
   open(A, B, r, most = 0.085) {
     const d = this.d;
     if (!d.constructor.gore.guts || d.split || d.skeleton || !d.torsoMesh.visible || d.burnT > 5) return false;
-    if (!this.cut) {
-      this.cut = new Opening(d.torsoMesh, d.soaks.get(d.torsoMesh), d.constructor.cage);
-      this.bendCage();
-      for (const name in ANATOMY) {
-        if (this.gone.has(name) || (name === 'guts' && d.gutted) || (name === 'heart' && d.heartOut)) continue;
-        const m = this.organs[name] = new THREE.Mesh(organShape(name), organMat(name));
-        m.position.fromArray(ANATOMY[name].at); this.cut.group.add(m);
-      }
-    }
-    this.cut.add(A, B, r, most);
+    this.openUp();
+    this.cut.add(A, B, r, most); this.look_(); const fl = d.fleshes?.get(d.torsoMesh); if (fl && !fl.cutIn) { fl.cutIn = true; fl.rewire(); }
     // wounds that were there have gone with the skin
     d.wounds = d.wounds.filter(w => w.decal.parent !== d.torsoMesh || this.cut.edge(w.decal.position) > 0.006 || d._dropWound(w));
     a.addVectors(A, B).multiplyScalar(0.5);
@@ -228,6 +220,28 @@ export class Vitals {
     this.leak(d.torsoMesh, a.clone().multiplyScalar(d.s), out, 0.9);
     this.feel(0.25);
     return true;
+  }
+  // [gore2] everything behind the skin of the trunk, ready to be seen. The wall of muscle is the beaten one if there is one.
+  look_() { if (this.cut) this.cut.wall.visible = !this.d.fleshes?.get(this.d.torsoMesh)?.under; }
+  openUp() {
+    const d = this.d; if (!d.constructor.gore.guts || d.split || d.skeleton || !d.torsoMesh.visible || d.burnT > 5) return;
+    if (!this.cut) {
+      this.cut = new Opening(d.torsoMesh, d.soaks.get(d.torsoMesh), d.constructor.cage);
+      this.bendCage();
+      for (const name in ANATOMY) {
+        if (this.gone.has(name) || (name === 'guts' && d.gutted) || (name === 'heart' && d.heartOut)) continue;
+        const m = this.organs[name] = new THREE.Mesh(organShape(name), organMat(name));
+        m.position.fromArray(ANATOMY[name].at); this.cut.group.add(m); d.fx.share(m);   // [gore2] all the bodies' organs are drawn together
+      }
+    }
+    if (!this.root && d.neckMesh.visible) {   // [gore2] the bottom of the neck, from inside: meat, not skin
+      const r = d.neckR / d.s; this.toTorso(d.neckMesh.position, a); const top = new THREE.SphereGeometry(1, 14, 10).scale(r * 1.10, 0.062, r * 1.10).translate(a.x, a.y - 0.050, a.z), low = new THREE.SphereGeometry(1, 18, 10).scale(0.145, 0.075, 0.088).translate(0, -0.285, 0);
+      const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, new THREE.BufferAttribute(Float32Array.of(...top.attributes[k].array, ...low.attributes[k].array), 3)); const nt = top.attributes.position.count; g.setIndex([...top.index.array, ...Array.from(low.index.array, i => i + nt)]);   // (and where the legs come up into it)
+      const C = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < C.length; i += 3) { const v = 0.7 + 0.6 * Math.abs(Math.sin(i * 0.37)); C[i] = 0.26 * v; C[i + 1] = 0.022 * v; C[i + 2] = 0.020 * v; } g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+      this.root = new THREE.Mesh(g, tornMat); this.cut.group.add(this.root);
+    }
+    for (const n of ['lUpperArm', 'rUpperArm', 'lThigh', 'rThigh']) { const b = d.bone[n]; if (b?.mesh && !b.severed && !b.lost) d._flesh(b.mesh, 'limb', b)?.inTrunk(); }   // [gore2]
+    this.look_(); const fl = d.fleshes?.get(d.torsoMesh); if (fl && !fl.cutIn) { fl.cutIn = true; fl.rewire(); }
   }
   // An explosion at c tears out the side that faced it.
   blown(at) {
@@ -322,6 +336,7 @@ export class Vitals {
     d.world.sticks = d.world.sticks.filter(k => k !== t.stick); d.sticks = d.sticks.filter(k => k !== t.stick);
     t.tube.mesh.removeFromParent(); t.tube.dispose(); d.guts = d.guts.filter(g => g !== t.tube);
     const tube = new GutTube(t.chain.slice(1), t.tube.r); d.group.add(tube.mesh); d.guts.push(tube);
+    if (t.life !== undefined) (this.loose ??= []).push({ tube, t: 2 + Math.random() * 2 });   // [gore2] a torn strand doesn't hang about for ever
     d.fx.jet(t.chain[1].pos, dir.subVectors(t.root.pos, t.chain[1].pos).normalize().clone(), t.life === undefined ? 24 : 5, 2.4, 0.5);
     if (t.life === undefined) d.fx.emitter(t.chain[1], 2.5, 20);
     if (t.life === undefined) { d.onTear?.(t.chain[1].pos); this.feel(0.3); if (d.alive) d.bleeding += 0.8; }
@@ -333,11 +348,12 @@ export class Vitals {
     this.cut?.group && (this.cut.group.visible = false);
     this.leaks = this.leaks.filter(k => k.mesh !== this.d.torsoMesh);
   }
-  dispose() { for (const n in this.organs) this.drop(this.organs[n]); this.cut?.dispose(); this.cage?.dispose(); }
+  dispose() { this.root?.geometry.dispose(); for (const n in this.organs) this.drop(this.organs[n]); this.cut?.dispose(); this.cage?.dispose(); }
 
   // ---- every tick ------------------------------------------------------------
   update(h) {
     const d = this.d, alive = d.alive;
+    if (this.loose?.length && (this.loose[0].t -= h) <= 0) { const { tube } = this.loose.shift(); tube.mesh.removeFromParent(); tube.dispose(); d.guts = d.guts.filter(g => g !== tube); }
     for (let i = this.tethers.length - 1; i >= 0; i--) {
       const t = this.tethers[i];
       if (t.p.gone || t.stick.dead) this.tethers.splice(i, 1);
@@ -466,13 +482,28 @@ export class Vitals {
       const run = k.pump ? (alive ? 1 : Math.max(0, 1 - k.t / 25)) : Math.max(0, 1 - k.t / (alive ? 45 : 14));
       if (run <= 0 || !k.mesh.parent) { this.leaks.splice(i, 1); continue; }
       if (!k.mesh.visible) continue;
+      // [gore2] from the trunk it soaks on down into the trousers
+      if (k.mesh === this.d.torsoMesh && !this.d.split && (k.leg ?? 0) < 3 && k.t > 1.5 + (k.leg ?? 0) * 2.5) {
+        const b = this.d.bone[k.pos.x < 0 ? 'lThigh' : 'rThigh']; k.leg = (k.leg ?? 0) + 1;
+        if (b?.mesh && !b.severed && this.d.p.pelvis.pos.y > 0.5) this.d.soak(b.mesh, (Math.random() - 0.5) * 0.06, b.len * (-0.5 + 0.12 * k.leg), k.pos.z < 0 ? -b.r : b.r, 0.045 + 0.03 * Math.min(1, k.size) + 0.012 * k.leg);
+      }
       out.copy(k.n).applyQuaternion(k.mesh.quaternion);
       a.copy(k.pos).applyQuaternion(k.mesh.quaternion).add(k.mesh.position);
       if (k.pump && squeeze > 0.05 && press > 0) {
         dir.copy(out); dir.x += 0.25 * Math.sin(this.beat * 0.7 + k.seed); dir.y += 0.3; dir.z += 0.25 * Math.cos(this.beat * 0.6 + k.seed);
-        this.d.fx.jet(a, dir.normalize(), 170 * h * squeeze * press, 0.8 + 2.7 * squeeze * press, 0.08);
+        this.d.fx.jet(a, dir.normalize(), 240 * h * squeeze * press, 1.0 + 3.4 * squeeze * press, 0.08);
       }
-      const rate = (k.pump ? 10 : 7 * k.size * run) * (alive ? 0.4 + 0.6 * press : 0.5);
+      // Down on the floor (or close to it) it doesn't fly anywhere: it wells up, runs round the body and pools.
+      const low = a.y < 0.42 && this.d.p.pelvis.pos.y < 0.5;
+      if (low) {
+        const left = Math.max(0.15, (this.blood - 0.05) / 0.95);
+        this.d.fx.pool(k, a.x + out.x * 0.05, a.y, a.z + out.z * 0.05, h * (k.pump ? 0.16 : 0.035 + 0.075 * k.size) * Math.max(run, 0.25) * (alive ? 0.5 + 0.5 * press : 0.8) * left);
+        // dragged, or crawling: a wide wet trail
+        if (k.sx === undefined) { k.sx = a.x; k.sz = a.z; }
+        const far = Math.hypot(a.x - k.sx, a.z - k.sz);
+        if (far > 0.05) { if (far < 0.4 && a.y < 0.3) this.d.fx.smear(k.sx, k.sz, a.x, a.z, 0.05 + 0.05 * Math.min(1, k.size), 0.85); k.sx = a.x; k.sz = a.z; }
+      } else k.sx = undefined;
+      const rate = (k.pump ? 16 : 11 * k.size * run) * (alive ? 0.4 + 0.6 * press : 0.5) * (low ? 0.25 : 1);
       if (Math.random() < rate * h) { dir.copy(out).multiplyScalar(0.4); dir.y -= 0.6; this.d.fx.jet(a, dir, 1, 0.35, 0.4); }
     }
   }
