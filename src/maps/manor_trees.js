@@ -7,8 +7,8 @@
 //
 //   const T = new StormTrees(group, [{ x, y, z, s, kind: 'oak' | 'pine', ry }]);   T.update(t, gust);   T.dispose()
 import * as THREE from '../../vendor/three.module.js';
-import { rng } from '../props.js?v=62';
-import { RAIN_UNIFORMS as U } from './manor_rain.js?v=62';
+import { rng } from '../props.js?v=63';
+import { RAIN_UNIFORMS as U } from './manor_rain.js?v=63';
 
 const PI = Math.PI, TAU = PI * 2;
 

@@ -8,7 +8,7 @@
 // their feet, z ahead, for somebody of scale 1). h turns a hand: f the way the fingers run, t the way the little
 // finger's edge points, g true to close it round something, at [x, y, z] the spot in the world it's closed on.
 import * as THREE from '../../vendor/three.module.js';
-import { PB, propAtlas } from '../props.js?v=62';
+import { PB, propAtlas } from '../props.js?v=63';
 
 const V3 = THREE.Vector3, PI = Math.PI, HP = PI / 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const R = (a = 0, b = 1) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

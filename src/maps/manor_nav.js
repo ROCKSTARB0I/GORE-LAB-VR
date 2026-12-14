@@ -44,7 +44,7 @@ export class Nav {
         for (let d = 0; d < 8; d++) {
           if (d > 3 && !((ok >> (d < 6 ? 0 : 1) & 1) && (ok >> (d & 1 ? 3 : 2) & 1))) continue;   // (no cutting corners)
           const r = this.at(i + DX[d], j + DZ[d], y); if (r < 0) continue; ok |= 1 << d; if (this.done[r] === G) continue;
-          const dy = Math.abs(this.Y[r] - y); let c = (d > 3 ? 1.414 : 1) * (1 + this.T[r] * 1.5) + dy * 1.5;
+          const dy = Math.abs(this.Y[r] - y); let c = (d > 3 ? 1.414 : 1) * (1 + this.T[r] * 1.5) + dy * 1.5 + (dy > 0.3 ? 8 : 0);   // (on to a stair at its foot, not up over its side)
           if (J.shy) { const x = this.X(i), z = this.X(j), s = Math.abs(J.shy.y - y) < 2.5 ? Math.max(0, 5 - Math.hypot(x - J.shy.x, z - J.shy.z)) : 0; c += s * 1.2; }
           const ng = g + c; if (this.mark[r] === G && ng >= this.g[r]) continue; this.mark[r] = G; this.g[r] = ng; this.prev[r] = q;
           const hx = Math.abs(i + DX[d] - J.ei), hz = Math.abs(j + DZ[d] - J.ej); this.push(r, ng + Math.max(hx, hz) + 0.414 * Math.min(hx, hz) + Math.abs(this.Y[r] - J.ey) * 4);
@@ -55,7 +55,7 @@ export class Nav {
     }
   }
   // can you walk straight from one to the other? (the same floor all the way, not scraping a wall)
-  straight(a, b) { const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(L / 0.15)); let y = a.y; for (let s = 0; s <= n; s++) { const t = s / n, q = this.at(this.I(a.x + (b.x - a.x) * t), this.I(a.z + (b.z - a.z) * t), y); if (q < 0 || this.T[q] && s > 2 && s < n - 2) return false; y = this.Y[q]; } return Math.abs(y - b.y) < 0.5; }
+  straight(a, b) { const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(L / 0.15)); let y = a.y; for (let s = 0; s <= n; s++) { const t = s / n, q = this.at(this.I(a.x + (b.x - a.x) * t), this.I(a.z + (b.z - a.z) * t), y); if (q < 0 || this.T[q] && s > 2 && s < n - 2 || Math.abs(this.Y[q] - y) > 0.3) return false; y = this.Y[q]; } return Math.abs(y - b.y) < 0.5; }
   tight(c, J) {
     const P = c.map(q => this.pos(q)), out = []; let i = 0;
     while (i < P.length - 1) { let j = Math.min(P.length - 1, i + 1), step = 24; while (step >= 1) { const t = Math.min(P.length - 1, j + step); if (t > j && this.straight(P[i], P[t])) j = t; else step >>= 1; } out.push(P[j]); i = j; }

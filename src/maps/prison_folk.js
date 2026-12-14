@@ -4,9 +4,9 @@
 // Poses: each person gets their own copy of the body's rest frame (d.R) and it's moved, so the muscles
 // do the rest; hands are then turned to lie flat on a hip or to close round a bar.
 import * as THREE from '../../vendor/three.module.js';
-import { faceTex } from '../ragdoll.js?v=62';
-import { PB, propAtlas } from '../props.js?v=62';
-import { Life } from './prison_life.js?v=62';
+import { faceTex } from '../ragdoll.js?v=63';
+import { PB, propAtlas } from '../props.js?v=63';
+import { Life } from './prison_life.js?v=63';
 
 const V3 = THREE.Vector3, PI = Math.PI, HP = PI / 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const R = (a = 0, b = 1) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -109,14 +109,14 @@ function hoops() {
 // Nobody's handing out make-up in here: the game's women come with lipstick, liner and lashes, so theirs is
 // a bare mouth a shade off their skin, and plain eyes (the men's, without the paint) laid over the made-up ones.
 const bareLips = c => { const f = (s, t) => Math.round(((c >> s & 255) * 0.64 + t * 0.36) * 0.88); return f(16, 158) << 16 | f(8, 84) << 8 | f(0, 82); };
-const PLAIN = new Map();
+const PLAIN = new WeakMap();   // [mem] (lives as long as the made-up face it was painted from)
 function plainFace(d, expr, bruise = 0) {
   const T = faceTex(d.skin, d.hair, expr, bruise, d.fem, d.scalp, d.edge); if (!d.fem || expr === 'dead' || expr === 'skeleton' || expr === 'scorched' || !T.image?.getContext) return T;
   if (PLAIN.has(T)) return PLAIN.get(T);
   const M = faceTex(d.skin, d.hair, expr, bruise, 0, d.scalp, d.edge).image, c = document.createElement('canvas'), e = document.createElement('canvas'), fs = T.image.width / 256; c.width = e.width = M.width; c.height = e.height = M.height;
   const q = e.getContext('2d'); q.drawImage(M, 0, 0); q.globalCompositeOperation = 'destination-in'; q.scale(fs, fs); q.filter = `blur(${0.9 * fs}px)`; q.beginPath(); for (const m of [-1, 1]) { q.moveTo(64 + m * 14 + 12, 56.6); q.ellipse(64 + m * 14, 56.6, 12, 7, 0, 0, 7); } q.fill();
   const g = c.getContext('2d'); g.drawImage(T.image, 0, 0); g.globalAlpha = 0.9; g.drawImage(e, 0, 0);
-  const t = T.clone(); t.image = c; t.source = new THREE.Source(c); t.needsUpdate = true; PLAIN.set(T, t); return t;
+  const t = T.clone(); t.image = c; t.source = new THREE.Source(c); t.needsUpdate = true; PLAIN.set(T, t); T.addEventListener('dispose', () => t.dispose()); return t;   // [mem] and leaves the card with it
 }
 function hardFace(d, o) {
   const N = plainFace(d, 'neutral'), G = plainFace(d, 'angry');

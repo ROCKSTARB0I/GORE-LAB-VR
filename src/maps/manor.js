@@ -10,21 +10,24 @@
 // and its rooms and furniture, all the pictures (stone, slate, wallpaper, parquet, marble, the
 // paintings and the rugs), and the storm and the music (manor_storm.js, manor_music.js).
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng, pixels } from '../props.js?v=62';
-import { addWorldTexture } from '../mapkit.js?v=62';
-import { sfx } from '../audio.js?v=62';
-import { DOOR_FLASH } from '../doors.js?v=62';
-import { Storm, HouseSounds } from './manor_storm.js?v=62';
-import { wetMaterials, wetWalls } from './manor_rain.js?v=62';
-import { Gramophone } from './manor_music.js?v=62';
-import { StormTrees } from './manor_trees.js?v=62';
-import { facade, windowDress, column } from './manor_facade.js?v=62';
-import { makeGrandPiano } from './manor_piano.js?v=62';
-import { Household, LORD_CHAIR, guest, dressGuest } from './manor_people.js?v=62';
-import { Security } from './manor_guards.js?v=62';
+import { noise2, fbm, rng, pixels } from '../props.js?v=63';
+import { addWorldTexture } from '../mapkit.js?v=63';
+import { sfx } from '../audio.js?v=63';
+import { DOOR_FLASH } from '../doors.js?v=63';
+import { Storm, HouseSounds } from './manor_storm.js?v=63';
+import { wetMaterials, wetWalls } from './manor_rain.js?v=63';
+import { Gramophone } from './manor_music.js?v=63';
+import { StormTrees } from './manor_trees.js?v=63';
+import { facade, windowDress, column } from './manor_facade.js?v=63';
+import { makeGrandPiano } from './manor_piano.js?v=63';
+import { Household, LORD_CHAIR, guest, dressGuest } from './manor_people.js?v=63';
+import { Security } from './manor_guards.js?v=63';
+import * as CEL from './manor_cellar.js?v=63';
+import { buildGarage, Garage, GAR, GF, RIDGE, inGarage, clearOf, ringHandles } from './manor_garage.js?v=63';
 
 const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const GAR_E = 6.5;
 const H = 40, E = 3.0, F0 = 3.45, F1 = 7.85, F2 = 11.85, F3 = 15.85, EAVE = 15.45, RISE = 4.5, KIT_TOP = F0 + 4.0;
 const ss = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 export const hz = z => E * (1 - ss((z - 4) / 30));   // the hill: level at the gate (z 34+), the plateau from z 4 up to the house
@@ -198,13 +201,13 @@ function tquad(k, mat, P, n, uvOf, step = 0.6, tint = 1) {
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = b + j * (nu + 1) + i, q = p + nu + 1; if (flip) B.I.push(p, q, p + 1, p + 1, q, q + 1); else B.I.push(p, p + 1, q, p + 1, q + 1, q); }
 }
 // the ground: a height field (light baked per vertex), mat/tint per point
-function heightfield(k, mat, x0, z0, x1, z1, step, hf, tf) {
+function heightfield(k, mat, x0, z0, x1, z1, step, hf, tf, no) {
   const B = k.bucket(mat), nx = Math.round((x1 - x0) / step), nz = Math.round((z1 - z0) / step), b = B.n, m = TM[mat] ?? 1;
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = x0 + i * step, z = z0 + j * step, y = hf(x, z), dx = hf(x + 0.3, z) - hf(x - 0.3, z), dz = hf(x, z + 0.3) - hf(x, z - 0.3), l = Math.hypot(dx, 0.6, dz);
     B.v(x, y, z, -dx / l, 0.6 / l, -dz / l, x / m, -z / m, tf(x, z));
   }
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const p = b + j * (nx + 1) + i, q = p + nx + 1; B.I.push(p, q, p + 1, p + 1, q, q + 1); }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { if (no?.(x0 + (i + 0.5) * step, z0 + (j + 0.5) * step)) continue; const p = b + j * (nx + 1) + i, q = p + nx + 1; B.I.push(p, q, p + 1, p + 1, q, q + 1); }
 }
 // a strip laid on the hill along a polyline (the drive, its ruts), ragged edges
 function strip(k, mat, pts, w, tint, lift = 0.02, step = 0.6, j = 0.12) {
@@ -358,14 +361,15 @@ function doorIn(k, X, c, t, q, o) {
     const half = w / 2 - off + 0.001, sd = d.side ?? 1;
     k.door({ ...leaf, x: x0, z: z0, w: half, base, side: sd });
     k.door({ ...leaf, x: x1, z: z1, w: half, base: base + PI, side: -sd });
-  } else k.door({ ...leaf, x: x0, z: z0, w: w - off - LINING - 0.004, base, side: d.side });
+  } else if (d.flip) k.door({ ...leaf, x: x1, z: z1, w: w - off - LINING - 0.004, base: base + PI, side: d.side });   // (hung on the other side)
+  else k.door({ ...leaf, x: x0, z: z0, w: w - off - LINING - 0.004, base, side: d.side });
   const skin = d.casing ? 'paint' : 'wood2', ct = d.casing ?? CASING, m = (q.a + q.b) / 2;
   const bx = (s, y, cc, ww, hh, dd, sk = skin, tint = ct) => k.det.box(sk, tint, X ? ww : dd, hh, X ? dd : ww, { x: X ? s : cc, y, z: X ? cc : s, b: 0 });
   // the lining, the hanging posts and the stops
   bx(q.a + LINING / 2, q.y0 + h / 2, c, LINING, h, t); bx(q.b - LINING / 2, q.y0 + h / 2, c, LINING, h, t); bx(m, q.y1 - LINING / 2, c, w - LINING * 2, LINING, t);
-  for (const [x, z] of two ? [[x0, z0], [x1, z1]] : [[x0, z0]]) k.det.cyl(skin, ct, T / 2, lh - 0.008, { x, y: q.y0 + 0.008, z, seg: 10 });
+  for (const [x, z] of two ? [[x0, z0], [x1, z1]] : d.flip ? [[x1, z1]] : [[x0, z0]]) k.det.cyl(skin, ct, T / 2, lh - 0.008, { x, y: q.y0 + 0.008, z, seg: 10 });
   const st = T / 2 + 0.014;
-  for (const e of [-1, 1]) { if (!two) bx(q.b - LINING - 0.004, q.y0 + h / 2, c + e * st, 0.008, h - LINING * 2, 0.014); bx(m, q.y1 - LINING - 0.003, c + e * st, w - LINING * 2, 0.006, 0.014); }
+  for (const e of [-1, 1]) { if (!two) bx(d.flip ? q.a + LINING + 0.004 : q.b - LINING - 0.004, q.y0 + h / 2, c + e * st, 0.008, h - LINING * 2, 0.014); bx(m, q.y1 - LINING - 0.003, c + e * st, w - LINING * 2, 0.006, 0.014); }
   bx(m, q.y0 - 0.036, c, w - 0.002, 0.09, t + (d.stone ? 0.14 : 0.02), d.stone ? 'stone' : 'wood2', d.stone ? 0x9a9284 : 0x8a6444);
   // the casing: a board, a raised band round its outside, a frieze and a cornice over it
   for (const e of [-1, 1]) {
@@ -755,13 +759,13 @@ const def = {
   shot: { pos: [-6.5, 2.0, 31], look: [1, 9, -14] },
   build(k) { build(k); },
   fx: () => FX,   // (for testing: this visit's storm and moving parts)
-  attach(ctx) { attach(ctx); HOUSE.attach(ctx); GUARDS.attach(ctx); }, guardIO: x => GUARDS.attach(x), guards: () => GUARDS,   // the security (manor_guards.js)
-  folk: () => [...HOUSE.list(), ...GUARDS.list()], folkN: 13, folkFar: [17, 8], household: () => HOUSE,   // the butlers and the owner (manor_people.js)
+  attach(ctx) { attach(ctx); HOUSE.attach(ctx); GUARDS.attach(ctx); }, guardIO: x => { DOORS = x.doors; GUARDS.attach(x); }, ray: (o, d, max) => FX?.wine?.ray(o, d, max), guards: () => GUARDS,   // the security (manor_guards.js)
+  folk: () => { if (FX?.wine?.all.some(b => b.gone || b.loose)) FX.wine.reset(); return [...HOUSE.list(), ...GUARDS.list()]; }, folkN: 14, folkFar: [17, 8], household: () => HOUSE,   // the butlers and the owner (manor_people.js)
   openings: () => WALLS.flatMap(w => w.ops.filter(q => !q.win).map(q => ({ ax: w.X, m: (q.a + q.b) / 2, c: w.c, w: q.b - q.a, y: q.y0, h: q.y1 - q.y0, door: !!q.door }))),   // (for checking the house)
   guest, dressGuest,   // (anyone spawned here is dressed for the evening)
   placeGuest(d, x, z, head) {   // whoever is spawned starts on the floor you're standing on, or on the ground outside (not at height 0, inside the hill)
-    const main = Math.abs(x) < 18 && z < -8 && z > -26; let y = groundAt(x, z);
-    if (main) for (const f of [F1, F2, F3]) if (head.y - 1.2 > f && houseFloor(head.x, head.z)) y = f;
+    const main = Math.abs(x) < 18 && z < -8 && z > -26; let y = groundAt(x, z); const low = CEL.below(head) && CEL.below({ x, y: 1, z }) || CEL.inWell(x, z); if (low) y = CEL.FL;
+    if (main && !low) for (const f of [F1, F2, F3]) if (head.y - 1.2 > f && houseFloor(head.x, head.z)) y = f;
     const up = y - (d.base ?? 0); for (const p of d.all) { p.pos.y += up; p.prev.y += up; } d.base = y;
   },
   wallsBetween: (a, b) => wallsBetween({ x: a.x, y: Math.max(a.y, b.y), z: a.z }, b),   // (the house has floors at its own heights)
@@ -772,6 +776,7 @@ export default def;
 let FX = null;   // this visit's moving parts (made in build, run in frame)
 const GUARDS = new Security(); GUARDS.staff = () => HOUSE.all;
 const HOUSE = new Household({ walls: (a, b) => wallsBetween(a, b), inside: p => insideAt(p) });
+let DOORS = null;   // the game's doors (which ones stand open)
 let PIANO = null;   // the playable grand piano in the ballroom
 function build(k) {
   WALLS.length = 0; FIRES.length = 0; WINS.length = 0; PUDDLES.length = 0; TREES.length = 0;
@@ -785,13 +790,14 @@ function build(k) {
     const s = 0.15, n = Math.round(E / s);
     for (let i = 0; i < n; i++) {
       const zHi = i === 0 ? 34 : zAt(i * s), zLo = i === n - 1 ? -H - 1 : zAt((i + 1) * s), top = i === n - 1 ? E : (i + 0.5) * s + 0.02;
-      const b = k.solid(-H - 1, 0, zLo, H + 1, top, zHi, { shadow: false }); b.ground = true;
+      CEL.cut([-H - 1, zLo, H + 1, zHi], CEL.HOLES, (a, b, c, d) => { k.solid(a, 0, b, c, top, d, { shadow: false }).ground = true; });
     }
-    for (const r of [MAIN, KITCH, TERR]) { const b = k.solid(r[0], 0, r[1], r[2], F0, r[3], { shadow: false }); b.ground = true; }
+    for (const r of [MAIN, KITCH, TERR]) CEL.cut(r, CEL.HOLES, (a, b, c, d) => { k.solid(a, 0, b, c, F0, d, { shadow: false }).ground = true; });
+    CEL.clearCellar(); CEL.digSolids(k);
   }
   const edge = (x, z) => Math.max(0, Math.abs(x) - H, Math.abs(z) - H);
   const hill = (x, z) => { const e = edge(x, z), nn = fbm(((x * 0.013) % 1 + 1) % 1, ((z * 0.013) % 1 + 1) % 1, 3, 3); return hz(clamp(z, -60, 60)) + e * (0.35 + nn * 0.4) + (e > 0 ? nn * 4 * Math.min(1, e / 20) : 0); };
-  heightfield(k, 'm_turf', -H, -H, H, H, 1, (x, z) => hz(z) + (houseFloor(x, z) ? -0.05 : 0), (x, z) => { const nn = fbm(((x * 0.05) % 1 + 1) % 1, ((z * 0.05) % 1 + 1) % 1, 3, 3), q = 1.15 + nn * 1.1; return [q * 0.96, q * 1.06, q * 0.9]; });
+  heightfield(k, 'm_turf', -H, -H, H, H, 1, (x, z) => hz(z) + (houseFloor(x, z) ? -0.05 : 0), (x, z) => { const nn = fbm(((x * 0.05) % 1 + 1) % 1, ((z * 0.05) % 1 + 1) % 1, 3, 3), q = 1.15 + nn * 1.1; return [q * 0.96, q * 1.06, q * 0.9]; }, (x, z) => inR([-18, -26, 18, -8], x, z) || inR([-26, -26, -18, -14], x, z) || inR([-16, -28, -10, -26], x, z));   // (none under the house: the cellar's there; nor over the cellar steps)
   for (const [x0, z0, x1, z1] of [[-130, -130, 130, -H], [-130, H, 130, 130], [-130, -H, -H, H], [H, -H, 130, H]]) heightfield(k, 'm_turf', x0, z0, x1, z1, 6, hill, () => 0.7);
   // the drive, its ruts and its puddles; the forecourt's gravel round a fountain
   strip(k, 'm_mud', DRIVE, 4.2, 1, 0.03, 0.6, 0.15);
@@ -836,7 +842,7 @@ function build(k) {
   // rough grass: tufts of blades on the lawn, thick by the drive, the lamps and the house
   {
     const B = k.bucket('m_turf'), inDrive = (x, z, w) => { for (let i = 0; i + 1 < DRIVE.length; i++) { const [a, b] = [DRIVE[i], DRIVE[i + 1]], dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1); if (Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < w) return true; } return false; };
-    const tuft = (x, z, s) => { if (inDrive(x, z, 2.2) || houseFloor(x, z) || inR([-18.4, -8, 18.4, -6.5], x, z) || Math.hypot(x / 1.25, (z + 0.8) / 0.82) < 8.5 || Math.abs(z - 36) < 0.5) return; const y = groundAt(x, z) - 0.02; for (let i = 0; i < 4; i++) { const a = k.rand(0, TAU), h = s * k.rand(0.16, 0.34), w = 0.022, lx = Math.cos(a) * h * 0.45, lz = Math.sin(a) * h * 0.45, ox = k.rand(-0.09, 0.09), oz = k.rand(-0.09, 0.09), px = -Math.sin(a) * w, pz = Math.cos(a) * w, q = k.rand(1.6, 2.7), b = B.n; B.v(x + ox - px, y, z + oz - pz, 0, 1, 0, 0.1, 0.1, [q * 0.5, q * 0.55, q * 0.4]); B.v(x + ox + px, y, z + oz + pz, 0, 1, 0, 0.13, 0.1, [q * 0.5, q * 0.55, q * 0.4]); B.v(x + ox + lx, y + h, z + oz + lz, 0, 1, 0, 0.12, 0.2, [q * 0.95, q, q * 0.7]); B.I.push(b, b + 1, b + 2, b, b + 2, b + 1); } };
+    const tuft = (x, z, s) => { if (inDrive(x, z, 2.2) || clearOf(x, z) || houseFloor(x, z) || inR([-16.2, -28.1, -10.4, -26], x, z) || inR([-18.4, -8, 18.4, -6.5], x, z) || Math.hypot(x / 1.25, (z + 0.8) / 0.82) < 8.5 || Math.abs(z - 36) < 0.5) return; const y = groundAt(x, z) - 0.02; for (let i = 0; i < 4; i++) { const a = k.rand(0, TAU), h = s * k.rand(0.16, 0.34), w = 0.022, lx = Math.cos(a) * h * 0.45, lz = Math.sin(a) * h * 0.45, ox = k.rand(-0.09, 0.09), oz = k.rand(-0.09, 0.09), px = -Math.sin(a) * w, pz = Math.cos(a) * w, q = k.rand(1.6, 2.7), b = B.n; B.v(x + ox - px, y, z + oz - pz, 0, 1, 0, 0.1, 0.1, [q * 0.5, q * 0.55, q * 0.4]); B.v(x + ox + px, y, z + oz + pz, 0, 1, 0, 0.13, 0.1, [q * 0.5, q * 0.55, q * 0.4]); B.v(x + ox + lx, y + h, z + oz + lz, 0, 1, 0, 0.12, 0.2, [q * 0.95, q, q * 0.7]); B.I.push(b, b + 1, b + 2, b, b + 2, b + 1); } };
     for (let i = 0; i + 1 < DRIVE.length; i++) for (let q = 0; q < 90; q++) { const t = k.rand(), e = k.rand() < 0.5 ? -1 : 1, [a, b] = [DRIVE[i], DRIVE[i + 1]], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), o = e * (2.2 + Math.pow(k.rand(), 1.6) * 3.4); tuft(a[0] + dx * t - dz / l * o, a[1] + dz * t + dx / l * o, 1); }
     for (let q = 0; q < 260; q++) { const a = k.rand(0, TAU), d = 1 + Math.pow(k.rand(), 2) * 0.6; tuft(Math.cos(a) * 10.9 * d, -0.8 + Math.sin(a) * 7.2 * d, 1.1); }
     for (let q = 0; q < 220; q++) tuft(k.rand(-30, 30), k.rand(-5, 32), 1.2);
@@ -844,7 +850,7 @@ function build(k) {
   // trees: old oaks and dark pines over the whole hillside, kept off the drive and the house
   {
     const nearDrive = (x, z) => { for (let i = 0; i + 1 < DRIVE.length; i++) { const [a, b] = [DRIVE[i], DRIVE[i + 1]], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz, t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1); if (Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < 4.2) return true; } return false; };
-    const clear = (x, z) => nearDrive(x, z) || inR([-31, -34, 22, 6], x, z) || Math.hypot(x, z - 38.6) < 4 || Math.abs(z - 36) < 1.8 || Math.hypot(x, z + 0.8) < 10;
+    const clear = (x, z) => nearDrive(x, z) || clearOf(x, z) || inR([-31, -34, 22, 6], x, z) || Math.hypot(x, z - 38.6) < 4 || Math.abs(z - 36) < 1.8 || Math.hypot(x, z + 0.8) < 10;
     for (let z = -H + 2; z < H - 1; z += 4.6) for (let x = -H + 2; x < H - 1; x += 4.6) {
       const px = x + R(-1.6, 1.6), pz = z + R(-1.6, 1.6); if (clear(px, pz) || k.rand() < 0.42) continue;
       tree(k, px, pz, R(0.8, 1.2), k.rand() < 0.55 ? 'pine' : 'oak');
@@ -876,6 +882,9 @@ function build(k) {
   // the kitchen wing (one storey)
   ext('x', -14, -26, -18, F0, KIT_TOP, 1, ROOM.kitchen, [win(-22, 1.2, F0 + 1.0, F0 + 2.8)], { curtain: false });
   ext('z', -26, -26, -14, F0, KIT_TOP, -1, ROOM.kitchen, [win(-18.55, 1.0, F0 + 1.0, F0 + 2.8), win(-23.5, 1.1, F0 + 1.0, F0 + 2.8), door(-20.5, 1.15, F0, 2.3, { style: 'plank', tint: 0x8a7a68, stone: true })], { curtain: false });
+  // the cellar stair, boxed off along the front of the kitchen, behind a plank door
+  int('x', -15.75, -23.6, -18.1, F0, KIT_TOP - 0.3, ROOM.kitchen, ROOM.kitchen, []);
+  int('z', -23.5, -15.65, -14.18, F0, KIT_TOP - 0.3, ROOM.kitchen, ROOM.kitchen, [door(-14.92, 1.0, F0, 2.1, { style: 'plank', tint: 0x8a7a68 })]);
   ext('x', -26, -26, -18, F0, KIT_TOP, -1, ROOM.kitchen, [win(-22, 1.2, F0 + 1.0, F0 + 2.8)], { curtain: false });
   ext('z', -18, -26, -14, KIT_TOP, KIT_TOP + 0.4, -1, ROOM.kitchen, []);   // (the main wall's outside face above the kitchen roof line is the floors above)
   // first floor (F1 .. F2)
@@ -939,7 +948,7 @@ function build(k) {
   const slab = (r, y, skip = []) => { const xs = [r[0], r[2]], zs = [r[1], r[3]]; for (const s of skip) { xs.push(s[0], s[2]); zs.push(s[1], s[3]); } const X = [...new Set(xs)].sort((a, b) => a - b), Z = [...new Set(zs)].sort((a, b) => a - b); for (let i = 0; i + 1 < X.length; i++) for (let j = 0; j + 1 < Z.length; j++) { const cx = (X[i] + X[i + 1]) / 2, cz = (Z[j] + Z[j + 1]) / 2; if (cx < r[0] || cx > r[2] || cz < r[1] || cz > r[3] || skip.some(s => inR(s, cx, cz))) continue; k.solid(X[i], y - 0.3, Z[j], X[i + 1], y, Z[j + 1]); } };
   const FOYER_VOID = [-6, -16, 6, -8], STAIR2 = [-4.7, -25.85, 1.5, -23.7], STAIR3 = [-5.1, -16.05, 1.0, -14.0];
   // F0
-  floor([-6, -20, 6, -8], F0, 'm_marble'); floor([-18, -17, -6, -8], F0, 'm_parquet'); floor([-18, -26, -6, -17], F0, 'm_parquet', [0.85, 0.75, 0.7]); floor([6, -26, 18, -8], F0, 'm_parquet', [1.05, 1.0, 0.95]); floor([-6, -26, 6, -20], F0, 'm_marble'); floor(KITCH, F0, 'm_flag', [1.6, 1.5, 1.4]);
+  floor([-6, -20, 6, -8], F0, 'm_marble'); floor([-18, -17, -6, -8], F0, 'm_parquet'); floor([-18, -26, -6, -17], F0, 'm_parquet', [0.85, 0.75, 0.7]); floor([6, -26, 18, -8], F0, 'm_parquet', [1.05, 1.0, 0.95]); floor([-6, -26, 6, -20], F0, 'm_marble'); floor(KITCH, F0, 'm_flag', [1.6, 1.5, 1.4], [[CEL.STAIR[0], CEL.STAIR[1], -18, -14]]);
   ceil([-18, -26, -6, -8], F1 - 0.3); ceil([6, -26, 18, -8], F1 - 0.3, [1.05, 1.02, 0.96]); ceil([-6, -26, 6, -16], F1 - 0.3);
   k.ceiling(KITCH[0], KITCH[1], KITCH[2], KITCH[3], 'm_plaster', { y: KIT_TOP - 0.3, tint: 0.85, step: 0.9 }); k.solid(KITCH[0], KIT_TOP - 0.3, KITCH[1], KITCH[2], KIT_TOP, KITCH[3]);
   // F1
@@ -1170,8 +1179,8 @@ function build(k) {
     table(k, -22, y, -20.5, 2.6, 1.1, 0.82, 0, 0xb8a080, { shadow: true });
     for (const [kind, x, z] of [['pot', -22.6, -20.4], ['pan', -21.5, -20.6], ['kettle', -25.4, -16.1], ['mug', -21.9, -20.2], ['bottle', -22.2, -20.8], ['bottle', -20.9, -20.3], ['plate', -21.2, -20.7]]) k.place(kind, x, kind === 'kettle' ? y + 0.94 : y + 0.82, z, k.rand(0, TAU));
     k.det.box('stone', 0xb8b4a8, 1.4, 0.3, 0.6, { x: -22, y: y + 0.82, z: -25.55, b: 0.02 }); k.det.box('stone', 0xa8a498, 1.2, 0.68, 0.5, { x: -22, y: y + 0.34, z: -25.55, b: 0.01 }); k.solid(-22.7, y, -25.85, -21.3, y + 1.0, -25.25);
-    k.det.box('wood2', 0x9a7a58, 2.5, 0.04, 0.3, { x: -19.95, y: y + 2.2, z: -14.35, b: 0.004 });
-    for (let i = 0; i < 6; i++) { const x = -20.95 + i * 0.4; k.det.cyl('chrome', 0xc87a48, 0.09 + (i % 3) * 0.02, 0.12, { x, y: y + 1.7 - (i % 2) * 0.1, z: -14.4, seg: 12 }); k.det.box('chrome', 0xc87a48, 0.02, 0.2, 0.02, { x, y: y + 1.9 - (i % 2) * 0.05, z: -14.4, b: 0 }); }
+    k.det.box('wood2', 0x9a7a58, 2.5, 0.04, 0.3, { x: -19.95, y: y + 2.2, z: -16.0, b: 0.004 });
+    for (let i = 0; i < 6; i++) { const x = -20.95 + i * 0.4; k.det.cyl('chrome', 0xc87a48, 0.09 + (i % 3) * 0.02, 0.12, { x, y: y + 1.7 - (i % 2) * 0.1, z: -16.05, seg: 12 }); const ph = 0.36 + (i % 2) * 0.1; k.det.box('chrome', 0xc87a48, 0.02, ph, 0.012, { x, y: y + 2.18 - ph / 2, z: -16.05 + 0.08 + (i % 3) * 0.02, b: 0 }); }
     dresser(k, -18.43, y, -24.2, -HP, 1.8); bench(k, -22, y, -19.62, 1.9); bench(k, -22, y, -21.38, 1.9);
     for (const z of [-17.1, -19.2, -21.4, -24.6]) k.det.box('wood2', 0x6a4a30, 7.64, 0.2, 0.17, { x: -22, y: KIT_TOP - 0.4, z, b: 0.012 });   // old oak beams
     for (const [x, z, c] of [[-24.6, -19.2, 0x6a8048], [-24.2, -19.2, 0x8a9058], [-23.8, -19.2, 0x7a6a8a], [-20.2, -19.2, 0x6a8048], [-19.8, -19.2, 0x9a8a50], [-23.9, -21.4, 0x7a8a50], [-20.4, -21.4, 0x8a9a5a]]) { const yy = KIT_TOP - 0.5; k.det.box('rope' in TM ? 'rope' : 'fabric', 0xb0a080, 0.008, 0.12, 0.008, { x, y: yy - 0.05, z, b: 0 }); for (let i = 0; i < 5; i++) { const a = i * 1.26; k.det.lathe('fabric', c, [[0.004, -0.42], [0.05, -0.36], [0.035, -0.2], [0.008, -0.02], [0, 0]], { x: x + Math.cos(a) * 0.028, y: yy - 0.1, z: z + Math.sin(a) * 0.028, rx: Math.sin(a) * 0.16, rz: -Math.cos(a) * 0.16, seg: 5 }); } }   // herbs drying
@@ -1181,6 +1190,10 @@ function build(k) {
     k.solid(-25.6, y, -25.72, -24.16, y + 0.75, -25.1, { shadow: false });
     for (const [x, z] of [[-22, -17.5], [-22, -23.5]]) { k.det.lathe('chrome', BRASS, [[0, -0.16], [0.02, -0.16], [0.18, -0.12], [0.15, -0.02], [0, 0]], { x, y: KIT_TOP - 0.7, z, seg: 10 }); k.det.box('plain', 0xffd8a0, 0.08, 0.1, 0.08, { x, y: KIT_TOP - 0.86, z, glow: 2.6 }); k.det.box('iron', 0x222222, 0.01, 0.4, 0.01, { x, y: KIT_TOP - 0.5, z, b: 0 }); k.lamp(x, KIT_TOP - 1.0, z, 0xffc880, 2.4, 7); }
   }
+
+  const shop = buildGarage(k, { wall, door, win, strip, disc, TM, OUT });   // the garage on the east lawn
+  CEL.buildCellar(k, { table, bench, candelabra, door, doorIn });   // the wine cellar under the dining room
+  k.lamp(-22.6, F0 + 2.3, -14.9, 0xffc880, 1.1, 4.5);
 
   // FIRST FLOOR: the gallery, corridors with sconces, the master bedroom, the study, two more bedrooms, the sitting room
   for (const e of [-1, 1]) { for (const x of [9.3, 15]) sconce(k, e * x, F1 + 2.1, -16.32, 0, -1, { power: 0.8, radius: 4.5 }); painting(k, e < 0 ? 4 : 3, e * 12, F1 + 1.9, -16.32, 0, -1, 0.9, 1.15); painting(k, e < 0 ? 10 : 11, e * 16.7, F1 + 1.9, -16.32, 0, -1, 0.9, 1.15); }
@@ -1278,7 +1291,7 @@ function build(k) {
   FX.rain = null;
   // the rain: the lights it shows up in (the lamps outside, the lit windows), the edges water runs off
   // and drips from, the two gutters that overflow, the puddles; and what the rain's sound needs to know
-  const outdoor = L => !inR(MAIN, L.x, L.z, -0.05) && !inR(KITCH, L.x, L.z, -0.05) && !inR(TOWER, L.x, L.z);
+  const outdoor = L => !inR(MAIN, L.x, L.z, -0.05) && !inR(KITCH, L.x, L.z, -0.05) && !inR(TOWER, L.x, L.z) && !inR(GAR, L.x, L.z, -0.05);
   FX.lamps = k.lamps.slice();
   const lights = k.lamps.filter(outdoor).map(L => ({ x: L.x, y: L.y, z: L.z, r: L.r, g: L.g, b: L.b, p: L.p * 0.5, R: Math.min(L.R, 9), mist: L.y > groundAt(L.x, L.z) + 1.2 }))
     .concat(WINS.filter(w => w.lit).map(w => ({ x: w.x, y: w.y, z: w.z, nx: w.nx, nz: w.nz, r: 1, g: 0.7, b: 0.42, p: 0.5 * w.w * w.h / 3, R: 4.2, win: true })));
@@ -1287,11 +1300,11 @@ function build(k) {
     [-5.3, -4.62, 5.3, -4.62, F0 + 4.45, E + 0.3, 70],                                           // the portico's front, onto the steps
     [-5.35, -7.9, -5.35, -4.7, F0 + 4.45, E, 20], [5.35, -7.9, 5.35, -4.7, F0 + 4.45, E, 20],
     [18.5, -26.4, 18.5, -7.6, EAVE, E, 60], [-18.5, -13.4, -18.5, -7.6, EAVE, E, 25],
-    [-18.4, -26.5, -10.4, -26.5, EAVE, E, 25], [-10.4, -26.5, 10.4, -26.5, EAVE, F0, 50], [10.4, -26.5, 18.4, -26.5, EAVE, E, 25],
-    [-26.5, -26.4, -26.5, -13.6, KY, E, 40],
+    [-18.4, -26.5, -16, -26.5, EAVE, E, 8], ...[0, 1, 2, 3, 4, 5, 6].map(i => [-16 + i * 0.56, -26.5, -15.44 + i * 0.56, -26.5, EAVE, CEL.wellY(-15.72 + i * 0.56 + 0.14), 2]), [-12.08, -26.5, -10.4, -26.5, EAVE, CEL.FL, 5], [-10.4, -26.5, 10.4, -26.5, EAVE, F0, 50], [10.4, -26.5, 18.4, -26.5, EAVE, E, 25],
+    [-26.5, -26.4, -26.5, -13.6, KY, E, 40], [GAR[0] - 0.3, GAR[3] + 0.5, GAR[2] + 0.3, GAR[3] + 0.5, GAR_E, E, 50], [GAR[0] - 0.3, GAR[1] - 0.5, GAR[2] + 0.3, GAR[1] - 0.5, GAR_E, E, 24],
   ];
   const pours = [[-18.35, -7.45, EAVE, E], [18.35, -7.45, EAVE, E], [-5.3, -4.6, F0 + 4.45, E + 0.3], [5.3, -4.6, F0 + 4.45, E + 0.3]];
-  FX.storm = new Storm({ group: k.group, roofs: [[-18.5, -26.5, 18.5, -7.5, EAVE + RISE + 1], [-26.5, -26.5, -17.5, -13.5, KIT_TOP + 2], [-5.4, -8.4, 5.4, -4.5, F0 + 5.5], [-3.5, -16.5, 3.5, -9.5, 26]], E, F0, terr: TERR,
+  FX.storm = new Storm({ group: k.group, roofs: [[-18.5, -26.5, 18.5, -7.5, EAVE + RISE + 1], [-26.5, -26.5, -17.5, -13.5, KIT_TOP + 2], [-5.4, -8.4, 5.4, -4.5, F0 + 5.5], [-3.5, -16.5, 3.5, -9.5, 26], [GAR[0] - 0.4, GAR[1] - 0.5, GAR[2] + 0.4, GAR[3] + 0.5, RIDGE + 0.3]], E, F0, terr: TERR, pit: CEL.WELL,
     lights, puddles: PUDDLES.slice(), edges, pours,
     sound: { windows: WINS.map(w => [w.x, w.y, w.z]), pours, drips: edges.map(e => [e[0], e[1], e[2], e[3], e[5]]), puddles: PUDDLES.slice(), F0, top: EAVE + RISE } });
   // what light the night gives (baked only, so after the rain has picked its lamps): the clouds' dull glow over
@@ -1299,6 +1312,7 @@ function build(k) {
   for (const [x, z] of [[-30, 32], [-15, 31], [13, 31], [29, 32], [-29, 18], [-15, 17], [1, 22], [14, 19], [29, 18], [-28, 4], [-14, 6], [14, 6], [28, 4], [-32, -12], [-32, -27], [25, -10], [25, -25], [-24, -35], [-8, -34.5], [8, -34.5], [22, -35]]) k.lamp(x, groundAt(x, z) + 6, z, 0x9cabc8, 26, 19);
   for (const a of [0.8, 2.9, 5.0]) k.lamp(Math.cos(a) * 1.5, E + 0.75, -0.6 + Math.sin(a) * 1.5, 0xffc080, 1.3, 4.5);
   for (const e of [-1, 1]) { k.lamp(e * 1.5, F0 + 5.35, -3.9, 0xffd0a0, 1.5, 4.2); k.lamp(e * 6.5, F0 + 1.4, -29.2, 0xa8b4d0, 1.1, 6.5); k.lamp(e * 2.7, E + 1.3, 2.3, 0xb8c4e0, 1.2, 6); }
+  FX.kit = k; FX.shop = shop;
   FX.fireSpots = [libFire, dinFire, balFire, masFire, stuFire, sitFire];
 }
 
@@ -1361,6 +1375,8 @@ function attach(ctx) {
   try { if (FX) FX.chunks = chunkKit(FX.group); } catch (e) { console.warn('manor chunks', e); }
   try { if (FX) wetMaterials(FX.group, findMat); } catch (e) { console.warn('manor wet', e); }
   try { if (FX) wetWalls(FX.group, findMat); } catch (e) { console.warn('manor wet walls', e); }
+  try { if (FX) FX.garage = new Garage(FX.kit, FX.group, FX.shop); } catch (e) { console.warn('manor garage', e); }
+  try { if (FX) { FX.wine = new CEL.Bottles(FX.group, FX.kit, ctx); FX.dark = null; } } catch (e) { console.warn('manor wine', e); }
   try {
     const out = sfx.bus?.(); if (!out || !FX?.storm) return;
     const ac = out.context;
@@ -1378,7 +1394,7 @@ function attach(ctx) {
 // list of triangles. (Ceilings go with the floor below them, floors with the room above.)
 const CHUNK_X = [-27, -15, -6.2, 6.2, 19], STAIR_SLICE = 2;   // (every stairwell is in the middle slice: the hall, the back stair, the tower stair)
 function chunkKit(group) {
-  const src = []; group.traverse(o => { if (o.isMesh && o.geometry.index && (o.name === 'kit:props' || (/^kit:m_(?!dress)/.test(o.name) && o.geometry.index.count > 24000))) src.push(o); });
+  const src = []; group.traverse(o => { if (o.isMesh && o.geometry.index && (o.name === 'kit:props' || (/^kit:m_(?!dress|brick|car|paver)/.test(o.name) && o.geometry.index.count > 24000))) src.push(o); });
   const out = [];
   for (const m of src) out.push(...chunkMesh(m, m.name === 'kit:props'));   // (the dressed stone stays whole: one draw)
   return out;
@@ -1396,8 +1412,10 @@ function chunkMesh(src, fine) {
     const tower = y >= EAVE + 0.2 && y < F3 + 3.7 && inR(TOWER, x, z, -0.1);
     const house = tower || (dIn > 0.1 && y > F0 - 0.4 && y < EAVE + 0.2);
     let key;
-    if (house) { let i = STAIR_SLICE; if (fine) { i = 0; while (i < CHUNK_X.length - 2 && x > CHUNK_X[i + 1]) i++; } key = floorOf(ky < -0.5 ? y - 0.6 : ky > 0.5 ? y - 0.3 : y - 0.45) * 8 + i; }   // (a wall belongs to the floor it stands on right up to the ceiling)
+    if (y < F0 - 0.02 && (inR(CEL.ROOM, x, z, 0.15) || inR(CEL.STAIR, x, z, 0.05)) && (z > -25.7 || y > 3.2)) key = 32;   // the cellar
+    else if (house) { let i = STAIR_SLICE; if (fine) { i = 0; while (i < CHUNK_X.length - 2 && x > CHUNK_X[i + 1]) i++; } key = floorOf(ky < -0.5 ? y - 0.6 : ky > 0.5 ? y - 0.3 : y - 0.45) * 8 + i; }   // (a wall belongs to the floor it stands on right up to the ceiling)
     else if (!fine) key = 100;
+    else if (inR(GAR, x, z, -0.3) && y > GF - 0.02 && y < RIDGE) key = 40;   // the garage's insides
     else if (inR(MAIN, x, z, 3) || inR(KITCH, x, z, 3)) key = 200 + (z > -17 ? 0 : 1) + (y > F1 + 0.3 && !inR(PORT, x, z, 1.5) ? 10 : 0);   // the house's outside: front and back halves, low and high
     else key = z < -7.4 ? 100 : 101 + (x < 0 ? 0 : 1);   // the grounds: behind the house, and the front left and right
     let L = lists.get(key); if (!L) lists.set(key, L = []); L.push(I[t], I[t + 1], I[t + 2]);
@@ -1421,15 +1439,40 @@ function chunkMesh(src, fine) {
 // above and below; not the trim high on the house's outside (you can't see your own walls from inside).
 // Outside: only the ground floor's, and only near enough to see in at the doors and windows.
 function showChunks(inside, fl, head) {
+  const D = cellarSeen(head), gseen = !D.down && !!FX.garage?.look(head, inside), ing = !D.down && !!FX.garage?.in;
+  if (FX.wine && (FX.wineOn !== (D.down || D.see) || (FX.wineT = (FX.wineT ?? 0) + 1) % 40 === 0)) FX.wine.seen(FX.wineOn = D.down || D.see);   // the racks, only when you could see them
+  if (ing !== !!FX.ing) { if (ing) { FX.ing = FX.group.children.filter(o => o.visible && HOUSE_IN.test(o.name) && !(FX.chunks ?? []).includes(o)); for (const o of FX.ing) o.visible = false; } else { for (const o of FX.ing) o.visible = true; FX.ing = null; } }   // the house's insides, not from the garage
   for (const m of FX.chunks ?? []) {
-    const u = m.userData, f = u.floor;
+    const u = m.userData, f = u.floor; if (f === 5) { m.visible = gseen; continue; }
+    if (D.down ? f !== 4 : f === 4) { m.visible = f === 4 ? D.see : f === 0 ? D.up : f < 0 && D.out && !u.high; continue; }
+    if (f === 4) { m.visible = true; continue; }
+    if (ing && f >= 0) { m.visible = false; continue; }
     m.visible = f < 0 ? !(inside && u.high) : inside ? f === fl || (Math.abs(f - fl) === 1 && u.slice === STAIR_SLICE) : f === 0 && m.geometry.boundingBox.distanceToPoint(head) < 14;
   }
 }
+// the cellar: drawn when you're in it, or could look down into it; and from down there, only what its two doors let you see
+const nearDoor = (x, z, y) => DOORS?.list?.find(d => Math.hypot(d.x - x, d.z - z) < 0.9 && Math.abs(d.y - y) < 0.5);
+const HOUSE_IN = /^(piano|manor:(fires|curtain)|kit:(m_damask|m_parquet|m_oak|m_rug|m_runner|m_marble|m_art|m_carpet|m_tile))/;
+const CS = { down: false, see: true, up: true, out: true };
+function cellarSeen(h) {
+  const a = FX.kdoor ??= nearDoor(-23.5, -15.4, F0), b = FX.cdoor ??= nearDoor(-11.3, -25.75, CEL.FL), openK = !a || Math.abs(a.a) > 0.015, openC = !b || Math.abs(b.a) > 0.015;
+  CS.down = CEL.below(h); const stair = h.x > -23.6 && h.x < -17.6 && h.z > -15.75 && h.z < -14;
+  CS.up = stair || h.x < -13 && h.z > -17.5; CS.out = openC && h.z < -14 || inR(CEL.PASS, h.x, h.z, 0.1) || stair && h.y > F0 - 0.6;
+  CS.see = openK && inR(KITCH, h.x, h.z, 0.1) && h.y < KIT_TOP || openC && h.z < -25.8 && h.x < -4 && h.x > -24 && h.y < F0 + 3 || stair;
+  if (!CS.down && inR(CEL.WELL, h.x, h.z, 0.4) && openC) CS.see = true;
+  // everything else of the house and grounds, out of sight from down here
+  const dark = CS.down && !CS.out, M = FX.brick ??= FX.group.children.filter(o => o.name === 'kit:m_brick'); for (const m of M) m.visible = CS.down || CS.see;
+  if (dark !== !!FX.dark) {
+    if (dark) { FX.dark = FX.group.children.filter(o => o.visible && !KEEP.test(o.name) && !(FX.chunks ?? []).includes(o)); for (const o of FX.dark) o.visible = false; }
+    else { for (const o of FX.dark) o.visible = true; FX.dark = null; }
+  }
+  return CS;
+}
+const KEEP = /^(kit:(m_brick|m_flag|m_plaster|props|decal|halo|doors:plank|m_pane)|manor:(wine|fires)|items:)/;
 // which floor you're on, and are you indoors
-const floorOf = y => y < F1 - 0.5 ? 0 : y < F2 - 0.5 ? 1 : y < F3 - 0.5 ? 2 : 3;
+const floorOf = y => y < F0 - 1.2 ? 0 : y < F1 - 0.5 ? 0 : y < F2 - 0.5 ? 1 : y < F3 - 0.5 ? 2 : 3;
 function insideAt(p) {
-  const y = p.y - 1.5;
+  const y = p.y - 1.5; if (CEL.below(p) || inGarage(p) && y < 6.4) return 1;
   if (inR(MAIN, p.x, p.z, -0.1) && y > F0 - 0.6) return 1;
   if (inR(KITCH, p.x, p.z, -0.1) && y > F0 - 0.6) return 1;
   if (inR(TOWER, p.x, p.z) && y > EAVE) return 1;
@@ -1438,6 +1481,8 @@ function insideAt(p) {
 }
 // walls between you and something on a floor: counted along the line in the plan
 function wallsBetween(a, b) {
+  const la = CEL.below(a), lb = CEL.below(b); if (la && lb) return 0.2 * (Math.abs(a.z - b.z) > 3.6) + (inR(CEL.STAIR, a.x, a.z) !== inR(CEL.STAIR, b.x, b.z) ? 0.2 : 0);
+  if (la !== lb) { const u = la ? b : a, s = la ? a : b; return inR(CEL.STAIR, s.x, s.z) && inR(KITCH, u.x, u.z) ? 1 : CEL.inWell(u.x, u.z) ? 1 : 2.4; }   // (a floor between, or a door)
   let n = 0; const fa = floorOf(a.y - 1.5), Y = [F0, F1, F2, F3][fa] + 1.2;
   for (const w of WALLS) {
     if (Y < w.y0 || Y > w.y1) continue;
@@ -1460,8 +1505,9 @@ function frame(t, dt) {
   const port = inR(PORT, head.x, head.z, 0.2) && head.y - 1.5 > F0 - 0.6 ? 1 : 0;
   const pix = CTX.inVR?.() ? 0.0011 : 2 * Math.tan((cam?.fov ?? 70) * PI / 360) / Math.max(300, innerHeight * Math.min(2, devicePixelRatio || 1));
   FX.storm.update(dt, { head, yaw, inside, port, pix, master: 1 });
-  FX.trees?.update(t, FX.storm.gust);
-  showChunks(inside > 0.5, floorOf(head.y - 1.5), head);
+  if (!FX.dark) FX.trees?.update(t, FX.storm.gust); FX.wine?.update(dt, head);
+  if (DOORS?.list?.length && FX.rings !== DOORS.list) { FX.rings = DOORS.list; ringHandles(DOORS); }
+  FX.garage?.doors(DOORS); showChunks(inside > 0.5 && !inGarage(head), floorOf(head.y - 1.5), head);
   HOUSE.frame(dt); GUARDS.frame(dt);
   PIANO?.update(dt, { hands: CTX.hands?.(), camera: cam, inVR: CTX.inVR?.(), paused: CTX.isPaused?.(), walls: inside > 0.5 ? wallsBetween(head, PIANO.pos) + Math.abs(floorOf(head.y - 1.5)) * 1.5 : 3 });
   // the lightning lights the world outside (and comes in at the windows)
@@ -1482,7 +1528,7 @@ function frame(t, dt) {
   if (FX.disc) FX.disc.rotation.z -= dt * 8.17;   // 78 turns a minute
   if (AUD) {
     const L = { x: head.x, y: head.y, z: head.z };
-    const fl = Math.abs(floorOf(head.y - 1.5) - 0);
+    const fl = CEL.below(head) ? 1.2 : Math.abs(floorOf(head.y - 1.5) - 0);
     AUD.gram.update(dt, { pos: GRAM, listener: L, yaw, inside: inside > 0.5 ? 1 : 0, walls: wallsBetween(head, GRAM), floors: inside > 0.5 ? fl : 0 });
     AUD.house.update(dt, L, p => inside > 0.5 ? wallsBetween(head, p) + Math.abs(floorOf(head.y - 1.5) - floorOf(p.y)) * 1.5 : 3);
     sfx.reverb?.(inside > 0.5 ? INDOOR_VERB : OUTDOOR_VERB);

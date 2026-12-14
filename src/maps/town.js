@@ -6,8 +6,8 @@
 // Burnt-out cars, a flipped wreck, leaning lamp posts and power poles with sagging lines, a
 // snapped one, bins tipped over, barrels, weeds, and the road closed off with barriers and
 // chain-link at both ends. Dusty brown haze, a low sun. 44 x 44 m; all built here with the map kit.
-import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, owall, frame, glass, boards, flatRoof, doorLeaf, surf, pole, skyLamp, sky, chainLink, signs, motes, panes, farBlock } from './og_b.js?v=62';
-import { noise2 } from '../props.js?v=62';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, owall, frame, glass, boards, flatRoof, doorLeaf, surf, pole, skyLamp, sky, chainLink, signs, motes, panes, farBlock } from './og_b.js?v=63';
+import { noise2 } from '../props.js?v=63';
 
 const H = 22;
 const STORE = [-17, -14, -8.2, -4], RUIN = [-17, -2, -8.2, 6], LAUNDRY = [-17, 15, -8.2, 22], HARDWARE = [-17, -22, -8.2, -15.5];

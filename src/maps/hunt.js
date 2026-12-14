@@ -6,9 +6,9 @@
 // apple tree the deer love, and on the east edge a shooting house up on legs with a stair.
 // No people here: only the deer (src/deer.js). 60 x 60 m, built with the map kit.
 import * as THREE from '../../vendor/three.module.js';
-import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, trunk, conifer, shrub, tuft, rock, owall, roof, doorLeaf, skyLamp, sky, signs } from './og_b.js?v=62';
-import { Herd } from '../deer.js?v=62';
-import { Pelts } from '../pelt.js?v=62';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, trunk, conifer, shrub, tuft, rock, owall, roof, doorLeaf, skyLamp, sky, signs } from './og_b.js?v=63';
+import { Herd } from '../deer.js?v=63';
+import { Pelts } from '../pelt.js?v=63';
 
 const H = 30;
 const START = [-3, 21, 0];
@@ -441,6 +441,7 @@ export default {
   peaceful: true,   // (no dummies, no survival waves: only the deer)
   tools: ['sniper', 'lever', 'shotgun', 'hunter', 'knife'],
   herd, pelts,
+  clean() { herd.clean(); },   // [mem]
   attach(ctx) { pelts.attach(ctx); pelts.on = ctx.S?.skinning !== false; },
   grabAt: p => pelts.grabAt(p), grabRay: (o, d) => pelts.grabRay(o, d),
   shot: { pos: [-1.5, 2.2, 17.5], look: [6, 1.2, -8] },

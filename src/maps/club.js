@@ -677,7 +677,7 @@ export default {
       { x0: 19.86, z0: -21, x1: 20.82, z1: -9, top: 1.07, floor: 0, face: FACE.px, board: { at: [X1 - 0.06, 3.05, -15.05], w: 3.0, h: 1.5, face: FACE.nx, rects: i => { const c = i < 4 ? 0.04 : 0.515, y = (72 + (i % 4) * 44) / 256; return [c, y - 0.08, c + 0.455, y + 0.08]; } } },
       { x0: 21.19, z0: -19, x1: 21.91, z1: -10, top: UP + 1.07, floor: UP, face: FACE.px },
     ],
-    wallet: true, charm: false, floor: [3, -20.8, 17, -8],
+    wallet: true, charm: true, floor: [3, -20.8, 17, -8],
     // where people lose cash: down the sofas, by the sinks, along the bar, on the floor
     cash: [[-13.1, 0.012, 5.1], [-10.2, 0.012, 9.0], [-2.95, 0.012, 6.4], [16.6, 0.012, -7.4], [2.5, 0.012, -20.4], [-12.6, 0.012, -4.1], [-8.0, 0.012, -5.2], [-6.4, 0.012, 1.6], [12.2, 0.012, 2.4], [18.9, 0.012, -22.2], [1.0, 0.012, -9.2], [17.9, UP + 0.012, -20.8], [-6.6, UP + 0.012, -4.2], [-11.4, UP + 0.012, -2.6], [6.0, UP + 0.012, -5.2], [20.1, UP + 0.012, -9.2]],
     sick: RESTROOMS.flatMap(r => r.stalls.map(([x, z, yaw]) => ({ x, z, yaw: yaw + PI, y: r.y }))),

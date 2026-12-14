@@ -6,7 +6,7 @@
 // an archery range, the swing set, and the gravel lot by the gate with the van's headlights on.
 // 44 x 44 m, open sky (particle ceiling 8 m). Everything is built here with the map kit: ground,
 // lake and trees are written straight into the kit's baked buckets; moonlight is one far lamp.
-import { leafSpec } from '../doors.js?v=62';
+import { leafSpec } from '../doors.js?v=63';
 const PI = Math.PI, TAU = PI * 2, H = 22;
 const TOOLS = ['hammer', 'wrench', 'adjwrench', 'screwdriver', 'phillips', 'pliers', 'tapemeasure', 'utilityknife', 'clamp', 'level', 'handsaw', 'mallet', 'file', 'paintbrush', 'ducttape'];
 const POWER = ['drill', 'impact', 'grinder', 'circsaw', 'jigsaw', 'recipsaw', 'nailgun', 'battery'];

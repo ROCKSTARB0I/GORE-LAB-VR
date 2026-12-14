@@ -8,7 +8,7 @@
 //   const rf = new RainFX({ group, roofs, E, F0, terr, lights, puddles, edges, pours });
 //   rf.update(dt, { head, flash, pix });    wetMaterials(group)  (once the map kit has made them)
 import * as THREE from '../../vendor/three.module.js';
-import { rng } from '../props.js?v=62';
+import { rng } from '../props.js?v=63';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const NL = 12;   // lights the rain and the wet ground see at once (the nearest/brightest)
@@ -21,7 +21,7 @@ const U = {
   uLC: { value: Array.from({ length: NL }, () => new THREE.Vector3()) },
   uAmb: { value: new THREE.Vector3(0.24, 0.27, 0.34) },
   uRect: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uTop: { value: Array(6).fill(-99) },
-  uE: { value: 3 }, uF0: { value: 3.45 }, uTerr: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uE: { value: 3 }, uF0: { value: 3.45 }, uTerr: { value: new THREE.Vector4(0, 0, 0, 0) }, uPit: { value: new THREE.Vector4(0, 0, 0, 0) },
   uPud: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 };
 export const RAIN_UNIFORMS = U;
@@ -29,10 +29,10 @@ export const RAIN_UNIFORMS = U;
 const COMMON = `
 uniform float uTime; uniform vec3 uCam; uniform float uFlash; uniform vec2 uWind; uniform vec2 uWOff; uniform float uPix;
 uniform vec4 uLP[${NL}]; uniform vec3 uLC[${NL}]; uniform vec3 uAmb;
-uniform vec4 uRect[6]; uniform float uTop[6]; uniform float uE; uniform float uF0; uniform vec4 uTerr;
+uniform vec4 uRect[6]; uniform float uTop[6]; uniform float uE; uniform float uF0; uniform vec4 uTerr; uniform vec4 uPit;
 const vec3 FLASHC = vec3(0.62, 0.68, 0.9);
 float rHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float rGround(vec2 q){ float g = uE * (1.0 - smoothstep(4.0, 34.0, q.y)); if (q.x > uTerr.x && q.x < uTerr.z && q.y > uTerr.y && q.y < uTerr.w) g = uF0; return g; }
+float rGround(vec2 q){ float g = uE * (1.0 - smoothstep(4.0, 34.0, q.y)); if (q.x > uTerr.x && q.x < uTerr.z && q.y > uTerr.y && q.y < uTerr.w) g = uF0; if (q.x > uPit.x && q.x < uPit.z && q.y > uPit.y && q.y < uPit.w) g = max(0.2, uE - (floor((q.x - uPit.x) / 0.28) + 1.0) * 0.2); return g; }   // (uPit: the steps down to the cellar)
 bool rCovered(vec3 q){ for (int i = 0; i < 6; i++) { vec4 R = uRect[i]; if (q.x > R.x && q.x < R.z && q.z > R.y && q.z < R.w && q.y < uTop[i]) return true; } return false; }
 // light on a drop at p seen along V (camera -> p): lamps with falloff, much brighter when the lamp is behind the drop
 vec3 rLight(vec3 p, vec3 V){
@@ -233,7 +233,7 @@ export class RainFX {
     const roofs = o.roofs ?? [];
     for (let i = 0; i < 6; i++) { const q = roofs[i]; U.uRect.value[i].set(q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 0); U.uTop.value[i] = q ? q[4] : -99; }
     U.uE.value = o.E ?? 0; U.uF0.value = o.F0 ?? 0;
-    if (o.terr) U.uTerr.value.set(...o.terr); else U.uTerr.value.set(0, 0, 0, 0);
+    if (o.terr) U.uTerr.value.set(...o.terr); else U.uTerr.value.set(0, 0, 0, 0); U.uPit.value.set(...(o.pit ?? [0, 0, 0, 0]));
     (o.puddles ?? []).slice(0, 24).forEach((p, i) => U.uPud.value[i].set(p[0], p[1], p[2], p[3]));
     for (let i = (o.puddles ?? []).length; i < 24; i++) U.uPud.value[i].set(0, 0, 0, 0);
     this.lights = (o.lights ?? []).map(L => { const m = (L.r + L.g + L.b) / 3 * 0.42, q = 0.58; return { ...L, r: L.r * q + m, g: L.g * q + m, b: L.b * q + m }; });   // (water takes the lamp's light but not all of its orange)
@@ -321,7 +321,7 @@ float ripples(vec2 xz, float sc, float sp){
 const WET_MAIN = `
 {
   float wet = uWet;
-  if (rCovered(vWP + vec3(0.0, 0.3, 0.0))) wet *= 0.12;
+  if (rCovered(vWP + vec3(0.0, 0.3, 0.0))) wet *= vWP.y < uE - 0.3 && vWP.z > -26.0 ? 0.0 : 0.12;   // (bone dry down in the cellar)
   outgoingLight *= 1.0 - 0.3 * wet;
   vec3 V = normalize(vWP - cameraPosition);
   float rip = 0.0;

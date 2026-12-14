@@ -11,9 +11,9 @@
 // Nobody speaks: LINES is a list for someone to record, and nothing plays it. The whole lot starts again
 // with the map. main.js: the [manor] lines (guardIO, d.sentry).
 import * as THREE from '../../vendor/three.module.js';
-import { PB } from '../props.js?v=62';
-import { Nav } from './manor_nav.js?v=62';
-import { Sew, hw, hd, zf, css, canvas, toTex, grain, wrapTrunk, agedFace, fist, pmat } from './manor_people.js?v=62';
+import { PB } from '../props.js?v=63';
+import { Nav } from './manor_nav.js?v=63';
+import { Sew, hw, hd, zf, css, canvas, toTex, grain, wrapTrunk, agedFace, fist, pmat } from './manor_people.js?v=63';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2, HP = PI / 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -82,13 +82,13 @@ function trunk(kind) {
   }
   return TEX[kind] = wrapTrunk(front, back);
 }
-function sleeve(kind) {
-  const key = 'sl' + kind; if (TEX[key]) return TEX[key];
+function sleeve(kind, top = false) {   // (top: above the elbow, no cuff or buttons)
+  const key = (top ? 'su' : 'sl') + kind; if (TEX[key]) return TEX[key];
   const K = KIT[kind], coat = kind === 'coat', W = 256, H = 512, c = canvas(W, H), g = c.getContext('2d'), V = v => H - v * H; g.fillStyle = css(K.cloth); g.fillRect(0, 0, W, H);
   for (let i = 0; i < 7; i++) { g.save(); g.filter = 'blur(5px)'; g.strokeStyle = i & 1 ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.07)'; g.lineWidth = 8; g.beginPath(); const y = V(0.22 + i * 0.06); g.moveTo(0, y + 8); g.bezierCurveTo(W * 0.3, y - 16, W * 0.6, y + 18, W, y - 6); g.stroke(); g.restore(); }
   if (kind === 'navy') for (let x = 4; x < W; x += 18) { g.fillStyle = 'rgba(170,185,215,.10)'; g.fillRect(x, 0, 2, H); }
-  for (let i = 0; i < (coat ? 2 : 3); i++) { g.fillStyle = '#121216'; g.beginPath(); g.arc(W * 0.08, V(0.69 - i * 0.03), coat ? 7 : 5, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.arc(W * 0.08 - 1.5, V(0.69 - i * 0.03) - 1.5, 1.6, 0, TAU); g.fill(); }
-  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, V(0.722), W, 5); if (!coat) { g.fillStyle = css(K.shirt); g.fillRect(0, 0, W, V(0.728)); } grain(g, W, H, 0.05, 6000); return TEX[key] = toTex(c);
+  for (let i = 0; i < (top ? 0 : coat ? 2 : 3); i++) { g.fillStyle = '#121216'; g.beginPath(); g.arc(W * 0.08, V(0.69 - i * 0.03), coat ? 7 : 5, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.arc(W * 0.08 - 1.5, V(0.69 - i * 0.03) - 1.5, 1.6, 0, TAU); g.fill(); }
+  if (!top) { g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, V(0.722), W, 5); } if (!coat && !top) { g.fillStyle = css(K.shirt); g.fillRect(0, 0, W, V(0.728)); } grain(g, W, H, 0.05, 6000); return TEX[key] = toTex(c);
 }
 function trouser(kind) {
   const key = 'tr' + kind; if (TEX[key]) return TEX[key];
@@ -111,8 +111,8 @@ function trimmings(kind) {
   // the tie: the knot, then the blade of it down into the jacket
   s.sheet([[0.33, 0.012, 0.07], [0.322, 0.0185, 0.079], [0.302, 0.012, 0.082], [0.296, 0.0115, 0.081]].map(([y, w, z]) => [-1, -0.5, 0, 0.5, 1].map(q => [q * w, y, z + 0.005 * (1 - q * q)])), K.tie, (i, j) => [0.8, 1.2, 1.35, 1.1, 0.8][j]);
   const tb = coat ? 0.11 : 0.0, tr = []; for (let i = 0; i <= 8; i++) { const y = 0.296 - (0.296 - tb) * i / 8, w = 0.011 + 0.02 * (i / 8); tr.push([-1, -0.5, 0, 0.5, 1].map(q => [q * w, y, Math.max(zf(q * w, y, 0.004), 0.08 * (i < 1 ? 1 : 0)) + 0.005 * (1 - q * q)])); } s.sheet(tr, K.tie, (i, j) => [0.7, 1.05, 1.3, 1.05, 0.7][j] + (Math.abs((i * 2 + j) % 5) < 1 ? 0.25 : 0));
-  // the sling: over the left shoulder, across the chest and the back, to the right hip
-  for (const back of [0, 1]) { const R = []; for (let i = 0; i <= 14; i++) { const t = i / 14, x = -0.115 + 0.25 * t, y = 0.285 - 0.4 * t, o = 0.017 * Math.min(1, (1 - t) * 4 + 0.2), z = zf(Math.min(0.175, Math.abs(x)), y, o), zz = back ? -z : z, dx = 0.0135 * 0.84, dy = 0.0135 * 0.54; R.push([[x - dx, y - dy, zz - Math.sign(zz) * 0.003], [x, y, zz], [x + dx, y + dy, zz - Math.sign(zz) * 0.003]]); } s.sheet(R, 0x15161a, (i, j) => [0.8, 1.3, 0.8][j]); }
+  // the sling: over the left shoulder, across the chest and the back, to the right hip (the rest of it, down to the gun itself, moves: see sling())
+  for (const back of [1]) { const R = []; for (let i = 0; i <= 14; i++) { const t = i / 14, x = -0.115 + (back ? 0.3 : 0.015) * t, y = 0.285 - (back ? 0.325 : 0.023) * t, o = 0.017, z = back && t === 1 ? 0.001 : zf(Math.min(0.175, Math.abs(x)), y, o), zz = back ? -z : z, dx = 0.0135 * 0.84, dy = 0.0135 * 0.54; R.push([[x - dx, y - dy, zz - Math.sign(zz) * 0.003], [x, y, zz], [x + dx, y + dy, zz - Math.sign(zz) * 0.003]]); } s.sheet(R, 0x15161a, (i, j) => [0.8, 1.3, 0.8][j]); }
   s.sheet([[[-0.128, 0.278, 0.07], [-0.1, 0.293, 0.07]], [[-0.13, 0.3, 0], [-0.102, 0.312, 0]], [[-0.128, 0.278, -0.07], [-0.1, 0.293, -0.07]]], 0x15161a);
   // the radio at the back of the left hip, its curly lead round to a button microphone on the lapel
   const rx = -0.178, rz = -0.05; cube(s, rx, -0.2, rz, 0.032, 0.1, 0.055, 0x1c1d20); cube(s, rx - 0.004, -0.15, rz, 0.026, 0.012, 0.04, 0x2a2b2f); s.tube([[rx, -0.15, rz - 0.018], [rx, -0.06, rz - 0.02]], 0.0045, 0x111214, 5); s.blob(rx - 0.017, -0.18, rz + 0.012, 0.003, 0.004, 0.004, 0x40c060, 5, 3);
@@ -130,18 +130,28 @@ function skirt() {
 const earpiece = () => GEO.ear ??= (() => { const s = new Sew(); s.blob(0, 0, 0, 0.005, 0.007, 0.007, 0xd8cfc0, 6, 4); const p = []; for (let i = 0; i <= 44; i++) { const t = i / 44, a = t * 46, r = t < 0.12 ? 0 : 0.0034; p.push([0.003 - 0.062 * t ** 1.3 + Math.cos(a) * r, 0.002 - 0.118 * t + (t < 0.12 ? 0.014 * Math.sin(t / 0.12 * PI) : 0), -0.008 - 0.052 * t ** 0.6 + Math.sin(a) * r]); } s.tube(p, 0.0013, 0xe6e2da, 4); return s.done(); })();
 const torchGeo = () => GEO.torch ??= (() => { const b = new PB(); b.rod('iron', 0x1b1c1f, 0.0115, 0.13, { z: -0.02, ry: HP, seg: 10 }); b.cyl('iron', 0x232428, 0.0165, 0.035, { z: 0.06, rx: HP, c: true, seg: 12 }); b.cyl('plain', 0xfff4d8, 0.0138, 0.003, { z: 0.079, rx: HP, c: true, seg: 12, glow: 3 }); return b.done(); })();
 // the beam in the wet air: bright at the glass, gone by the far end (added light, so black is nothing)
+let BEAM = null; const beamMat = () => BEAM ??= new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+  vertexShader: 'varying float vZ, vE, vD; void main(){ vZ = position.z; vec4 p = modelViewMatrix * vec4(position, 1.0); vec3 c = (modelViewMatrix * vec4(0.0, 0.0, position.z, 1.0)).xyz, n = normalize(p.xyz - c), v = normalize(-p.xyz), ax = normalize((modelViewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz); vec3 q = normalize(v - ax * dot(v, ax) + vec3(1e-5)); vE = dot(n, q); vD = -p.z; gl_Position = projectionMatrix * p; }',
+  fragmentShader: 'varying float vZ, vE, vD; void main(){ float e = clamp(vE, 0.0, 1.0), k = (0.22 * exp(-vZ * 9.0) + 0.085 * exp(-vZ * 2.6)) * (1.0 - smoothstep(0.55, 1.0, vZ)) * e * e * e * smoothstep(0.15, 0.9, vD); gl_FragColor = vec4(vec3(1.0, 0.94, 0.8) * k, 1.0); }' });
 const beamGeo = () => GEO.beam ??= (() => { const P = [], C = [], I = [], n = 14, Z = [[0, 0.013, 0.1], [0.1, 0.033, 0.045], [0.3, 0.09, 0.021], [0.6, 0.19, 0.009], [1, 0.31, 0]]; for (const [z, r, k] of Z) for (let i = 0; i <= n; i++) { const a = i / n * TAU; P.push(Math.cos(a) * r, Math.sin(a) * r, z); C.push(k, k * 0.95, k * 0.8); } for (let j = 0; j + 1 < Z.length; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; I.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g; })();
 const poolGeo = () => GEO.pool ??= (() => { const P = [], C = [], I = [], n = 20, Z = [[0, 0.34], [0.3, 0.27], [0.6, 0.12], [0.8, 0.045], [1, 0]]; for (const [r, k] of Z) for (let i = 0; i <= n; i++) { const a = i / n * TAU; P.push(Math.cos(a) * r, Math.sin(a) * r, 0); C.push(k * 0.5, k * 0.47, k * 0.38); } for (let j = 0; j + 1 < Z.length; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; I.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g; })();
 const lightMat = () => MAT.light ??= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
 const poolMat = () => MAT.pool ??= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 
+function strapGeo() {
+  const n = (SLN + 1) * 4, g = new THREE.BufferGeometry(), I = [], C = new Float32Array(n * 3), q = new THREE.Color(0x1b1c22); for (let i = 0; i < n; i++) { C[i * 3] = q.r; C[i * 3 + 1] = q.g; C[i * 3 + 2] = q.b; }
+  for (const b of [0, (SLN + 1) * 2]) for (let i = 0; i < SLN; i++) { const p = b + i * 2; I.push(p, p + 1, p + 2, p + 1, p + 3, p + 2); }
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setIndex(I); return g;
+}
 function clothe(d, kind, r) {
   const T = d.torsoMesh, K = KIT[kind], soak = m => d.soaks.get(m); d.ownMats ??= []; T.material.color.setHex(0xffffff); T.material.map = trunk(kind);
   const trim = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); soak(T)?.attach(trim, 0); d.ownMats.push(trim); const over = new THREE.Mesh(trimmings(kind), trim); over.name = 'livery'; T.add(over);
   for (const c of T.children) if (c.isMesh && Math.abs(c.position.y + 0.262) < 0.01 && Math.abs(c.scale.x - 0.18) < 0.02) c.visible = false;
   if (T.children[0]?.material === d.bone.lThigh?.mesh?.material) { const sm = new THREE.MeshLambertMaterial({ color: new THREE.Color(K.pants) }); soak(T)?.attach(sm, 0); d.ownMats.push(sm); T.children[0].material = sm; T.children[0].scale.set(0.97, 1, 0.95); }
   if (kind === 'coat') { r.skirt = new THREE.Mesh(skirt(), trim); r.skirt.frustumCulled = false; T.add(r.skirt); }
+  r.strap = new THREE.Mesh(strapGeo(), trim); r.strap.frustumCulled = false; r.strap.name = 'sling'; T.add(r.strap);
   for (const s of ['l', 'r']) {
+    const ua = d.bone[s + 'UpperArm']?.mesh?.material; if (ua) { ua.color.setHex(0xffffff); ua.map = sleeve(kind, true); ua.needsUpdate = true; }
     const fa = d.bone[s + 'Forearm']; if (!fa?.mesh) continue; const m = fa.mesh.material, skin = d.skins.get(m) ?? m.color.clone(); m.color.setHex(0xffffff); m.map = sleeve(kind); m.needsUpdate = true; d.skins.delete(m);
     const gm = new THREE.MeshLambertMaterial({ color: K.glove ?? skin }); soak(fa.mesh)?.attach(gm, K.glove ? 0 : 1); d.ownMats.push(gm); if (fa.extra) fa.extra.material = gm; if (!K.glove) d.skins.set(gm, skin.clone());
     for (const n of ['Thigh', 'Shin']) { const q = d.bone[s + n]?.mesh?.material; if (q) { q.color.setHex(0xffffff); q.map = trouser(kind); } }
@@ -153,21 +163,25 @@ function clothe(d, kind, r) {
 const CARRY = {
   low: { g: [0.115, 1.14, 0.2], f: [-0.74, -0.5, 0.45], le: [-0.27, 1.14, 0.06], re: [0.28, 1.17, -0.04], c: [0, 1.31, 0.1], h: [0, 1.688, -0.005] },        // across the body, muzzle down
   port: { g: [0.11, 1.17, 0.21], f: [-0.22, -0.3, 0.93], le: [-0.24, 1.16, 0.12], re: [0.27, 1.17, -0.02], c: [0, 1.305, 0.105], h: [0, 1.685, 0.005] },    // pointing ahead and down: where the torch looks
-  ready: { g: [0.12, 1.25, 0.22], f: [-0.1, -0.42, 0.9], le: [-0.23, 1.2, 0.14], re: [0.28, 1.2, 0.02], c: [0, 1.29, 0.125], h: [0, 1.665, 0.035] },
-  aim: { g: [0.115, 1.425, 0.28], f: [0, 0, 1], le: [-0.14, 1.27, 0.27], re: [0.29, 1.3, 0.07], c: [0.01, 1.29, 0.13], h: [0.035, 1.655, 0.05] },
-  reload: { g: [0.13, 1.24, 0.22], f: [-0.45, 0.3, 0.85], le: [-0.24, 1.12, 0.08], re: [0.28, 1.17, 0.0], c: [0, 1.285, 0.13], h: [0.01, 1.64, 0.06] },
+  ready: { g: [0.11, 1.25, 0.27], f: [-0.1, -0.42, 0.9], le: [-0.29, 1.17, 0.2], re: [0.28, 1.2, 0.02], c: [0, 1.29, 0.125], h: [0, 1.665, 0.035] },
+  aim: { g: [0.105, 1.507, 0.3], f: [0, 0, 1], le: [-0.107, 1.317, 0.23], re: [0.297, 1.255, 0.15], c: [0.01, 1.29, 0.13], h: [0.064, 1.585, 0.14] },   // the stock in the shoulder, the cheek down on it
+  reload: { g: [0.13, 1.24, 0.26], f: [-0.45, 0.3, 0.85], le: [-0.33, 1.15, 0.12], re: [0.28, 1.17, 0.0], c: [0, 1.285, 0.13], h: [0.01, 1.64, 0.06] },
   radio: { g: [0.17, 1.08, 0.17], f: [-0.5, -0.8, 0.3], le: [-0.29, 1.28, 0.1], re: [0.28, 1.16, -0.05], c: [0, 1.31, 0.1], h: [-0.02, 1.675, 0.02], lh: [-0.135, 1.405, 0.175] },   // a hand to the lapel
 };
 const CROUCH = 0.42;
+const ARM = ['rElbow', 'lElbow', 'rHand', 'lHand'], MINE = 2;
+const SLING_A = [-0.115, 0.29, 0.06], SLING_B = [0.185, -0.04, 0.0], SLN = 12;   // where the sling leaves his chest, and his right side
 
 // ------------------------------------------------------------------ who they are and where they walk
 // day: the round. at: [x, y, z] (y near the floor there), yaw, t: [least, most] seconds, and maybe do: 'radio' | 'look'
-const F0 = 3.45, F1 = 7.85, F2 = 11.85, F3 = 15.85, E = 3;
+const F0 = 3.45, F1 = 7.85, F2 = 11.85, F3 = 15.85, E = 3, GF = 3.12;
 const MEN = [
   { id: 'gate', kit: 'coat', torch: true, age: 0.75, opts: { skin: 0xd9ab8c, hair: 0x3c332c, hairStyle: 4, beard: 2, scale: 1.05, muscle: 1.25 }, pace: 0.62, head: [1.06, 1.0],
     day: [{ at: [1.6, 0, 33.2], yaw: 0, t: [12, 22], do: 'radio' }, { at: [-3.4, 0, 31], yaw: 0.5, t: [4, 8] }, { at: [-6.4, 1, 23], yaw: 2.6, t: [4, 7] }, { at: [-2.2, 2, 16], yaw: -2.4, t: [5, 9] }, { at: [4.6, 3, 8.4], yaw: 2.6, t: [5, 9] }, { at: [9.5, 2, 17], yaw: 1.2, t: [4, 8] }, { at: [6, 0, 29.5], yaw: 0.2, t: [5, 9] }] },
   { id: 'grounds', kit: 'coat', torch: true, age: 0.55, opts: { skin: 0x7a5238, hair: 0x120f0e, hairStyle: 5, beard: 4, scale: 1.04, muscle: 1.22 }, pace: 0.66, head: [1.0, 1.04],
     day: [{ at: [-8.5, E, 0], yaw: 2.2, t: [4, 8] }, { at: [-20.5, E, -9.5], yaw: -2.2, t: [4, 8] }, { at: [-28.4, E, -19], yaw: -1.4, t: [5, 9], do: 'radio' }, { at: [-21, E, -29], yaw: 3.1, t: [4, 8] }, { at: [-6, E, -33.4], yaw: 0, t: [5, 9] }, { at: [7, E, -33.4], yaw: 3.0, t: [4, 7] }, { at: [20.4, E, -28], yaw: 1.2, t: [4, 8] }, { at: [20.6, E, -15], yaw: 1.5, t: [5, 9], do: 'radio' }, { at: [14, E, -3], yaw: 0.2, t: [5, 9] }] },
+  { id: 'garage', kit: 'coat', torch: true, age: 0.45, opts: { skin: 0xd2a07e, hair: 0x2c211a, hairStyle: 5, beard: 1, scale: 1.03, muscle: 1.2 }, pace: 0.62, head: [1.01, 1.02],
+    day: [{ at: [30, GF, -12.2], yaw: 0, t: [9, 16], do: 'radio' }, { at: [30, GF, -20.4], yaw: 2.9, t: [5, 9] }, { at: [33.3, GF, -20.6], yaw: 2.4, t: [5, 10] }, { at: [26.7, GF, -20.3], yaw: -2.2, t: [5, 9] }, { at: [30, GF, -14.2], yaw: 0.5, t: [5, 9] }, { at: [21.6, E, -10.2], yaw: -1.2, t: [5, 9] }, { at: [19.6, E, -5.2], yaw: -0.6, t: [4, 8] }] },
   { id: 'door', kit: 'suit', age: 0.6, opts: { skin: 0xe4bfa4, hair: 0x8a8378, hairStyle: 5, beard: 0, scale: 1.07, muscle: 1.32 }, pace: 0.6, head: [1.07, 1.0],
     day: [{ at: [2.9, F0, -6.5], yaw: 0, t: [16, 28] }, { at: [-2.9, F0, -6.4], yaw: -0.4, t: [10, 18], do: 'radio' }, { at: [1.6, F0, -9.8], yaw: -2.7, t: [8, 14] }, { at: [3.0, F0, -6.5], yaw: 0.5, t: [10, 18] }] },
   { id: 'hall', kit: 'navy', age: 0.35, opts: { skin: 0xc79a78, hair: 0x1c1613, hairStyle: 4, beard: 3, scale: 1.02, muscle: 1.18 }, pace: 0.62, head: [0.98, 1.05],
@@ -175,7 +189,7 @@ const MEN = [
   { id: 'upstairs', kit: 'suit', age: 0.8, opts: { skin: 0xe9c6ae, hair: 0x2a211b, hairStyle: 12, beard: 2, scale: 1.01, muscle: 1.15 }, pace: 0.6, head: [1.02, 1.03],
     day: [{ at: [0, F1, -18.6], yaw: 0, t: [7, 13] }, { at: [-7.6, F1, -16.9], yaw: -HP, t: [4, 7] }, { at: [-16.8, F1, -17.2], yaw: HP, t: [5, 9], do: 'radio' }, { at: [-12.2, F2, -17.2], yaw: 1.2, t: [5, 9] }, { at: [8, F2, -17.2], yaw: HP, t: [5, 9] }, { at: [-12.2, F1, -17.2], yaw: -0.3, t: [3, 6] }, { at: [16.6, F1, -17.2], yaw: -HP, t: [5, 9] }, { at: [3.4, F1, -18.4], yaw: -0.6, t: [5, 10] }] },
   { id: 'kitchen', kit: 'navy', age: 0.5, opts: { skin: 0xa87850, hair: 0x191412, hairStyle: 5, beard: 1, scale: 1.0, muscle: 1.2 }, pace: 0.62, head: [1.03, 0.99],
-    day: [{ at: [-19.6, F0, -22.8], yaw: -1.2, t: [7, 13] }, { at: [-23.8, F0, -18.4], yaw: 2.8, t: [5, 9] }, { at: [-25, F0, -22.6], yaw: 1.1, t: [4, 8], do: 'radio' }, { at: [-16.8, F0, -19.2], yaw: 1.2, t: [5, 9] }, { at: [-10.4, F0, -19.2], yaw: 2.9, t: [4, 8] }] },
+    day: [{ at: [-19.6, F0, -22.8], yaw: -1.2, t: [7, 13] }, { at: [-23.8, F0, -18.4], yaw: 2.8, t: [5, 9] }, { at: [-25, F0, -22.6], yaw: 1.1, t: [4, 8], do: 'radio' }, { at: [-16.8, F0, -19.2], yaw: 1.2, t: [5, 9] }, { at: [-10.4, F0, -19.2], yaw: 2.9, t: [4, 8] }, { at: [-22.6, F0, -17.2], yaw: 2.2, t: [3, 5] }, { at: [-13.2, 0.2, -16.4], yaw: 2.2, t: [5, 9] }, { at: [-8.6, 0.2, -23.1], yaw: -0.9, t: [6, 11], do: 'radio' }, { at: [-14.6, 0.2, -23.4], yaw: 1.4, t: [4, 7] }, { at: [-17.4, E, -28.6], yaw: 3.0, t: [4, 8] }] },
 ];
 export const GUARDS = MEN;
 
@@ -187,13 +201,14 @@ export class Security {
   list() { this.all = []; this.reset(); return MEN.map(w => { const s = w.day[0]; return { role: 'guard', at: [s.at[0], s.at[2], s.yaw], base: s.at[1], female: false, opts: { shoe: 4, speed: 1, female: false, hp: 120, ...w.opts, shirt: KIT[w.kit].cloth, pants: 0xffffff }, dress: (d, f) => this.dress(d, f, w) }; }); }
   get level() { return this.nav ??= new Nav(this.io.world.boxes); }
   dress(d, f, w) {
-    const r = d.mg = { w, d, kit: w.kit, R0: d.R, mode: 'patrol', i: 0, t: rnd(0, 4), k: JSON.parse(JSON.stringify(CARRY[w.torch ? 'port' : 'low'])), gz: 0, gp: 0, look: 0, lookT: 0, mag: 30, rel: 0, spot: 0, lost: 9, seeT: 0, aim: 0, crouch: 0, hold: 0, burst: 0, shotT: 0, path: null, unseen: 0, hk: { l: 0, r: 0 }, hg: {}, sup: 0, age: 0, nodT: 0, warnT: -99, see: false };
+    const r = d.mg = { w, d, kit: w.kit, R0: d.R, mode: 'patrol', i: 0, t: rnd(0, 4), k: JSON.parse(JSON.stringify(CARRY[w.torch ? 'port' : 'low'])), gz: 0, gp: 0, look: 0, lookT: 0, mag: 30, rel: 0, spot: 0, lost: 9, seeT: 0, aim: 0, crouch: 0, hold: 1, burst: 0, shotT: 0, path: null, unseen: 0, hk: { l: 1, r: 1 }, hg: {}, sup: 0, age: 0, nodT: 0, warnT: -99, see: false };
     d.R = Object.fromEntries(Object.entries(d.R).map(([k, v]) => [k, [...v]]));
     clothe(d, w.kit, r); r.face = w.age ? agedFace(d, w.age) : null; if (r.face) d.headMesh.material.map = r.face; d.headMesh.scale.x *= w.head[0]; d.headMesh.scale.y *= w.head[1];
     const ear = new THREE.Mesh(earpiece(), MAT.ear ??= new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); ear.position.set(...EAR); ear.name = 'ear'; d.headMesh.add(ear); r.ear = ear;
-    if (w.torch) { r.torch = new THREE.Group(); const body = new THREE.Mesh(torchGeo(), pmat()), beam = new THREE.Mesh(beamGeo(), lightMat()), pool = new THREE.Mesh(poolGeo(), poolMat()); beam.position.z = 0.08; beam.renderOrder = 7; pool.renderOrder = 5; body.frustumCulled = true; r.torch.add(body, beam); r.beam = beam; r.pool = pool; d.group.add(r.torch, pool); }
+    if (w.torch) { r.torch = new THREE.Group(); const body = new THREE.Mesh(torchGeo(), pmat()), beam = new THREE.Mesh(beamGeo(), beamMat()), pool = new THREE.Mesh(poolGeo(), poolMat()); beam.position.z = 0.08; beam.renderOrder = 7; pool.renderOrder = 5; body.frustumCulled = true; r.torch.add(body, beam); r.beam = beam; r.pool = pool; d.group.add(r.torch, pool); }
     const t = this.io.makeTool('smg', d.root.x, (d.base ?? 0) + 1, d.root.z); this.io.armWith(d, t); d.gunner = false; d.noPickup = true; r.gun = t;
-    d.sentry = (dt, H, arms) => this.brain(d, r, dt, H, arms); d.sentry.hold = () => { if (d.weapon && d.alive && d.state === 'stand' && !d.heldBy) this.gunIn(d, r); if (r.torch && d.group.visible) this.light(d, r); }; f.home.yaw = w.day[0].yaw;
+    d.sentry = (dt, H, arms) => this.brain(d, r, dt, H, arms); d.sentry.hold = () => { if (d.weapon && d.alive && d.state === 'stand' && !d.heldBy) this.gunIn(d, r); if (d.group.visible) this.sling(d, r); if (r.torch && d.group.visible) this.light(d, r); }; f.home.yaw = w.day[0].yaw;
+    const tick = d.tick; d.tick = (h, me, hot) => this.arms(d, r, h, hot, () => tick.call(d, h, me, hot));
     this.all.push(d);
   }
   put(d, x, z, y, yaw) { const dx = x - d.root.x, dz = z - d.root.z, dy = y - (d.base ?? 0); for (const p of d.all) { p.pos.x += dx; p.pos.z += dz; p.pos.y += dy; p.prev.copy(p.pos); } d.root.x = x; d.root.z = z; d.base = y; if (d.folk) d.folk.baseY = y; if (yaw != null) d.yaw = d.faceYaw = yaw; d.syncOnce = true; }
@@ -237,7 +252,18 @@ export class Security {
     else if (dd > 0.6) for (const o of this.io.dummies) {   // someone in the way: keep to your own side of them
       if (o === d || o.gone || Math.abs((o.base ?? 0) - y) > 1) continue; const ox = o.p.pelvis.pos.x - me.x, oz = o.p.pelvis.pos.z - me.z, a = ox * ux + oz * uz; if (a < 0.05 || a > 1.5) continue; const c = -ox * uz + oz * ux; if (Math.abs(c) > 0.55) continue;
       const s = Math.abs(c) < 0.12 ? -1 : -Math.sign(c), q = (0.62 - Math.abs(c)) * 1.5; let X = me.x + ux - uz * -s * -q, Z = me.z + uz + ux * -s * -q; if (this.level.floor(X, Z, y) == null) { X = me.x + ux + uz * -s * q; Z = me.z + uz - ux * -s * q; if (this.level.floor(X, Z, y) == null) continue; } gx = X; gz = Z; break; }
+    if (!(r.sideT > 0)) { const q = this.leaf(me, wp, y); if (q) { const L = Math.max(0.05, Math.hypot(q.x - me.x, q.z - me.z)), k = Math.max(1, 0.9 / L); gx = me.x + (q.x - me.x) * k; gz = me.z + (q.z - me.z) * k; } }   // (on past the end of it: a goal at your feet is a stop)
     d.goal = { x: gx, z: gz }; d.goalSpeed = speed; r.walk = true; return false;
+  }
+  // a door standing wide open across the way, as far round as it goes: walk round the end of it
+  leaf(a, b, y) {
+    for (const q of this.io.doors?.list ?? []) {
+      const hx = q.x - a.x, hz = q.z - a.z; if (hx * hx + hz * hz > 2.9 || Math.abs(q.y - y) > 0.8 || Math.abs(q.a) < 0.6 || q.a > q.lo + 0.15 && q.a < q.hi - 0.15) continue;
+      const ux = Math.cos(q.base + q.a), uz = -Math.sin(q.base + q.a), w = q.w + 0.22, dx = b.x - a.x, dz = b.z - a.z, D = dx * uz - dz * ux; if (Math.abs(D) < 1e-4) continue;
+      const t = (hx * uz - hz * ux) / D, s = (hx * dz - hz * dx) / D; if (t < 0 || t > 1 || s < 0 || s > w) continue;
+      const g = { x: q.x + ux * (w + 0.14), z: q.z + uz * (w + 0.14) }; if (this.level.floor(g.x, g.z, y) != null) return g;
+    }
+    return null;
   }
   // well away from you and out of sight: the round goes on, but nothing's acted out. They slide along the same way they'd have walked
   ghost(d, r, dt) {
@@ -306,8 +332,20 @@ export class Security {
     else if (r.plan === 'close') {   // moving up on you, gun up
       const g = r.see && dist < 7 ? true : this.go(d, r, { x: L.x, y: L.y - 1.6, z: L.z }, 1, dt); if (g) { r.plan = null; r.pk = null; } else { this.walkFacing(d, r, 1.35); moving = true; if (r.pt <= 0) { r.plan = null; r.pk = null; } }
     } else if (r.plan === 'step') { const s = r.sd; if (r.pt <= 0 || this.level.floor(me.x + Math.cos(toYou) * s * 0.6, me.z - Math.sin(toYou) * s * 0.6, y) == null) r.plan = null; else { d.cbMove = { x: Math.cos(toYou) * s * 1.1, z: -Math.sin(toYou) * s * 1.1 }; moving = true; } }
+    if (this.room(d, r, toYou, y, dt)) moving = false;
     if (r.rel > 0) { r.want = 'reload'; return; }
     this.shoot(d, r, dt, H, dist, toYou, moving, now);
+  }
+  // not on top of each other: the one behind stops short of his colleague's back with the gun lowered, and steps out to the side if he's stuck there
+  room(d, r, toYou, y, dt) {
+    const me = d.p.pelvis.pos, fx = Math.sin(toYou), fz = Math.cos(toYou); let ahead = false, px = 0, pz = 0;
+    for (const q of this.all) {
+      if (q === d || !q.alive || Math.abs((q.base ?? 0) - y) > 0.9) continue; const p = q.p.pelvis.pos, x = p.x - me.x, z = p.z - me.z, l = Math.hypot(x, z); if (l > 1.15) continue;
+      const a = x * fx + z * fz, side = Math.abs(x * fz - z * fx); if (a > 0.25 && side < 0.45) ahead = true; if (l < 0.75) { const k = (0.75 - l) * (a > 0.1 ? 2.4 : 1.2) / (l || 1); px -= x * k; pz -= z * k; }
+    }
+    const l = Math.hypot(px, pz); if (l > 0.02) { const s = Math.min(1, 1 / l), X = px * s, Z = pz * s, n = Math.hypot(X, Z); if (this.level.floor(me.x + X / n * 0.45, me.z + Z / n * 0.45, y) != null) { const m = ahead ? STILL : d.cbMove ?? STILL; d.cbMove = { x: m.x + X, z: m.z + Z }; } else if (ahead) d.cbMove = STILL; } else if (ahead && r.plan !== 'step' && r.plan !== 'cover') d.cbMove = STILL;
+    if (!ahead) { r.jam = 0; return false; }
+    if (!(r.rel > 0)) r.want = 'ready'; if ((r.jam = (r.jam ?? 0) + dt) > 0.9 && r.see && r.plan !== 'cover') { r.jam = 0; r.plan = 'step'; r.sd = Math.random() < 0.5 ? -1 : 1; r.pt = 0.8; } return true;
   }
   walkFacing(d, r, sp) { const g = d.goal; if (!g) return; const me = d.p.pelvis.pos, x = g.x - me.x, z = g.z - me.z, l = Math.hypot(x, z) || 1; d.goal = null; d.cbMove = { x: x / l * sp, z: z / l * sp }; }
   choose(d, r, H, dist) {
@@ -342,7 +380,7 @@ export class Security {
     r.shotT -= dt; const io = this.io, t = d.weapon; if (r.low || !r.see || dist > 27 || io.dead?.()) { r.burst = 0; return; }
     if (r.mag <= 0) { r.burst = 0; if (r.plan !== 'cover') this.choose(d, r, H, dist); return; }
     const cam = io.camera.getWorldDirection(_w), g = t.mesh.position, on = (g.x - H.x) * cam.x + (g.z - H.z) * cam.z > 0.5 * Math.hypot(g.x - H.x, g.z - H.z);   // are you looking his way?
-    if (r.spot < (on ? 0.35 : 0.9) || r.aim < 0.8 || Math.abs(wrap(toYou - d.yaw)) > 0.4 || r.shotT > 0) return;
+    if (r.spot < (on ? 0.35 : 0.9) || r.aim < 0.8 || (r.off > 0.07 && r.set < 0.7) || Math.abs(wrap(toYou - d.yaw)) > 0.4 || r.shotT > 0) return;
     if (r.burst <= 0) {
       if (now < this.fireAt || this.all.filter(q => q !== d && q.mg.burst > 0).length >= 2) return;
       for (const o of io.dummies) { if (o === d || o.gone) continue; for (const k of ['chest', 'head', 'pelvis']) { const p = o.p[k].pos; _s.subVectors(H, g); const len = _s.length(); _s.divideScalar(len); _v.subVectors(p, g); const a = _v.dot(_s); if (a < 0.2 || a > len) continue; if (_v.addScaledVector(_s, -a).length() < 0.42) { if (r.plan === 'stand') { r.plan = 'step'; r.sd = Math.random() < 0.5 ? -1 : 1; r.pt = 0.8; } r.shotT = 0.3; return; } } }   // not through one of his own
@@ -391,10 +429,49 @@ export class Security {
       if (d.weapon && (shotArm || hard || !d.alive || d.state !== 'stand' && ((r.fallT = (r.fallT ?? 0) + dt) > 0.12))) { const t = d.weapon; io.dropWeapon(d); t.ammo = Math.max(1, r.mag); r.rel = 0; r.dropT2 = rnd(0.9, 1.7); if (shotArm && Math.random() < 0.6) r.gun = null; t.b.prev.x -= rnd(-0.02, 0.02); t.a.prev.y -= 0.01; } if (d.state === 'stand') r.fallT = 0;
       if (!d.group.visible || d.asleep && !r.vis) continue;
       if (r.face && d.expr === 'neutral0' && d.headMesh.material.map !== r.face) d.headMesh.material.map = r.face;
-      this.shape(d, r, up, dt); this.hands(d, r, up, dt); if (r.torch && !d.weapon) this.light(d, r);
+      this.shape(d, r, up, dt); this.free(d, r, up, dt); this.brace(d, r, up, dt); this.hands(d, r, up, dt); if (r.torch && !d.weapon) this.light(d, r);
       if (up && !d.headGone && !d.bone.head.severed && !d.neckSnapped && !d.throatCut && !d.split) this.gaze(d, r, H, dt);
       if (r.skirt && Math.hypot(d.p.pelvis.pos.x - H.x, d.p.pelvis.pos.z - H.z) < 22) this.drape(d, r, dt);
     }
+  }
+  // a body that's after you throws both arms straight out in front of it. His are on a gun: they sit that out, and are pulled to the carry instead
+  arms(d, r, h, hot, go) {
+    const own = hot && d.weapon && d.alive && d.state === 'stand' && !d.heldBy && !d.pose && r.hold >= 0.8 && d.rise >= 0.55 && !d.clutch && !d.panic && !d.bleedOut && !((d.stg?.a ?? 0) > 0.02) && !d.p.rSh.detached, held = [];
+    if (own) for (const n of ARM) { const p = d.p[n]; if (p && !p.detached && !p.pinned && !p.limp && !(r.fr?.[n[0]] >= 0)) { p.limp = MINE; held.push(n); } }
+    try { go(); } finally { for (const n of held) if (d.p[n].limp === MINE) d.p[n].limp = false; }
+    if (!held.length || !d.alive || d.state !== 'stand' || d.heldBy) return;
+    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), k = d.s ?? 1, S = d.p.rSh.pos, B = d.R.rSh, v = d.vit, K = 0.2 * d.rise * (1 - Math.min(0.92, d.stun)) * Math.max(0.3, v?.strength ?? 1);
+    for (const n of held) {
+      const p = d.p[n], T = d.R[n]; if (p.limp || p.detached || p.pinned) continue; let x = (T[0] - B[0]) * k, y = (T[1] - B[1]) * k, z = (T[2] - B[2]) * k; const bad = Math.min(1, (v?.arm?.(n[0]) ?? 0) * 1.4), hd = n.endsWith('Hand');
+      if (bad > 0.2) { const m = n[0] === 'l' ? -1 : 1; x += (m * (hd ? 0.05 : 0.25) - B[0] - x) * bad; y += ((hd ? 1.1 : 1.14) - B[1] - y) * bad; z += ((hd ? 0.24 : 0.05) - B[2] - z) * bad; }   // (a bad arm's held in against him)
+      const ex = (S.x + x * c + z * s - p.pos.x) * K, ey = (S.y + y - p.pos.y) * K, ez = (S.z - x * s + z * c - p.pos.z) * K; p.pos.x += ex; p.pos.y += ey; p.pos.z += ez; p.prev.x += ex * 0.75; p.prev.y += ey * 0.75; p.prev.z += ez * 0.75; p.prev.lerp(p.pos, 0.06 * d.rise);
+    }
+  }
+  // a man holding a gun holds it up: his arms are brought to where the carry wants them, measured from the shoulder the stock sits in
+  brace(d, r, up, dt) {
+    r.off = 0; if (!up || !d.weapon || d.pose || r.hold < 0.8 || !d.p.rSh || d.p.rSh.detached) { r.set = 0; return; }
+    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), k = d.s ?? 1, S = d.p.rSh.pos, B = d.R.rSh, o = d.p.pelvis.pos, ok = 1 - Math.min(1, d.stun ?? 0); r.set = r.aim >= 0.8 ? (r.set ?? 0) + dt : 0;
+    for (const n of ['rElbow', 'lElbow', 'rHand', 'lHand', 'head']) {
+      const p = d.p[n], T = d.R[n], hd2 = n === 'head', side = n[0]; if (!p || !T || p.detached || p.pinned || p.limp || d.clutch?.hand === n) continue;
+      let w = hd2 ? r.aim * 0.6 : (0.4 + 0.6 * r.aim) * (1 - Math.min(1, d.vit?.arm?.(side) ?? 0)); if (hd2 && (d.headGone || d.neckSnapped || d.throatCut || d.split)) continue; if (!hd2 && r.fr?.[side] >= 0) continue;
+      const lx = (T[0] - B[0]) * k, ly = (T[1] - B[1]) * k, lz = (T[2] - B[2]) * k; _v.set(S.x + lx * c + lz * s - p.pos.x, S.y + ly - p.pos.y, S.z - lx * s + lz * c - p.pos.z); const off = _v.length(); if (n === 'rHand') r.off = off;
+      if (n === 'rHand' || hd2) { const a = (r.lift ??= {})[n] ??= new V3(); if (off < 0.2) a.addScaledVector(_v, Math.min(1, dt * 6)).clampLength(0, 0.07); a.multiplyScalar(1 - Math.min(1, dt * 0.5)); _v.add(a); }   // (what his arm and neck sag by, made up for)
+      if (!hd2 && (p.pos.x - o.x) * s + (p.pos.z - o.z) * c < 0.03 && off > 0.2) continue;   // (behind him: free() brings it round)
+      w *= ok * Math.min(1, dt * 15); _v.multiplyScalar(w).clampLength(0, dt * 2.6); p.pos.add(_v); p.prev.add(_v);
+    }
+  }
+  // the sling: from the front of the gun up over his left shoulder, and from under his right arm to the back of it
+  sling(d, r) {
+    const T = d.torsoMesh, m = r.strap; if (!m) return; const t = d.weapon, P = m.geometry.attributes.position.array, N = m.geometry.attributes.normal.array, sc = T.scale; if (!t && r.slung === false) return; r.slung = !!t;
+    _q.copy(T.quaternion).invert(); const loc = v => { v.sub(T.position).applyQuaternion(_q); v.x /= sc.x; v.y /= sc.y; v.z /= sc.z; return v; }, dn = _s.set(0, -1, 0).applyQuaternion(_q); let o = 0;
+    if (t) { _f.set(0, 0, -1).applyQuaternion(t.mesh.quaternion); _u.set(0, 1, 0).applyQuaternion(t.mesh.quaternion); }
+    for (const back of [0, 1]) {
+      const a = back ? SLING_B : SLING_A, E = _v; if (t) loc(E.copy(t.mesh.position).addScaledVector(_f, back ? -0.052 : 0.19).addScaledVector(_u, 0.03)); else E.set(...SLING_B);
+      const D = Math.hypot(E.x - a[0], E.y - a[1], E.z - a[2]), L = back ? 0.36 : 0.56, sag = D < L ? Math.min(0.16, Math.sqrt(0.375 * D * (L - D))) : 0, at = (q, out) => { const g = 4 * sag * q * (1 - q), x = a[0] + (E.x - a[0]) * q + dn.x * g, y = a[1] + (E.y - a[1]) * q + dn.y * g; let z = a[2] + (E.z - a[2]) * q + dn.z * g; if (y > -0.3 && y < 0.3 && q < 0.98) z = Math.max(z, Math.abs(x) < hw(y) ? zf(x, y, 0.016) : -1); return out.set(x, y, z); };
+      for (let i = 0; i <= SLN; i++) { const q = i / SLN; at(q, _a); at(Math.min(1, q + 0.04), _b); at(Math.max(0, q - 0.04), _c); _b.sub(_c); _c.set(_a.x * 2.2, 0, Math.max(0.15, _a.z) + 0.1).normalize(); _b.cross(_c); if (_b.lengthSq() < 1e-9) _b.set(1, 0, 0); _b.normalize().multiplyScalar(0.0125);
+        for (const e of [-1, 1]) { P[o] = _a.x + _b.x * e; P[o + 1] = _a.y + _b.y * e; P[o + 2] = _a.z + _b.z * e; N[o] = _c.x; N[o + 1] = _c.y; N[o + 2] = _c.z; o += 3; } }
+    }
+    m.geometry.attributes.position.needsUpdate = m.geometry.attributes.normal.needsUpdate = true;
   }
   // the body round the gun: it's put where the carry says, and the hands are worked out from where the gun is
   shape(d, r, up, dt) {
@@ -403,14 +480,28 @@ export class Security {
     const k = r.k, e = Math.min(1, dt * (r.want === 'aim' ? 8 : 4.5)); if (want) { for (const n of ['g', 'f', 'le', 're', 'c', 'h']) for (let i = 0; i < 3; i++) k[n][i] += (want[n][i] - k[n][i]) * e; r.lhk = (r.lhk ?? 0) + ((want.lh ? 1 : 0) - (r.lhk ?? 0)) * e; if (want.lh) r.lh = want.lh; }
     const K = r.hold, t = d.time, w = (d.moveAmt ?? 0), bob = Math.sin(d.phase * 2) * 0.012 * w, sway = Math.sin(d.phase) * 0.014 * w, br = Math.sin(t * 1.5 + r.i) * 0.004; r.G ??= new V3(); r.Fd ??= new V3(); r.U ??= new V3();
     _f.set(...k.f); if (r.aim > 0.01 && d.aimAt) { const sh = [k.g[0], k.g[1]]; _v.subVectors(d.aimAt, d.p.pelvis.pos); const c = Math.cos(d.yaw), s = Math.sin(d.yaw), bx = _v.x * c - _v.z * s, bz = _v.x * s + _v.z * c, by = d.aimAt.y - ((d.base ?? 0) + sh[1] - CROUCH * r.crouch); _v.set(bx - sh[0], by, bz - 0.25).normalize(); _f.lerp(_v, r.aim); } _f.normalize();
-    r.G.set(k.g[0] + sway, k.g[1] + bob + br, k.g[2] - r.kick * 0.018); r.Fd.copy(_f); r.U.set(0, 1, 0).addScaledVector(_f, -_f.y); if (r.U.lengthSq() < 0.02) r.U.set(0, 0.2, 1).addScaledVector(_f, -_f.dot(r.U)); r.U.normalize(); if (r.want !== 'aim') { r.U.addScaledVector(_c.crossVectors(r.U, _f), 0.25 * (1 - r.aim)).normalize(); }   // (tipped in a little when it's hanging)
+    r.G.set(k.g[0] + sway, k.g[1] + bob + br, k.g[2] - r.kick * 0.018); if (r.aim > 0.01) { _c.set(0.105, 1.507 + br + bob * 0.4, 0.09 - r.kick * 0.014).addScaledVector(_f, 0.21); r.G.lerp(_c, r.aim); } r.Fd.copy(_f);   // (aiming, it swings about the shoulder)
+    r.U.set(0, 1, 0).addScaledVector(_f, -_f.y); if (r.U.lengthSq() < 0.02) r.U.set(0, 0.2, 1).addScaledVector(_f, -_f.dot(r.U)); r.U.normalize(); if (r.want !== 'aim') { r.U.addScaledVector(_c.crossVectors(r.U, _f), 0.25 * (1 - r.aim)).normalize(); }   // (tipped in a little when it's hanging)
     _s.crossVectors(r.U, r.Fd);   // (the gun's left to its right hand side: the body's +x when it points ahead)
     const put = (n, x, y, z) => { const b = r.R0[n]; if (!R[n] || !b) return; R[n][0] = b[0] + (x - b[0]) * K; R[n][1] = b[1] + (y - b[1]) * K - CROUCH * r.crouch * DROP[n]; R[n][2] = b[2] + (z - b[2]) * K; };
     const G = r.G, F = r.Fd, U = r.U, S = _s, rp = 0.02, lp = 0.02;
     _v.copy(G).addScaledVector(U, -0.042).addScaledVector(F, -0.01).addScaledVector(S, rp).addScaledVector(F, -0.07); put('rHand', _v.x, _v.y, _v.z);
-    _v.copy(G).addScaledVector(U, -0.03).addScaledVector(F, 0.122).addScaledVector(S, -lp).addScaledVector(F, -0.07); if (r.want === 'reload' && r.rel > 0) { const q = Math.sin(clamp((2.2 - r.rel) / 2.2, 0, 1) * PI); _v.x += (-0.2 - _v.x) * q; _v.y += (1.0 - _v.y) * q; _v.z += (0.05 - _v.z) * q; } else if (r.near2) _v.add(r.near2); if (r.lhk > 0.01 && r.lh) _v.lerp(_b.set(...r.lh), r.lhk); put('lHand', _v.x, _v.y, _v.z);
-    put('lElbow', ...k.le); put('rElbow', ...k.re); put('chest', ...k.c); put('head', ...k.h); for (const n of ['pelvis', 'neck', 'lSh', 'rSh', 'lHip', 'rHip']) put(n, ...r.R0[n]);
+    _v.copy(G).addScaledVector(U, -0.03).addScaledVector(F, 0.122).addScaledVector(S, -lp).addScaledVector(F, -0.07); if (r.want === 'reload' && r.rel > 0) { const q = Math.sin(clamp((2.2 - r.rel) / 2.2, 0, 1) * PI); _v.x += (-0.2 - _v.x) * q; _v.y += (1.06 - _v.y) * q; _v.z += (0.27 - _v.z) * q; } else if (r.near2) _v.add(r.near2); if (r.lhk > 0.01 && r.lh) _v.lerp(_b.set(...r.lh), r.lhk); put('lHand', _v.x, _v.y, _v.z);
+    put('lElbow', ...k.le); put('rElbow', ...k.re); put('chest', ...k.c); put('head', k.h[0], k.h[1] + 0.13 * _f.y * r.aim, k.h[2]); for (const n of ['pelvis', 'neck', 'lSh', 'rSh', 'lHip', 'rHip']) put(n, ...r.R0[n]);
     if (r.crouch > 0.01) { const q = r.crouch; for (const [n, x, y, z] of [['lKnee', -0.15, 0.5, 0.32], ['rKnee', 0.15, 0.25, 0.14], ['lFoot', -0.15, 0.07, 0.2], ['rFoot', 0.14, 0.09, -0.26]]) { const b = r.R0[n]; if (!b) continue; R[n][0] = b[0] + (x - b[0]) * q; R[n][1] = b[1] + (y - b[1]) * q; R[n][2] = b[2] + (z - b[2]) * q; } } else for (const n of ['lKnee', 'rKnee', 'lFoot', 'rFoot']) if (r.R0[n]) for (let i = 0; i < 3; i++) R[n][i] = r.R0[n][i];
+  }
+  // a hand that got caught behind his back (he swung round, or someone knocked it there) can't come through him: it goes round his side to the gun
+  free(d, r, up, dt) {
+    const fr = r.fr ??= { l: -1, r: -1, wl: 0, wr: 0 }; if (!up || !d.weapon || d.pose || r.hold < 0.8) { fr.l = fr.r = -1; fr.wl = fr.wr = 0; return; }
+    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), o = d.p.pelvis.pos, k = d.s ?? 1, base = d.base ?? 0;
+    for (const side of ['l', 'r']) {
+      const H = d.p[side + 'Hand'], L = d.p[side + 'Elbow'], T = d.R[side + 'Hand'], E = d.R[side + 'Elbow'], b = d.bone[side + 'Forearm']; if (!H || !L || !T || !E || !b || b.severed || H.pinned || H.detached || L.detached) continue;
+      const x = H.pos.x - o.x, z = H.pos.z - o.z, bx = x * c - z * s, bz = x * s + z * c, by = H.pos.y - base, m = side === 'l' ? -1 : 1, off = Math.hypot(bx - T[0] * k, by - T[1] * k, bz - T[2] * k);
+      if (fr[side] < 0) { fr['w' + side] = off > 0.15 && (bz < 0.06 || bx * m > 0.1 && bz < T[2] * k - 0.1) ? fr['w' + side] + dt : 0; if (fr['w' + side] < (r.age < 0.4 ? 0 : 0.35)) continue; fr[side] = 0; fr['w' + side] = 0; }
+      const q = fr[side] = Math.min(1, fr[side] + (r.age < 0.4 ? 1 : dt / 0.45)), e = q >= 1 ? 1 : Math.min(1, dt * 16), w = clamp((q - 0.45) / 0.55, 0, 1);   // out to the side first, then in to the gun
+      const mv = (p, ax, ay, az) => { const wx = o.x + ax * c + az * s, wz = o.z - ax * s + az * c, dx = (wx - p.pos.x) * e, dy = (base + ay - p.pos.y) * e, dz = (wz - p.pos.z) * e; p.pos.x += dx; p.pos.y += dy; p.pos.z += dz; p.prev.x += dx; p.prev.y += dy; p.prev.z += dz; };
+      const sx = m * 0.36 * k, sy = 1.0 * k, sz = 0.16 * k; mv(H, sx + (T[0] * k - sx) * w, sy + (T[1] * k - sy) * w, sz + (T[2] * k + 0.04 - sz) * w); mv(L, E[0] * k + m * 0.07 * (1 - w), E[1] * k, E[2] * k + 0.03); if (q >= 1) fr[side] = -1;
+    }
   }
   hands(d, r, up, dt) {
     for (const side of ['l', 'r']) {
@@ -420,7 +511,7 @@ export class Security {
     }
   }
   gunIn(d, r) {   // in his right fist, pointing where his arms hold it
-    const t = d.weapon, b = d.bone.rForearm, h = b?.extra; if (!h || r.hold < 0.2) return; _q.setFromAxisAngle(UPV, d.yaw); _f.copy(r.Fd).applyQuaternion(_q); _u.copy(r.U).applyQuaternion(_q); if (r.kick) _f.addScaledVector(_u, r.kick * 0.03).normalize();
+    const t = d.weapon, b = d.bone.rForearm, h = b?.extra; if (!h || r.hold < 0.2) return; if (!r.Fd) this.shape(d, r, true, 0); _q.setFromAxisAngle(UPV, d.yaw); _f.copy(r.Fd).applyQuaternion(_q); _u.copy(r.U).applyQuaternion(_q); if (r.kick) _f.addScaledVector(_u, r.kick * 0.03).normalize();
     b.mesh.updateMatrixWorld(true); _v.set(-0.02, 0.07, 0); h.localToWorld(_v); _c.copy(_f).negate(); _a.crossVectors(_u, _c).normalize(); _b.crossVectors(_c, _a); t.mesh.quaternion.setFromRotationMatrix(_m.makeBasis(_a, _b, _c)); t.mesh.position.copy(_v).addScaledVector(_b, 0.042).addScaledVector(_f, 0.01); t.a.pos.copy(t.mesh.position); t.b.pos.copy(t.mesh.position).addScaledVector(_f, t.def.len); t.a.prev.copy(t.a.pos); t.b.prev.copy(t.b.pos);
     // the other hand: how far it is from the front of the gun, and reach that much further next time
     const lh = d.bone.lForearm?.extra; if (lh && r.hk.l > 0.5) { lh.parent.updateMatrixWorld(true); _v.set(0.02, 0.07, 0); lh.localToWorld(_v); _c.copy(t.mesh.position).addScaledVector(_b, -0.03).addScaledVector(_f, 0.125).sub(_v).applyQuaternion(_q.invert()); (r.near2 ??= new V3()).addScaledVector(_c, 0.12).clampLength(0, 0.16); r.gap = _c.length(); }
@@ -434,7 +525,7 @@ export class Security {
   gaze(d, r, H, dt) {
     const p = d.p.head.pos; let y = 0, pit = 0, at = r.eye === 'you' ? H : (r.eyeT = (r.eyeT ?? 0) - dt) > 0 && r.eyeAt ? r.eyeAt.p.head.pos : null; r.lookT -= dt; if (r.lookT < 0) { r.lookT = rnd(1.2, 3.8); r.look = r.walk ? rnd(-0.6, 0.6) : rnd(-0.95, 0.95); }
     if (at) { y = wrap(Math.atan2(at.x - p.x, at.z - p.z) - d.yaw); pit = clamp(-Math.atan2(at.y - p.y, Math.hypot(at.x - p.x, at.z - p.z)), -0.4, 0.45); if (Math.abs(y) > 1.9) y = pit = 0; } else y = r.look; if (r.nod > 0) { r.nod -= dt; pit += 0.3 * Math.sin(clamp(1 - r.nod, 0, 1) * PI); }
-    y = clamp(y, -1.15, 1.15); r.gz += clamp((y - r.gz) * Math.min(1, dt * 5), -dt * 3.2, dt * 3.2); r.gp += (pit - r.gp) * Math.min(1, dt * 5); d.headMesh.quaternion.multiply(_q.setFromAxisAngle(UPV, r.gz)).multiply(_q2.setFromAxisAngle(XV, r.gp));
+    y = clamp(y, -1.15, 1.15); r.gz += clamp((y - r.gz) * Math.min(1, dt * 5), -dt * 3.2, dt * 3.2); r.gp += (pit - r.gp) * Math.min(1, dt * 5); d.headMesh.quaternion.multiply(_q.setFromAxisAngle(UPV, r.gz)).multiply(_q2.setFromAxisAngle(XV, r.gp)); if (r.aim > 0.01) d.headMesh.quaternion.multiply(_q.setFromAxisAngle(ZV, -0.17 * r.aim));   // (cheek to the stock)
   }
   // the coat's skirts: they trail a little as he walks, and the thighs push them out from inside
   drape(d, r, dt) {

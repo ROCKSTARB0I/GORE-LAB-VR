@@ -10,8 +10,8 @@
 //   st._audio(ac, out);   st.update(dt, { head, yaw, inside, port, pix })
 //   st.flash -> 0..1 (how lit the world is by lightning right now)
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng } from '../props.js?v=62';
-import { RainFX } from './manor_rain.js?v=62';
+import { noise2, fbm, rng } from '../props.js?v=63';
+import { RainFX } from './manor_rain.js?v=63';
 
 const PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -312,7 +312,7 @@ export class Storm {
     this.bolt = new THREE.Mesh(new THREE.BufferGeometry(), this.boltMat); this.bolt.name = 'manor:bolt'; this.bolt.renderOrder = -8; this.bolt.frustumCulled = false; this.bolt.matrixAutoUpdate = false;
     this.bolt.onBeforeRender = follow(this.bolt); g.add(this.bolt);
     // the rain (manor_rain.js)
-    this.rain = new RainFX({ group: g, roofs: o.roofs, E: o.E ?? 0, F0: o.F0, terr: o.terr, lights: o.lights, puddles: o.puddles, edges: o.edges, pours: o.pours });
+    this.rain = new RainFX({ group: g, roofs: o.roofs, E: o.E ?? 0, F0: o.F0, terr: o.terr, pit: o.pit, lights: o.lights, puddles: o.puddles, edges: o.edges, pours: o.pours });
     this.dog = setInterval(() => { if (performance.now() - this.lastUpdate > 700 && this.master) { this.master.gain.setTargetAtTime(0, this.ac.currentTime, 0.15); this.muted = true; } }, 250);
   }
   _audio(ac, out) {
