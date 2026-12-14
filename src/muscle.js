@@ -697,10 +697,18 @@ export class Muscle {
       const top = g.loose || g.leg ? 0 : (n > 1 ? 0.1 : g.kind === 'neck' || g.kind === 'head' ? 0.56 : g.kind === 'limb' ? 0.4 : 0.14) * this.s, v = g.h.vel.length();
       if (g.kind === 'neck' && g.W.length === 2 && g.W[1][1] > 0.03 && g.mesh) {   // (the hand holds the neck up, not the head as well: that's free to drop)
         const c = Math.min(g.W[1][1], h * 1.2); axis(g, t1); g.W[1][1] -= c; g.W[0][1] += c; t1.sub(axis(g, t2)); g.off.add(t1.applyQuaternion(q1.copy(g.mesh.quaternion).invert())); }
-      g.sag = clamp(g.sag + (v > 1.3 ? -1.2 : g.sag < top ? 0.42 : -0.3) * h, 0, 0.6);
+      // only what's hanging drags: laid on a bench, a bed or a table, that's carrying them, and the arm mustn't haul them down through it
+      // (nor when the head's caught on an edge on the way down: the neck's being pulled long)
+      const hk = HEAD * 3, jk = NECK * 3, caught = this.ok[HEAD] === 1 && Math.hypot(X[hk] - X[jk], X[hk + 1] - X[jk + 1], X[hk + 2] - X[jk + 2]) > 1.05 * this.nk;
+      const rest = u.y < 0.3 || axis(g, t2).y - g.ax.y > 0.05 * this.s;
+      g.sag = clamp(g.sag + (caught ? -3 : v > 1.3 || rest ? -1.2 : g.sag < top ? 0.42 : -0.3) * h, 0, 0.6);
     }
     if (u.y > 0.35) {
       for (let sd = 0; sd < 2; sd++) { const k = (LKN + sd * 2) * 3, a = (LHIP + sd) * 3, b = (LFT + sd * 2) * 3, l = Math.hypot(X[a] - X[b], X[a + 1] - X[b + 1], X[a + 2] - X[b + 2]); if (X[b + 1] - this.gy < 0.13 * this.s && this.ok[LKN + sd * 2] && l > 0.9 * (this.th + this.sh)) { E[k] += f.x * 9; E[k + 2] += f.z * 9; } }   // (legs don't prop anybody up)
+    }
+    if (nk && u.y > 0.5) {   // a hand doesn't let them spin round under it
+      const R = (LSH + 1) * 3, L = LSH * 3, w = 0.36 * this.s, rate = -((V[R] - V[L]) * f.x + (V[R + 2] - V[L + 2]) * f.z) / w, T = clamp(-14 * angle(Math.atan2(f.x, f.z) - this.yaw) - 6 * rate, -25, 25) * w;
+      E[R] -= f.x * T; E[R + 2] -= f.z * T; E[L] += f.x * T; E[L + 2] += f.z * T;
     }
     if (this.ok[HEAD] === 1) {
       this.give(this.lk + h * 5); const sd = this.phase > 3 ? 1 : -1, k = this.nk, j = NECK * 3; t1.copy(u).multiplyScalar(0.2).addScaledVector(r, 0.4 * sd).addScaledVector(f, 0.9).normalize();

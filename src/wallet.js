@@ -273,11 +273,11 @@ function makeTick(dt) {
   if (cardT == null || !SV.off && Math.abs(A.t - cardA) > 0.35) { cardA = A.t; cardT = cardS = clearAt(A.b, -A.hd + 0.30, clamp(A.t + side(A) * 0.30, -A.hl + 0.15, A.hl - 0.15), 0.11).t; } const ct = cardX = cardX == null || Math.abs(cardX - cardS) > 2 ? cardS : lerp(cardX, cardS, Math.min(1, dt * 5));
   spot(A.b, -A.hd + 0.30, ct, card.position); card.rotation.y = A.b.face + PI + side(A) * 0.25;
   // what you're pointing at
-  let m = null, who = null; for (const q of C.hands()) { if (q.ctrl && !q.active) continue; const o = q.ctrl ? q.pos : h, d = q.ctrl ? t1.set(0, 0, -1).applyQuaternion(q.quat).clone() : C.look(new V3()); const r = menuRay(o, d); if (r) { m = r; who = q; break; } }
+  let m = null, who = null; for (const q of C.hands()) { if (q.ctrl && (!q.active || q.held && q.held.type !== 'glass')) continue; const o = q.ctrl ? q.pos : h, d = q.ctrl ? t1.set(0, 0, -1).applyQuaternion(q.quat).clone() : C.look(new V3()); const r = menuRay(o, d); if (r) { m = r; who = q; break; } }
   const sel = m?.i ?? -1; if (sel !== SV.sel) { SV.sel = sel; if (sel >= 0 && who?.ctrl) C.pulse(who, 0.1, 10); }
   if (m) { if (who.ctrl) { dot.visible = true; dot.position.copy(m.p); dot.scale.setScalar(m.board ? 4 : 1); if (who.trigger && !SV.trig && m.i >= 0) choose(m.i); }
     if (m.board && m.i >= 0) { const b = m.board, r = m.r, uc = (r[0] + r[2]) / 2 - 0.5, vc = 0.5 - (r[1] + r[3]) / 2; lit.visible = true; lit.position.set(b.at[0] + Math.sin(b.face) * 0.012 + Math.cos(b.face) * uc * b.w, b.at[1] + vc * b.h, b.at[2] + Math.cos(b.face) * 0.012 - Math.sin(b.face) * uc * b.w); lit.rotation.y = b.face; lit.scale.set((r[2] - r[0]) * b.w, (r[3] - r[1]) * b.h, 1); } }
-  SV.trig = C.hands().some(q => q.ctrl && q.trigger);
+  SV.trig = false; for (const q of C.hands()) if (q.ctrl && q.trigger) SV.trig = true;
   drawCard();
   if (!SV.hello && SV.bt) { SV.hello = 1; if (!C.inVR()) C.hint('LOOK AT THE MENU AND CLICK WHAT YOU WANT', 4); else C.note('POINT AT THE MENU, TRIGGER TO ORDER', 3.5); }
   serveTick(dt, A);

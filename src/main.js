@@ -1633,7 +1633,7 @@ function scoreTick(dt) {
   const o = Dummy.prototype.hit;
   Dummy.prototype.hit = function (...a) { if (this.asleep) folkSleep(this, false); const r = o.apply(this, a); if (this.folk && this.alive) { this.folk.fear = 1.3; this.folk.struck = true; this.folk.src = null; } return r; };
   const od = Dummy.prototype.die;
-  Dummy.prototype.die = function (...a) { const was = this.alive, r = od.apply(this, a); if (was && !this.alive) this.diedAt = lifeClock; if (was && !this.alive) folkAlarm(this.p.chest.pos, 0.5, 10, this); return r; };
+  Dummy.prototype.die = function (...a) { const was = this.alive, r = od.apply(this, a); if (was && !this.alive) this.diedAt = lifeClock; if (was && !this.alive && !this.mute) folkAlarm(this.p.chest.pos, 0.5, 10, this); return r; };
 }
 let tvOcclT = 0;
 function updateTVs(dt, time) {
