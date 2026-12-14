@@ -6,8 +6,9 @@
 // apple tree the deer love, and on the east edge a shooting house up on legs with a stair.
 // No people here: only the deer (src/deer.js). 60 x 60 m, built with the map kit.
 import * as THREE from '../../vendor/three.module.js';
-import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, trunk, conifer, shrub, tuft, rock, owall, roof, doorLeaf, skyLamp, sky, signs } from './og_b.js?v=61';
-import { Herd } from '../deer.js?v=61';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, trunk, conifer, shrub, tuft, rock, owall, roof, doorLeaf, skyLamp, sky, signs } from './og_b.js?v=62';
+import { Herd } from '../deer.js?v=62';
+import { Pelts } from '../pelt.js?v=62';
 
 const H = 30;
 const START = [-3, 21, 0];
@@ -423,6 +424,9 @@ const herd = new Herd({
   water: (x, z) => inPond(x, z, 0.08),
 });
 
+// skinning them (pelt.js): finished hides go over the buck pole's crossbar
+const pelts = new Pelts(herd, { pole: { x: -12.2, y: 2.55, z: 16.2, ry: 0, slots: 2, gap: 1.2 } });
+
 let GRASS = null, MIST = null;
 export default {
   key: 'hunt', name: 'Whitetail Ridge', short: 'Hunt',
@@ -436,9 +440,11 @@ export default {
   survivalSpots: [],
   peaceful: true,   // (no dummies, no survival waves: only the deer)
   tools: ['sniper', 'lever', 'shotgun', 'hunter', 'knife'],
-  herd,
+  herd, pelts,
+  attach(ctx) { pelts.attach(ctx); pelts.on = ctx.S?.skinning !== false; },
+  grabAt: p => pelts.grabAt(p), grabRay: (o, d) => pelts.grabRay(o, d),
   shot: { pos: [-1.5, 2.2, 17.5], look: [6, 1.2, -8] },
-  frame(t, dt) { herd.tick(dt); GRASS?.(t); MIST?.(t); },
+  frame(t, dt) { herd.tick(dt); pelts.tick(dt); GRASS?.(t); MIST?.(t); },
   build(k) {
     const R = (a, b) => k.rand(a, b);
     k.amb = [0xc4ccd8, 0.58]; k.itemRef = 1.0;
@@ -579,6 +585,6 @@ export default {
     farTrees(k, FAR);
     GRASS = tallGrass(k);
     MIST = mist(k);
-    herd.build(k);
+    herd.build(k); pelts.build(k);
   },
 };

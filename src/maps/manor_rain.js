@@ -8,7 +8,7 @@
 //   const rf = new RainFX({ group, roofs, E, F0, terr, lights, puddles, edges, pours });
 //   rf.update(dt, { head, flash, pix });    wetMaterials(group)  (once the map kit has made them)
 import * as THREE from '../../vendor/three.module.js';
-import { rng } from '../props.js?v=61';
+import { rng } from '../props.js?v=62';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const NL = 12;   // lights the rain and the wet ground see at once (the nearest/brightest)
@@ -173,6 +173,7 @@ const CUR_VS = `uniform vec3 uCam; varying vec3 vW; void main(){ vec3 p = positi
 const CUR_FS = COMMON + `
 varying vec3 vW;
 void main(){
+  if (rCovered(vW)) discard;   // (18 m from you can be another room of the house: no rain in there)
   vec3 d = vW - uCam; float az = atan(d.z, d.x);
   float acc = 0.0;
   for (int k = 0; k < 2; k++) {
@@ -191,17 +192,18 @@ void main(){
 }`;
 
 // ------------------------------------------------------------------ mist: rain lit up round each lamp and window
-const MIST_VS = `uniform float uTime; attribute vec4 aP; attribute vec4 aC; varying vec2 vUv; varying vec3 vC; varying float vSeed;
+const MIST_VS = `uniform float uTime; attribute vec4 aP; attribute vec4 aC; varying vec2 vUv; varying vec3 vC; varying float vSeed; varying vec3 vW;
 void main(){
   vec3 r = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), u = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 p = aP.xyz + (r * position.x + u * position.y) * aP.w;
-  vUv = position.xy; vC = aC.rgb * aC.a; vSeed = aP.x * 3.1 + aP.z * 1.7;
+  vW = p; vUv = position.xy; vC = aC.rgb * aC.a; vSeed = aP.x * 3.1 + aP.z * 1.7;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
-const MIST_FS = `uniform float uTime; uniform float uFlash; varying vec2 vUv; varying vec3 vC; varying float vSeed;
+const MIST_FS = `uniform float uTime; uniform float uFlash; uniform vec4 uRect[6]; uniform float uTop[6]; varying vec2 vUv; varying vec3 vC; varying float vSeed; varying vec3 vW;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main(){
   float r2 = dot(vUv, vUv); if (r2 > 1.0) discard;
+  for (int i = 0; i < 6; i++) { vec4 R = uRect[i] + vec4(0.5, 0.5, -0.5, -0.5); if (vW.x > R.x && vW.x < R.z && vW.z > R.y && vW.z < R.w && vW.y < uTop[i]) discard; }   // (a glow on the wall outside doesn't come through into the room)
   float g = exp(-r2 * 3.2) - 0.04;
   // the drops falling through the glow
   float u = vUv.x * 26.0 + vUv.y * 2.4, id = floor(u), hh = h(vec2(id, vSeed)), s = fract((vUv.y + uTime * (2.4 + hh)) * (1.2 + hh) + hh * 9.0);
@@ -234,7 +236,7 @@ export class RainFX {
     if (o.terr) U.uTerr.value.set(...o.terr); else U.uTerr.value.set(0, 0, 0, 0);
     (o.puddles ?? []).slice(0, 24).forEach((p, i) => U.uPud.value[i].set(p[0], p[1], p[2], p[3]));
     for (let i = (o.puddles ?? []).length; i < 24; i++) U.uPud.value[i].set(0, 0, 0, 0);
-    this.lights = (o.lights ?? []).map(L => ({ ...L }));
+    this.lights = (o.lights ?? []).map(L => { const m = (L.r + L.g + L.b) / 3 * 0.42, q = 0.58; return { ...L, r: L.r * q + m, g: L.g * q + m, b: L.b * q + m }; });   // (water takes the lamp's light but not all of its orange)
 
     // the drops
     const NN = o.near ?? 7000, NM = o.mid ?? 7000, drips = [];
@@ -270,7 +272,7 @@ export class RainFX {
     const under = L => roofs.some(q => q && L.x > q[0] && L.x < q[2] && L.z > q[1] && L.z < q[3] && L.y < q[4]);   // (no rain falling through a lamp's glow under a roof)
     const ML = this.lights.filter(L => L.mist !== false && !under(L)), MN = ML.length, mP = new Float32Array(MN * 4), mC = new Float32Array(MN * 4);
     ML.forEach((L, i) => { mP.set([L.x + (L.nx ?? 0) * 0.5, L.y, L.z + (L.nz ?? 0) * 0.5, L.win ? 1.4 : 2.4], i * 4); mC.set([L.r, L.g, L.b, (L.win ? 0.5 : 0.55) * Math.min(1.5, L.p)], i * 4); });
-    this.mistU = { uTime: U.uTime, uFlash: U.uFlash };
+    this.mistU = { uTime: U.uTime, uFlash: U.uFlash, uRect: U.uRect, uTop: U.uTop };
     const mg = new THREE.InstancedBufferGeometry();
     mg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); mg.setIndex([0, 1, 2, 0, 2, 3]);
     mg.setAttribute('aP', new THREE.InstancedBufferAttribute(mP, 4)); mg.setAttribute('aC', new THREE.InstancedBufferAttribute(mC, 4)); mg.instanceCount = MN;

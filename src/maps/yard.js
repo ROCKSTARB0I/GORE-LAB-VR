@@ -5,8 +5,8 @@
 // cement mixer, a skip full of rubble, concrete pipes, pallets of blocks, rebar, the site office
 // cabin (desk, plans, kettle) and the portaloo; floodlight towers at the corners. Daytime, hazy.
 // 32 x 32 m; all built here with the map kit.
-import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, broadleaf, conifer, owall, frame, flatRoof, doorLeaf, surf, skyLamp, sky, chainLink, signs, panes, farBlock } from './og_b.js?v=61';
-import { noise2 } from '../props.js?v=61';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, broadleaf, conifer, owall, frame, flatRoof, doorLeaf, surf, skyLamp, sky, chainLink, signs, panes, farBlock } from './og_b.js?v=62';
+import { noise2 } from '../props.js?v=62';
 
 const H = 16;
 const FRAME = [-14.5, -14.5, -5, -6], SLAB = 3.44, OFFICE = [-14.6, 3.6, -9.6, 6.8], OPEN = [12.9, -4.6, 15.34, 1.46];
@@ -156,7 +156,7 @@ export function buildYard(k, def) {
     flatRoof(k, x0 - 0.1, z0 - 0.1, x1 + 0.1, z1 + 0.1, h, { th: 0.12, mat: 'metal', tint: [0.7, 0.7, 0.68] });
     k.ceiling(x0, z0, x1, z1, 'drywall', { y: h - 0.02 });
     frame(k, F, DOOR, 0xd8d8d0, 'paint', 0.06); frame(k, Sw, WIN, 0xd8d8d0, 'paint', 0.05);
-    doorLeaf(k, x1 + 0.05, DOOR.p + 0.47, HP + 1.9, 0.92, 2.3, 0xd8d8d0, 'paint');
+    doorLeaf(k, x1 + 0.03, DOOR.p + 0.47, HP + 1.9, 0.94, 2.16, 0xd8d8d0, 'paint', { base: HP, side: -1, y: 0.16 });
     for (const [gx, gy, gz, n, w] of [[-12.0, 1.7, z0, [0, -1], 1.36], [-12.4, 1.7, z1, [0, 1], 1.56], [x1, 1.7, 4.55, [1, 0], 0.66]]) { glassList.add(gx, gy, gz, n, w, 0.96); if (n[0]) k.solid(gx - 0.03, 1.2, gz - w / 2, gx + 0.03, 2.2, gz + w / 2); else k.solid(gx - w / 2, 1.2, gz - 0.03, gx + w / 2, 2.2, gz + 0.03); }
     // steps up to the door
     k.box(x1 + 0.05, 0, DOOR.p - 0.6, x1 + 0.6, 0.15, DOOR.p + 0.6, 'metal', { tint: [0.5, 0.5, 0.48], faces: 'xXYzZ' });

@@ -1,7 +1,7 @@
 // The Backyard at night: the same garden (backyard.js) under the moon and stars. The porch light
 // over the shed door, string lights zigzagging over the deck, a lantern on the table, the kitchen
 // light on and the lamp in the living room, one bedroom lit upstairs, and fireflies over the lawn.
-import base, { buildYard } from './backyard.js?v=61';
+import base, { buildYard } from './backyard.js?v=62';
 
 export default {
   ...base,

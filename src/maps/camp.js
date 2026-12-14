@@ -6,7 +6,7 @@
 // an archery range, the swing set, and the gravel lot by the gate with the van's headlights on.
 // 44 x 44 m, open sky (particle ceiling 8 m). Everything is built here with the map kit: ground,
 // lake and trees are written straight into the kit's baked buckets; moonlight is one far lamp.
-import { leafSpec } from '../doors.js?v=61';
+import { leafSpec } from '../doors.js?v=62';
 const PI = Math.PI, TAU = PI * 2, H = 22;
 const TOOLS = ['hammer', 'wrench', 'adjwrench', 'screwdriver', 'phillips', 'pliers', 'tapemeasure', 'utilityknife', 'clamp', 'level', 'handsaw', 'mallet', 'file', 'paintbrush', 'ducttape'];
 const POWER = ['drill', 'impact', 'grinder', 'circsaw', 'jigsaw', 'recipsaw', 'nailgun', 'battery'];
@@ -757,7 +757,7 @@ export default {
       shell(k, x0, z0, x1, z1, h, 'plywood', 'plywood', { e: { doors: [{ p: 13.75, w: 0.75, h: 1.95 }] }, n: { windows: [{ p: -18.75, w: 0.35, y0: 1.7, y1: 1.95, ...DARK }] } });
       roof(k, x0, z0, x1, z1, h, { along: 'z', pitch: 0.5, over: 0.25, gable: 'plywood', gableTint: [0.8, 0.76, 0.7] });
       k.det.box('plywood', 0xb09870, 0.6, 0.46, 1.3, { x: x0 + 0.4, y: 0.23, z: 13.75, b: 0.006 }); k.decal('drain', x0 + 0.42, 0.462, 13.75, 'floor', 0.3, 0.32); k.solid(x0 + 0.1, 0, 13.1, x0 + 0.7, 0.46, 14.4);
-      doorLeaf(k, x1 + 0.12, 14.12, -PI / 2 + 0.5, 0.74, 1.92, 0x9a8060);
+      k.door(leafSpec(x1, 14.12, -PI / 2 + 0.5, 0.74, 1.92, 0x9a8060, 'wood2', { base: PI / 2, side: -1 }));
       k.place('magazine', x0 + 0.45, 0.46, 14.2, 0.3); k.place('bucket', -18.4, 0, 13.3, 0);
       k.decal('web', x0 + 0.12, 2.0, 13.12, '+x', 0.4, 0.4); k.decal('grime', -18.75, 0, 13.75, 'floor', 1.2, 1.2);
     }

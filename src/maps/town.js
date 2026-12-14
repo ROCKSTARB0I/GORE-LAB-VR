@@ -6,8 +6,8 @@
 // Burnt-out cars, a flipped wreck, leaning lamp posts and power poles with sagging lines, a
 // snapped one, bins tipped over, barrels, weeds, and the road closed off with barriers and
 // chain-link at both ends. Dusty brown haze, a low sun. 44 x 44 m; all built here with the map kit.
-import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, owall, frame, glass, boards, flatRoof, doorLeaf, surf, pole, skyLamp, sky, chainLink, signs, motes, panes, farBlock } from './og_b.js?v=61';
-import { noise2 } from '../props.js?v=61';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, shrub, tuft, rock, owall, frame, glass, boards, flatRoof, doorLeaf, surf, pole, skyLamp, sky, chainLink, signs, motes, panes, farBlock } from './og_b.js?v=62';
+import { noise2 } from '../props.js?v=62';
 
 const H = 22;
 const STORE = [-17, -14, -8.2, -4], RUIN = [-17, -2, -8.2, 6], LAUNDRY = [-17, 15, -8.2, 22], HARDWARE = [-17, -22, -8.2, -15.5];
@@ -100,7 +100,7 @@ export function buildTown(k, def) {
     inside(b, 3.3, 'linoleum', 'drywall', [0.85, 0.82, 0.74]);
     frame(k, F, DOOR, 0x5a6a5a); frame(k, F, W1, 0x5a6a5a); frame(k, F, W2, 0x5a6a5a);
     glass(k, F, W1, 0x8a948e, { broken: true }); glass(k, F, W2, 0x8a948e, { broken: true }); boards(k, F, W2, { side: 1, n: 3 });
-    doorLeaf(k, -8.2, -8.45, HP + 1.2, 0.74, 2.2, 0x5a6a5a, 'paint');
+    doorLeaf(k, -8.2, -8.455, 0, 0.74, 2.27, 0x5a6a5a, 'paint', { base: HP, side: -1 }); doorLeaf(k, -8.2, -9.945, 0, 0.74, 2.27, 0x5a6a5a, 'paint', { base: -HP, side: 1 });   // (a pair: it fills the doorway)
     shopfront(-8.2, -14, -4, 3.25, 0x3a4a3a, 1); sign('store', 512, 72, '#2e3e32', '#e8dcc0', 'GENERAL  STORE', { font: SERIF, size: 46 });
     S.put('store', -8.05, 3.25, -9, [1, 0], 7.0, 0.72);
     // the inside: rows of shelving (one fallen), the counter and till by the door, stock on the floor
@@ -167,8 +167,8 @@ export function buildTown(k, def) {
     frame(k, F, DOOR, 0xc8c4bc, 'chrome'); frame(k, F, WA, 0xc8c4bc, 'chrome'); frame(k, F, WB, 0xc8c4bc, 'chrome');
     glass(k, F, WA, 0x8a948e, { broken: true }); glassList.add(8.2, 1.7, WB.p, [-1, 0], WB.w - 0.04, 1.56); k.solid(8.17, 0.9, WB.p - WB.w / 2, 8.23, 2.5, WB.p + WB.w / 2);
     k.solid(8.17, 0.9, WA.p - WA.w / 2, 8.23, 1.1, WA.p + WA.w / 2);
-    doorLeaf(k, 8.2, 3.2, -HP - 1.0, 0.9, 2.2, 0xb8bcc0, 'chrome');
-    k.det.box('enamel', 0xc83a2a, 0.08, 0.3, 8.2, { x: 8.08, y: 0.6, z: 0, b: 0.004 });   // red stripe under the windows
+    doorLeaf(k, 8.2, 3.195, -HP - 1.0, 1.185, 2.22, 0xb8bcc0, 'chrome', { base: HP, side: 1 });
+    for (const [za, zb] of [[-4.1, 1.94], [3.26, 4.1]]) k.det.box('enamel', 0xc83a2a, 0.08, 0.3, zb - za, { x: 8.08, y: 0.6, z: (za + zb) / 2, b: 0.004 });   // red stripe under the windows
     k.det.box('enamel', 0xc83a2a, 0.08, 0.2, 8.2, { x: 8.08, y: 2.75, z: 0, b: 0.004 });
     // the sign on the roof
     sign('diner', 512, 160, '#d8d0bc', '#b8281c', "DOT'S DINER", { font: SERIF, size: 62, stroke: '#4a1a10', lw: 4 });
@@ -253,7 +253,7 @@ export function buildTown(k, def) {
     const F = walls(b, 3.4, -1, 'block', 'paintedBlock', { tint: [0.92, 0.9, 0.86], opens: [DOOR, WIN] });
     inside(b, 2.8, 'linoleum', 'drywall', [0.9, 0.88, 0.82]);
     frame(k, F, DOOR, 0xc8c4bc, 'chrome'); frame(k, F, WIN, 0xc8c4bc, 'chrome'); glass(k, F, WIN, 0x8a948e, { broken: true }); k.solid(15.97, 0.8, WIN.p - WIN.w / 2, 16.03, 1.0, WIN.p + WIN.w / 2);
-    doorLeaf(k, 16, -14.45, HP + 0.7, 1.0, 2.15, 0xb8bcc0, 'chrome');
+    doorLeaf(k, 16, -14.455, HP + 0.7, 1.085, 2.17, 0xb8bcc0, 'chrome', { base: HP, side: 1 });
     k.det.box('enamel', 0xc82a22, 0.08, 0.5, 5.6, { x: 15.84, y: 3.05, z: -16.25, b: 0.004 });
     k.place('fridge', 20.85, 0, -18.5, -HP, { back: true, tint: 0.9 }); k.place('freezer', 18.5, 0, -19.35, 0, { back: true });
     k.fillShelf(k.place('metalshelf', 20.85, 0, -15.0, -HP, { back: true }), { soda: 4, bottle: 3, cereal: 2, motoroil: 3, spraycan: 1 }, 0.55);

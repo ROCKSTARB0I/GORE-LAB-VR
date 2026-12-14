@@ -90,7 +90,7 @@ cell('drinks', 1024, 0, 512, 256, (g, w, h) => {
   txt(g, 'BAR', w / 2, 30, 34, '#fff', { font: HEAVY });
   const L = [['BEER', '6'], ['HOUSE VODKA', '7'], ['GIN + TONIC', '9'], ['RUM + COLA', '9'], ['SHOT OF THE NIGHT', '5'], ['YERBA SODA', '5'], ['ENERGY DRINK', '5'], ['WATER', '3']];
   L.forEach(([a, b], i) => { const cx = i < 4 ? 28 : w / 2 + 14, y = 72 + (i % 4) * 44; txt(g, a, cx, y, 22, '#e8e8f0', { align: 'left', maxW: w / 2 - 80, font: COND }); txt(g, b, cx + w / 2 - 50, y, 26, '#22e4ff', { align: 'right', font: HEAVY }); });
-  txt(g, 'CARD ONLY  ·  NO TABS  ·  NO GLASS ON THE FLOOR', w / 2, h - 18, 13, '#ff2bd6', { maxW: w - 40 });
+  txt(g, 'CASH ONLY  ·  NO TABS  ·  $1 BACK ON EVERY GLASS', w / 2, h - 18, 13, '#ff2bd6', { maxW: w - 40 });
 });
 cell('exit', 1536, 0, 256, 128, (g, w, h) => {
   g.fillStyle = '#0a8a3a'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8fff0'; g.fillRect(6, 6, w - 12, h - 12); g.fillStyle = '#0a8a3a'; g.fillRect(12, 12, w - 24, h - 24);
@@ -669,6 +669,19 @@ export default {
   // behind the bar (facing the counter) first, then patrons along the front of it
   bar: [[21.75, -18.5, FACE.nx], [21.75, -14.6, FACE.nx], [21.75, -10.8, FACE.nx], [19.5, -20.0, FACE.px], [19.5, -17.6, FACE.px], [19.5, -15.2, FACE.px], [19.5, -12.8, FACE.px], [19.5, -10.4, FACE.px]],
   staff: [[14.3, 11.25, FACE.nx, 'bouncer'], [20.6, 5.2, FACE.nx, 'id booth'], [7.2, 6.6, FACE.px, 'cloakroom'], [-4.2, -20.6, FACE.px, 'security'], [-12.3, -21.7, FACE.nz, 'office']],
+  // [club2] drinks, money, getting drunk and talking to people (drinks.js, wallet.js, charm.js). bars: the counter's top
+  // (x0, z0, x1, z1, its height, the way the customers face), and the price board on the wall, if there is one
+  drinks: {
+    menu: ['beer', 'vodka', 'gin', 'rum', 'shot', 'yerba', 'energy', 'water'], title: 'NULLROOM BAR', accent: '#ff2bd6',
+    bars: [
+      { x0: 19.86, z0: -21, x1: 20.82, z1: -9, top: 1.07, floor: 0, face: FACE.px, board: { at: [X1 - 0.06, 3.05, -15.05], w: 3.0, h: 1.5, face: FACE.nx, rects: i => { const c = i < 4 ? 0.04 : 0.515, y = (72 + (i % 4) * 44) / 256; return [c, y - 0.08, c + 0.455, y + 0.08]; } } },
+      { x0: 21.19, z0: -19, x1: 21.91, z1: -10, top: UP + 1.07, floor: UP, face: FACE.px },
+    ],
+    wallet: true, charm: false, floor: [3, -20.8, 17, -8],
+    // where people lose cash: down the sofas, by the sinks, along the bar, on the floor
+    cash: [[-13.1, 0.012, 5.1], [-10.2, 0.012, 9.0], [-2.95, 0.012, 6.4], [16.6, 0.012, -7.4], [2.5, 0.012, -20.4], [-12.6, 0.012, -4.1], [-8.0, 0.012, -5.2], [-6.4, 0.012, 1.6], [12.2, 0.012, 2.4], [18.9, 0.012, -22.2], [1.0, 0.012, -9.2], [17.9, UP + 0.012, -20.8], [-6.6, UP + 0.012, -4.2], [-11.4, UP + 0.012, -2.6], [6.0, UP + 0.012, -5.2], [20.1, UP + 0.012, -9.2]],
+    sick: RESTROOMS.flatMap(r => r.stalls.map(([x, z, yaw]) => ({ x, z, yaw: yaw + PI, y: r.y }))),
+  },
   // the two floors: the upper floor's height, the stairs between them (x0, z0, x1, z1 footprints)
   upper: UP, seatH: SEAT,
   stairs: [[11.4, -2.725, 18.0, -1.125], [-4.675, -8.0, -3.125, -1.4]],
@@ -1161,8 +1174,9 @@ export default {
     wall2('x', CS, X0, LX + 0.125, GH, ['paneling', 0.45], ['paintedBlock', 0.28], { ops: [[-6.8, -5.2, 2.3], [6.15, 7.05, 2.1]] });   // corridor | chill-out, cloakroom
     wall2('z', -2, CS + 0.125, ZF, GH, ['paneling', 0.5], ['wallpaper', [0.36, 0.22, 0.34]]);                                       // chill-out | cloakroom
     wall2('z', LX, CS - 0.125, ZF, GH, ['paintedBlock', 0.26], ['paneling', 0.5], { ops: [[4.6, 8.6, 2.3, 1.05]] });                // cloakroom | lobby (the hatch)
-    skin('z', X0, HS + 0.125, CS - 0.125, 0, GH, 'paintedBlock', 0.28, 1); skin('z', X0, CS + 0.125, ZF, 0, GH, 'wallpaper', [0.36, 0.22, 0.34], 1);
-    skin('x', ZF, X0, -2.125, 0, GH, 'wallpaper', [0.36, 0.22, 0.34], -1); skin('x', ZF, -1.875, LX - 0.125, 0, GH, 'paneling', 0.5, -1); skin('x', ZF, LX + 0.125, X1, 0, GH, 'paintedBlock', 0.26, -1);
+    skin('z', X0, HS + 0.125, 0.25, 0, GH, 'paintedBlock', 0.28, 1); skin('z', X0, 0.25, 1.35, 2.2, GH, 'paintedBlock', 0.28, 1); skin('z', X0, 1.35, CS - 0.125, 0, GH, 'paintedBlock', 0.28, 1);   // (round the fire exit)
+    skin('z', X0, CS + 0.125, ZF, 0, GH, 'wallpaper', [0.36, 0.22, 0.34], 1);
+    skin('x', ZF, X0, -2.125, 0, GH, 'wallpaper', [0.36, 0.22, 0.34], -1); skin('x', ZF, -1.875, LX - 0.125, 0, GH, 'paneling', 0.5, -1); skin('x', ZF, LX + 0.125, 14.0, 0, GH, 'paintedBlock', 0.26, -1); skin('x', ZF, 14.0, 16.0, 2.5, GH, 'paintedBlock', 0.26, -1); skin('x', ZF, 16.0, X1, 0, GH, 'paintedBlock', 0.26, -1);   // (round the way in)
     skin('z', X1 - 0.002, HS + 0.125, ZF, 0, GH, 'paintedBlock', 0.22, -1);
     ceiling(X0, HS, X1, ZF, GH, 'concrete', 0.18);
     door('x', CS, 6.6, 0.9, { side: 1, hinge: 1, ang: 1.4, sign: 'staff', signW: 0.4, tint: 0x5a4a3a });   // the cloakroom's back door

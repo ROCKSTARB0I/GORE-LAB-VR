@@ -8,9 +8,9 @@
 // 52 x 52 m. Built with the map kit and og_b's outdoor pieces; the moving parts (targets, the
 // stopwatch, the song, the wind and creek) are in ../range.js. All drawn in code: no outside assets.
 import * as THREE from '../../vendor/three.module.js';
-import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, broadleaf, conifer, shrub, tuft, rock, owall, frame, roof, doorLeaf, wallLight, skyLamp, sky, panes, signs, CONIFER, LEAF } from './og_b.js?v=61';
-import { noise2 } from '../props.js?v=61';
-import { makeRange, rangeSong } from '../range.js?v=61';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, broadleaf, conifer, shrub, tuft, rock, owall, frame, roof, doorLeaf, wallLight, skyLamp, sky, panes, signs, CONIFER, LEAF } from './og_b.js?v=62';
+import { noise2 } from '../props.js?v=62';
+import { makeRange, rangeSong } from '../range.js?v=62';
 
 const H = 26;
 const CAB = [-21, 13.2, -14, 18.8], CAB_H = 2.6, PORCH = [-21.3, 9.7, -13.7, 13.2];
@@ -384,7 +384,7 @@ function build(k) {
     owall(k, ox - 0.65, oz - 0.62, ox - 0.65, oz + 0.62, 2.1, 'paneling', 'paneling', { t: 0.06, tintA: SID, tintB: SID, swapB: true });
     owall(k, ox + 0.65, oz - 0.62, ox + 0.65, oz + 0.62, 2.1, 'paneling', 'paneling', { t: 0.06, tintA: SID, tintB: SID, swapA: true });
     k.det.box('corrugated', 0x8a7a70, 1.6, 0.03, 1.7, { x: ox, y: 2.16, z: oz, rx: -0.12, b: 0 });
-    doorLeaf(k, ox - 0.35, oz - 0.68, 0.9, 0.7, 1.93, 0x7a5a3a, 'wood2');
+    doorLeaf(k, ox - 0.345, oz - 0.65, 0.9, 0.69, 1.93, 0x7a5a3a, 'wood2', { base: 0, side: 1 });
     k.det.box('wood2', 0x9a7a5a, 1.2, 0.45, 0.6, { x: ox, y: 0.225, z: oz + 0.3, b: 0.01 });
     SG.cell('moon', 96, 96, (g, w, h) => { g.fillStyle = '#20160e'; g.beginPath(); g.arc(w / 2, h / 2, w * 0.4, 0, TAU); g.fill(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(w / 2 + w * 0.17, h / 2 - h * 0.08, w * 0.36, 0, TAU); g.fill(); g.globalCompositeOperation = 'source-over'; });
     SG.put('moon', ox, 2.07, oz - 0.69, [0, -1], 0.2, 0.2);
