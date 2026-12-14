@@ -2,7 +2,7 @@
 // shows: worked out from where it is in the body, so you see whatever the
 // blade really went through.
 import * as THREE from '../vendor/three.module.js';
-import { ANATOMY } from './insides.js?v=62';
+import { ANATOMY } from './insides.js?v=63';
 
 const V3 = THREE.Vector3;
 // Slice geo (moved by `at`, if given) with the plane through c facing n.
@@ -320,7 +320,7 @@ export function warmCuts() {
   for (const k of ['torso', 'head']) bakeCap(k, g).dispose();
 }
 // wet, with the height in the picture's alpha turned into bumps
-const capMats = new Map();
+const capMats = new WeakMap();   // [mem] (goes with its picture)
 export function capMaterial(rt) {
   let m = capMats.get(rt);
   if (m) return m;

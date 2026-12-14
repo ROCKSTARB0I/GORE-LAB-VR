@@ -4,6 +4,7 @@
 // higher than the lowest point of the rim runs out over it, as a stream, and that's what the glass has lost.
 // Units: metres, seconds; fill is 0..1 of the glass.
 import * as THREE from '../vendor/three.module.js';
+import * as SK from './sick.js?v=63';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
@@ -27,7 +28,7 @@ export const DRINK = {
   energy: { name: 'ENERGY DRINK', price: 5, glass: 'highball', col: 0xc6e02a, a: 0.66, ice: 2, glow: 0.08, alc: -0.15 },
   water: { name: 'WATER', price: 3, glass: 'pint', col: 0xdcecf2, a: 0.17, ice: 2, alc: -0.6 },
 };
-const MAX = 72, NDROP = 260, NPUD = 56, NSHARD = 84, NICE = 120;
+const MAX = 72, NDROP = 260, NPUD = 90, NSHARD = 84, NICE = 120;
 let C = null, root = null;
 export const glasses = [];   // every glass there is
 
@@ -114,17 +115,17 @@ function dropMesh() {
     s.vertexShader = 'attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; varying vec4 vDc; varying vec3 vDq; varying vec3 vDs;\n' + s.vertexShader
       .replace('#include <project_vertex>', /* glsl */`
         vec3 dA = (modelViewMatrix * vec4(iA.xyz, 1.0)).xyz, dB = (modelViewMatrix * vec4(iB.xyz, 1.0)).xyz, dd = dB - dA; float dl = length(dd);
-        vec3 ax = dl > 0.0004 ? dd / dl : vec3(0.0, 1.0, 0.0), sd = normalize(cross(ax, normalize(dA))); float dr = mix(iA.w, iB.w, position.y);
+        vec3 vw = normalize(dA), ac = dd - vw * dot(dd, vw); float pl = length(ac); vec3 ax = pl > 0.0003 ? ac / pl : normalize(vec3(0.0, 1.0, 0.0) - vw * vw.y), sd = normalize(cross(ax, vw)); float dr = mix(iA.w, iB.w, position.y); dl = pl;   // (the ends stay round however it's pointing)
         vec4 mvPosition = vec4(mix(dA - ax * iA.w, dB + ax * iB.w, position.y) + sd * position.x * dr, 1.0); gl_Position = projectionMatrix * mvPosition;
         vDc = iC; vDq = vec3(position.x, mix(-iA.w, dl + iB.w, position.y), dl); vDs = vec3(iA.w, iB.w, dr);`);
     s.fragmentShader = 'varying vec4 vDc; varying vec3 vDq; varying vec3 vDs;\n' + s.fragmentShader
       .replace('#include <color_fragment>', /* glsl */`
         float ex = vDq.y < 0.0 ? vDq.y / vDs.x : vDq.y > vDq.z ? (vDq.y - vDq.z) / vDs.y : 0.0, dq = vDq.x * vDq.x + ex * ex; if (dq > 1.0) discard;
-        diffuseColor = vDc;`)
+        float rope = step(1.5, vDc.a); diffuseColor = vec4(vDc.rgb, vDc.a - 2.0 * rope); if (rope > 0.5) dq = vDq.x * vDq.x;   // (one length of a longer stream: no shading at the joins)`)
       .replace('#include <opaque_fragment>', /* glsl */`
-        float dz = sqrt(1.0 - dq), hl = smoothstep(0.35, 0.0, length(vec2(vDq.x + 0.35, ex - 0.3))), dlum = dot(outgoingLight, vec3(0.333));
+        float dz = sqrt(1.0 - dq), hl = mix(smoothstep(0.35, 0.0, length(vec2(vDq.x + 0.35, ex - 0.3))), smoothstep(0.22, 0.0, abs(vDq.x + 0.38)) * 0.8 + smoothstep(0.12, 0.0, abs(vDq.x - 0.55)) * 0.3, rope), dlum = dot(outgoingLight, vec3(0.333));
         outgoingLight = outgoingLight * (0.72 + 0.45 * dz) + vec3(0.9, 0.95, 1.0) * hl * (0.08 + 0.7 * dlum);
-        diffuseColor.a = mix(min(1.0, vDc.a + 0.35), vDc.a, dz);
+        vec3 dI = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(0.01)); outgoingLight = mix(outgoingLight, diffuseColor.rgb * mix(dI, vec3(dot(dI, vec3(0.333))), 0.6) * (0.50 + 0.62 * dz) + vec3(dlum) * hl * 0.7, rope); diffuseColor.a = mix(mix(min(1.0, vDc.a + 0.35), vDc.a, dz), diffuseColor.a * smoothstep(1.0, 0.90, abs(vDq.x)), rope);
         #include <opaque_fragment>`);
   };
   R.drop = new THREE.Mesh(g, m); g.instanceCount = 0; R.drop.frustumCulled = false; R.drop.renderOrder = 7; R.drop.raycast = () => {}; root.add(R.drop);
@@ -145,15 +146,12 @@ function puddleMesh() {
       ` + s.fragmentShader
       .replace('#include <color_fragment>', /* glsl */`
         vec2 pq = vPk.xy, po = vec2(vPk.z * 17.0, vPk.z * 5.0); float pr = length(pq), pw = 0.55 * pn(pq * 2.1 + po) + 0.45 * pn(pq * 5.5 + po);
-        float pe = 0.98 - pr - 0.42 * pw; if (pe < 0.0) discard;
-        float inn = smoothstep(0.0, 0.10, pe), lump = 0.0, psz = vPk.w - 1.0, thick = 0.0; vec2 pm = pq * max(psz, 0.0) + po, pd = vec2(0.0);
-        if (psz > 0.0) {   // sick: thin and yellow at the edges, thicker in clots, small bits all through it (real sizes, whatever the size of the patch)
-          float n1 = pn(pm * 15.0) * 0.5 + pn(pm * 37.0 + 3.0) * 0.3 + pn(pm * 80.0 + 9.0) * 0.2; thick = smoothstep(0.22, 0.72, n1) * smoothstep(0.0, 0.30, pe); vec2 bc = pm * 52.0, bi = floor(bc), bf = fract(bc) - 0.5; float bh = ph(bi); vec2 bo = (vec2(ph(bi + 3.1), ph(bi + 7.7)) - 0.5) * 0.5; float bl = length((bf - bo) * vec2(1.0, 0.7 + 0.6 * bh)), bs = 0.14 + 0.22 * ph(bi + 1.7);
-          lump = step(0.80 - 0.35 * thick, bh) * smoothstep(bs, bs * 0.6, bl) * smoothstep(0.03, 0.10, pe); pd = lump > 0.01 ? (bf - bo) * 0.7 : (vec2(pn(pm * 37.0 + vec2(0.35, 0.0)), pn(pm * 37.0 + vec2(0.0, 0.35))) - pn(pm * 37.0)) * -1.8; }
-        float bt = ph(floor(pm * 52.0) + 9.0); vec3 bitc = bt < 0.45 ? vec3(0.62, 0.50, 0.28) : bt < 0.75 ? vec3(0.50, 0.26, 0.12) : bt < 0.9 ? vec3(0.72, 0.66, 0.48) : vec3(0.30, 0.36, 0.12);
-        diffuseColor = vec4(mix(vPc.rgb * mix(0.60, 0.92, thick), bitc * 0.75, lump * 0.8), vPc.a * max(lump, mix(0.60, 0.96, thick)) * (0.5 + 0.5 * inn) * smoothstep(0.0, 0.03, pe));
+        float pe = 0.98 - pr - 0.42 * pw; if (vPk.w < 0.5 && pe < 0.0) discard;
+        float inn = smoothstep(0.0, 0.10, pe); vec2 pd = vec2(0.0); diffuseColor = vPc;
+        if (vPk.w > 0.5) { pr = length(pq) * (1.0 + 0.16 * (pn(pq * 1.4 + po) - 0.5)); float pa = max(fwidth(pr), 0.03); pe = 0.9 - pr; if (pe < -pa) discard; inn = 1.0; pd = pq * smoothstep(0.35, 0.9, pr) * 0.9; diffuseColor = vec4(vPc.rgb * (0.62 + 0.30 * smoothstep(0.0, 0.5, pe)), vPc.a * (0.62 + 0.36 * smoothstep(0.0, 0.5, pe)) * smoothstep(-pa, pa, pe)); }   // a spot of sick: a low round dome
         if (vPk.w < 0.5) { diffuseColor.rgb *= 0.55; diffuseColor.a = min(0.34, 0.16 + 0.26 * vPc.a) * min(1.0, vPc.a * 6.0) * (0.75 + 0.25 * inn) * smoothstep(0.0, 0.03, pe); }   // a film of drink: mostly the wet floor, darker`)
       .replace('#include <opaque_fragment>', /* glsl */`
+        if (vPk.w > 0.5) { vec3 dI = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(0.01)); outgoingLight += diffuseColor.rgb * (vec3(dot(dI, vec3(0.333))) - dI) * 0.6; }
         vec3 pV = normalize(-vPv); vec3 pN = normalize(vNormal + vec3(pn(pq * 9.0) - 0.5, 0.0, pn(pq * 9.0 + 7.0) - 0.5) * 0.25 + (viewMatrix * vec4(pd.x, 0.0, pd.y, 0.0)).xyz * 0.8);
         float pf = pow(1.0 - max(0.0, dot(pN, pV)), 3.0), pg = smoothstep(0.10, 0.02, abs(reflect(-pV, pN).x - 0.2)) * 0.5 + smoothstep(0.02, 0.06, pe) * smoothstep(0.12, 0.06, pe) * 0.35, pl = dot(outgoingLight, vec3(0.333));
         outgoingLight += vec3(0.85, 0.92, 1.0) * (pf * 0.30 + pg * (vPk.w > 0.5 ? 0.22 : 0.5)) * (0.04 + pl * 0.8); diffuseColor.a = min(0.96, diffuseColor.a + pf * 0.25 * inn + (vPk.w < 0.5 ? pg * 0.35 * min(1.0, vPc.a * 6.0) : 0.0));
@@ -182,7 +180,7 @@ export function init(ctx) {
   C = ctx; root = new THREE.Group(); root.name = 'drinks'; C.scene.add(root);
   glassMesh(); R.glass = asInstanced(R.glass, 'gM', MAX);
   liquidMesh(); R.liq = asInstanced(R.liq, 'lM', MAX * 2);
-  dropMesh(); puddleMesh(); bitsMesh();
+  dropMesh(); puddleMesh(); bitsMesh(); SK.init(ctx, root);
 }
 export const show = on => { if (root) root.visible = on; };
 
@@ -214,7 +212,7 @@ export function makeGlass(kind, fill = 0.88) {
   return g;
 }
 export function removeGlass(g) { const i = glasses.indexOf(g); if (i >= 0) glasses.splice(i, 1); g.gone = true; }
-export function clear() { for (const g of glasses) g.gone = true; glasses.length = 0; for (const d of drops) d.on = false; puds.length = 0; shards.length = 0; }
+export function clear() { for (const g of glasses) g.gone = true; glasses.length = 0; for (const d of drops) d.on = false; puds.length = 0; shards.length = 0; SK.clear(); }
 const a1 = new V3(), a2 = new V3(), a3 = new V3(), aq = new Q(), aq2 = new Q(), am = new M4(), UP = new V3(0, 1, 0), ONE = new V3(1, 1, 1);
 export const centre = (g, out) => out.set(0, GLASS[g.type].h / 2, 0).applyQuaternion(g.quat).add(g.pos);
 // the lowest point of the rim, in the world
@@ -226,7 +224,7 @@ function slosh(g, dt) {
   const T = GLASS[g.type];
   a1.subVectors(g.pos, g.prev); if (a1.lengthSq() > 0.06) g.fresh = 2;   // (moved, not carried)
   a1.divideScalar(dt); g.prev.copy(g.pos);
-  if (g.fresh > 0) { g.fresh--; a1.set(0, 0, 0); g.vel.set(0, 0, 0); g.acc.set(0, 0, 0); }
+  if (g.fresh > 0) { g.fresh--; a1.set(0, 0, 0); if (g.mode !== 'free') g.vel.set(0, 0, 0); g.acc.set(0, 0, 0); }
   if (g.mode !== 'free') { a2.subVectors(a1, g.vel).divideScalar(dt); if (g.mode === 'folk') a2.multiplyScalar(0.4).clampLength(0, 7); else if (a2.lengthSq() > 900) a2.setLength(30); g.acc.lerp(a2, Math.min(1, dt * 22)); g.vel.copy(a1); } else g.acc.set(0, 0, 0);
   // a small glass of it swings fast: w2 = g * 1.84 / R * tanh(1.84 * depth / R)
   const r = (T.r0 + T.r1) / 2, depth = Math.max(0.004, g.fill * T.h), w2 = 9.8 * 1.84 / r * Math.tanh(1.84 * depth / r) * 0.62, w = Math.sqrt(w2), tx = clamp(g.acc.x / 11, -0.9, 0.9), tz = clamp(g.acc.z / 11, -0.9, 0.9), n = Math.max(1, Math.ceil(dt * w / 0.35)), h = dt / n;
@@ -271,23 +269,25 @@ let now = 0;
 // ---------------------------------------------------------------- drops, puddles, broken glass
 const drops = Array.from({ length: NDROP }, () => ({ on: false, p: new V3(), v: new V3(), o: new V3(), r: 0, r0: 0, c: new THREE.Color(), a: 1, ml: 0, kind: 0, to: null, born: 0, floor: 0, ft: 0, gid: 0 }));
 let dropI = 0;
-// kind 0 a drink, 1 sick (thick), 2 a lump in it, 3 spray (makes no patch)
+// kind 0 a drink, 1 sick (thick), 2 a lump in it, 3 spray (makes no patch), 4 fine drops of sick
 export function addDrop(x, y, z, vx, vy, vz, r, col, a, ml, kind) {
   let d = null; for (let i = 0; i < 24; i++) { const q = drops[dropI = (dropI + 1) % NDROP]; if (!q.on) { d = q; break; } }
   d ??= drops[dropI = (dropI + 1) % NDROP];
-  d.on = true; d.p.set(x, y, z); d.o.copy(d.p); d.v.set(vx, vy, vz); d.r = d.r0 = r; d.c.copy(col); d.a = a; d.ml = ml; d.kind = kind; d.to = null; d.born = now; d.ft = 0; d.gid = 0; d.floor = -9;
+  d.on = true; d.p.set(x, y, z); d.o.copy(d.p); d.v.set(vx, vy, vz); d.r = d.r0 = r; d.c.copy(col); d.a = a; d.ml = ml; d.kind = kind; d.to = null; d.born = now; d.ft = 0; d.gid = 0; d.ph = 0; d.floor = -9;
   return d;
 }
 const puds = [];   // {x, y, z, r, want, yaw, sq, seed, c, a, kind, t}
 export function puddle(x, y, z, ml, col, a, kind) {
   let best = null, bd = 1e9;
-  for (const p of puds) { if (Math.abs(p.y - y) > 0.03 || (p.kind === 1) !== (kind > 0 && kind < 3)) continue; const dd = Math.hypot(p.x - x, p.z - z); if (dd < (ml < 0.5 && kind ? p.want * 0.95 : Math.max(0.06, p.want * 1.15)) && dd < bd) { bd = dd; best = p; } }
+  for (const p of puds) { if (Math.abs(p.y - y) > 0.03 || p.kind === 1) continue; const dd = Math.hypot(p.x - x, p.z - z); if (dd < (ml < 0.5 && kind ? p.want * 0.95 : Math.max(0.06, p.want * 1.15)) && dd < bd) { bd = dd; best = p; } }
   if (best) {   // into one that's there: it spreads
     const k = ml / (best.ml + ml); best.ml += ml; best.x += (x - best.x) * k * 0.7; best.z += (z - best.z) * k * 0.7; best.c.lerp(col, k); best.a = Math.max(best.a, a); best.t = 0; best.want = Math.min(0.55, 0.026 * Math.pow(best.ml, 0.46) + 0.012); return best;
   }
   const s = { x, y, z, r: 0.006, want: 0.026 * Math.pow(ml, 0.46) + 0.012, ml, yaw: Math.random() * 6.28, sq: 0.75 + Math.random() * 0.3, seed: Math.random(), c: col.clone(), a, kind: kind > 0 && kind < 3 ? 1 : 0, t: 0 };
   puds.push(s); if (puds.length > NPUD) puds.shift(); return s;
 }
+// a spot of sick beside the pool: a round drop, or drawn out the way it was going
+function spot(x, y, z, r, c, vx, vz) { const s = Math.hypot(vx, vz), q = clamp(s * 0.5, 0, 0.55); puds.push({ x, y, z, r: r * 0.7, want: r, ml: 0.05, yaw: s > 0.1 ? Math.atan2(vz, vx) : Math.random() * 6.28, sq: 1 - q, seed: Math.random(), c: c.clone(), a: 0.9, kind: 1, t: 0 }); if (puds.length > NPUD) puds.shift(); }
 const shards = [];   // {p, v, q, w, s: [x, y], t, rest}
 export function smash(g, vel) {
   if (g.gone) return; const T = GLASS[g.type], c = centre(g, new V3()), v0 = vel ?? g.vel;
@@ -321,29 +321,28 @@ function dropsTick(dt) {
     if (d.p.y <= fl + 0.004 || now - d.born > 4) {
       d.on = false; if (d.p.y > fl + 0.1 || d.kind === 3) continue;
       const big = d.r0 > 0.0035; landed++;
-      puddle(d.p.x, fl + 0.0025, d.p.z, d.ml, d.c, d.kind ? 0.92 : clamp(0.22 + d.a * 0.45, 0.2, 0.7), d.kind);
-      if (d.kind === 2) lump(d, fl);
+      if (d.kind) {   // sick: into the pool, or a spot beside it
+        if (!SK.land(d.p.x, fl, d.p.z, d.ml, d.c, d.v.x, d.v.z, d.kind === 2 ? d.r0 : 0) || d.kind === 4) spot(d.p.x, fl + 0.0026, d.p.z, d.r0 * (1.1 + Math.random() * 0.9), d.c, d.v.x, d.v.z);
+        if (d.kind === 1 && big && Math.random() < 0.45) { const a = Math.random() * 6.28, s = 0.35 + Math.random() ** 2 * 1.3; addDrop(d.p.x, fl + 0.006, d.p.z, d.v.x * 0.25 + Math.cos(a) * s, 0.35 + Math.random() * 0.7, d.v.z * 0.25 + Math.sin(a) * s, 0.0011 + Math.random() ** 2 * 0.0026, d.c, 0.85, 0.12, 4); }
+        if (C.sound && (dropsTick.s = (dropsTick.s ?? 0) - 1) <= 0) { dropsTick.s = 7; C.sound('splat', d.p, clamp(d.ml / 3, 0.2, 1)); }
+        continue;
+      }
+      puddle(d.p.x, fl + 0.0025, d.p.z, d.ml, d.c, clamp(0.22 + d.a * 0.45, 0.2, 0.7), 0);
       if (big && d.v.y < -1.5) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, s = 0.25 + Math.random() * 0.6; addDrop(d.p.x, fl + 0.006, d.p.z, Math.cos(a) * s, 0.4 + Math.random() * 0.8, Math.sin(a) * s, 0.0011 + Math.random() * 0.0012, d.c, d.a, 0.1, 3); }
-      if (C.sound && (dropsTick.s = (dropsTick.s ?? 0) - 1) <= 0) { dropsTick.s = 7; C.sound(d.kind ? 'splat' : 'patter', d.p, clamp(d.ml / 3, 0.2, 1)); }
+      if (C.sound && (dropsTick.s = (dropsTick.s ?? 0) - 1) <= 0) { dropsTick.s = 7; C.sound('patter', d.p, clamp(d.ml / 3, 0.2, 1)); }
       continue;
     }
     // joined to the one before it while they're close; drawn out thin as it falls, then on its own
-    let e = d.to; if (e && (!e.on || e.p.distanceToSquared(d.p) > (d.kind ? 0.0085 : 0.0036))) e = d.to = null;
+    let e = d.to; if (e && (!e.on || e.p.distanceToSquared(d.p) > (d.kind ? 0.0038 : 0.0036))) e = d.to = null;
     const A = R.dA.array, B = R.dB.array, K = R.dC.array, i = n * 4, st = Math.min(0.02, d.v.length() * 0.008);
-    A[i] = d.p.x; A[i + 1] = d.p.y; A[i + 2] = d.p.z; A[i + 3] = d.r;
-    if (e) { B[i] = e.p.x; B[i + 1] = e.p.y; B[i + 2] = e.p.z; B[i + 3] = e.r; } else { const k = st / (d.v.length() + 1e-4) * (d.kind === 2 ? 0.2 : 1); B[i] = d.p.x - d.v.x * k; B[i + 1] = d.p.y - d.v.y * k; B[i + 2] = d.p.z - d.v.z * k; B[i + 3] = d.r * 0.55; }
-    K[i] = d.c.r; K[i + 1] = d.c.g; K[i + 2] = d.c.b; K[i + 3] = d.a; n++;
+    A[i] = d.p.x; A[i + 1] = d.p.y; A[i + 2] = d.p.z; A[i + 3] = d.r * (d.kind === 1 ? thin(d) : 1);
+    if (e) { B[i] = e.p.x; B[i + 1] = e.p.y; B[i + 2] = e.p.z; B[i + 3] = e.r * (d.kind === 1 ? thin(e) : 1); } else { const k = st / (d.v.length() + 1e-4) * (d.kind === 2 ? 0.2 : 1); B[i] = d.p.x - d.v.x * k; B[i + 1] = d.p.y - d.v.y * k; B[i + 2] = d.p.z - d.v.z * k; B[i + 3] = d.r * 0.55; }
+    K[i] = d.c.r; K[i + 1] = d.c.g; K[i + 2] = d.c.b; K[i + 3] = e && d.kind === 1 ? 2 + d.a : d.a; n++;
   }
   R.drop.geometry.instanceCount = n; R.drop.visible = n > 0; if (n) R.dA.needsUpdate = R.dB.needsUpdate = R.dC.needsUpdate = true;
   return landed;
 }
-const lumps = [];   // bits that stay lying in it
-function lump(d, fl) { lumps.push({ x: d.p.x, y: fl + d.r * 0.3, z: d.p.z, r: d.r, c: d.c.clone(), t: 0 }); if (lumps.length > 46) lumps.shift(); }
-function lumpsDraw(dt) {
-  let n = R.drop.geometry.instanceCount; const A = R.dA.array, B = R.dB.array, K = R.dC.array;
-  for (let j = lumps.length - 1; j >= 0; j--) { const l = lumps[j]; if ((l.t += dt) > 80) { lumps.splice(j, 1); continue; } if (n >= NDROP) break; const i = n * 4; A[i] = l.x; A[i + 1] = l.y; A[i + 2] = l.z; A[i + 3] = l.r; B[i] = l.x + l.r * 0.5; B[i + 1] = l.y; B[i + 2] = l.z + l.r * 0.3; B[i + 3] = l.r * 0.8; K[i] = l.c.r; K[i + 1] = l.c.g; K[i + 2] = l.c.b; K[i + 3] = 1; n++; }
-  if (n !== R.drop.geometry.instanceCount) { R.drop.geometry.instanceCount = n; R.drop.visible = true; R.dA.needsUpdate = R.dB.needsUpdate = R.dC.needsUpdate = true; }
-}
+const thin = d => Math.sqrt(Math.min(1, 2.2 / (d.v.length() + 0.4))) * (1 + Math.min(0.62, (now - d.born) * 1.9) * Math.sin(d.ph ?? 0));   // (a falling stream draws out, and starts to come apart into beads)
 function puddlesDraw(dt) {
   const A = R.pA.array, B = R.pB.array, K = R.pC.array; let n = 0;
   for (let j = puds.length - 1; j >= 0; j--) {
@@ -421,7 +420,7 @@ export function tick(dt, head) {
   }
   R.glass.count = n; R.glass.visible = n > 0; R.liq.count = ln; R.liq.visible = ln > 0; R.ice.count = ic; R.ice.visible = ic > 0;
   if (n) R.gM.needsUpdate = R.gD.needsUpdate = true; if (ln) R.lM.needsUpdate = R.lD.needsUpdate = R.lP.needsUpdate = R.lL.needsUpdate = R.lC.needsUpdate = true; if (ic) R.ice.instanceMatrix.needsUpdate = true;
-  dropsTick(dt); lumpsDraw(dt); puddlesDraw(dt); shardsTick(dt); stat.n = n; stat.ms = performance.now() - t0;
+  dropsTick(dt); SK.tick(dt); puddlesDraw(dt); shardsTick(dt); stat.n = n; stat.ms = performance.now() - t0;
 }
 const FOAM = new THREE.Color(0xf4ead2);
 function put(i, g, T, D, lo, col, a, kind) {
@@ -429,5 +428,5 @@ function put(i, g, T, D, lo, col, a, kind) {
   A[k] = T.r0 - WALL - 0.0003; A[k + 1] = T.r1 - WALL - 0.0003; A[k + 2] = T.h; A[k + 3] = BASE + 0.0002;
   B[k] = g.n.x; B[k + 1] = g.n.y; B[k + 2] = g.n.z; B[k + 3] = D; L[k] = lo; L[k + 1] = g.rip; L[k + 2] = g.ph; L[k + 3] = kind; K[k] = col.r; K[k + 1] = col.g; K[k + 2] = col.b; K[k + 3] = a;
 }
-export const _d = { R, drops, puds, shards, lumps, fillAt, planeFor };
+export const _d = { R, drops, puds, shards, pools: SK._p, fillAt, planeFor };
 export const upright = g => { a2.set(0, 1, 0).applyQuaternion(g.quat); g.quat.premultiply(aq.setFromUnitVectors(a2, UP)); };

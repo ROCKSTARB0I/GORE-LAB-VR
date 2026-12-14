@@ -2,16 +2,18 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=62';
-import { Vitals } from './vitals.js?v=62';
-import { Peel } from './skin.js?v=62';
-import * as MU from './muscle.js?v=62';   // [body2]
-import { tipHead, TIP } from './grip.js?v=62';   // [body2]
-import { Flesh } from './flesh.js?v=62';
-import { Face, limp } from './face.js?v=62';   // [gore2]
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, burstRim, HeadOpening, scalpFlaps, neckRag, limbRag, tornMat, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=62';
-import { ANATOMY } from './insides.js?v=62';
-import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=62';
+import { Particle, HALF, segSeg } from './physics.js?v=63';
+import { Vitals } from './vitals.js?v=63';
+import { Peel } from './skin.js?v=63';
+import * as MU from './muscle.js?v=63';   // [body2]
+import { tipHead, TIP } from './grip.js?v=63';   // [body2]
+import { Flesh } from './flesh.js?v=63';
+import { later, catchUp } from './blood.js?v=63';
+import { Face, limp } from './face.js?v=63';   // [gore2]
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, rawEnds, ragMat, ragTint, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, burstRim, HeadOpening, scalpFlaps, neckRag, limbRag, tornMat, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=63';
+import { ANATOMY } from './insides.js?v=63';
+import { TOGETHER, setLite } from './shown.js?v=63';   // [gore2]
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=63';
 
 // rest pose, facing +Z
 const REST = {
@@ -673,7 +675,7 @@ function shoeTex(kind) {
 }
 const SHOES = [0, 1, 2, 3, 4].map(shoeGeo);
 let SHOE_MATS = null;   // (made on first use: the painting needs seeded(), defined further down)
-const shoeMat = kind => (SHOE_MATS ??= [0, 1, 2, 3, 4].map(k => new THREE.MeshLambertMaterial({ map: shoeTex(k), vertexColors: true })))[kind];
+const shoeMat = kind => (SHOE_MATS ??= [0, 1, 2, 3, 4].map(k => { const m = new THREE.MeshLambertMaterial({ map: shoeTex(k), vertexColors: true }); TOGETHER.set(m, 'wear'); return m; }))[kind];
 // a leather belt with a buckle at the front (a ring of radius 1: it's scaled to the waist)
 const beltGeo = (() => {
   const band = new THREE.CylinderGeometry(1, 1, 0.035, 26, 1, true), buckle = new THREE.BoxGeometry(0.24, 0.042, 0.06).translate(0, 0, 1.0);
@@ -1051,6 +1053,7 @@ const realSeat = seatUV(shapedTorso(-0.38, -0.255, -1, 1, 0, 0,
   y => torsoHalfW(Math.max(y, -0.3)) * 1.03 * seatRound(y), y => (torsoHalfD(Math.max(y, -0.3)) + 0.005) * seatRound(y)));
 const realBelt = beltGeo;
 const beltMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });   // (colours are in the shapes)
+TOGETHER.set(beltMat, 'wear');
 
 const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), mb = new THREE.Matrix4();
 const w1 = new THREE.Vector3(), w2 = new THREE.Vector3(), wn = new THREE.Vector3(), wq = new THREE.Quaternion(), wq2 = new THREE.Quaternion();
@@ -1062,7 +1065,15 @@ const X_AXIS = new THREE.Vector3(1, 0, 0);
 // (the +Z side). One texture per skin / hair / expression, shared by everyone.
 const HAIR = [0x2a1b10, 0x5a3a1a, 0xc9a24a, 0x1a1a1a, 0x8a3b1e, 0x6b6b6b];
 const css = hex => '#' + hex.toString(16).padStart(6, '0');
-const faceCache = {};
+const faceCache = {}; let faceUses = 0;
+// [mem] Everybody's a slightly different size and colour, so these three grow with every person who ever turns up. Once the
+// place has been filled again (mem.js), shapes nobody's wearing go, and so do faces, except the last few dozen: those only
+// leave the card, so the next black eye doesn't have to be painted twice. used: everything that's still being worn.
+export function trimCaches(used, keep = 60) {
+  for (const c of [geoCache, limbCache]) for (const k in c) if (!used.has(c[k])) { c[k].dispose(); delete c[k]; }
+  const spare = Object.keys(faceCache).filter(k => !used.has(faceCache[k])).sort((a, b) => (faceCache[b].userData.at ?? 0) - (faceCache[a].userData.at ?? 0));
+  spare.forEach((k, i) => { faceCache[k].dispose(); if (i >= keep) delete faceCache[k]; });
+}
 // Realistic look (shaped bodies, hands, shoes, detailed faces). false = the
 // original simple dummies; flip it back if the new look isn't wanted.
 let REAL = true;
@@ -1088,7 +1099,7 @@ const EYE_COLS = ['#5b3a22', '#3f2716', '#6b5528', '#4f6848', '#4c6d90', '#65768
 export function faceTex(skin, hair, expr, bruise = 0, fem = 0, scalp = 0, edge = null) {
   if (!edge?.edge) edge = null;
   const key = skin + '_' + hair + '_' + expr + '_' + bruise + (REAL ? '_r' : '') + (fem ? '_f' + fem : '') + (scalp ? '_s' + scalp : '') + (edge ? '_e' + edge.edgeId : '');
-  if (faceCache[key]) return faceCache[key];
+  if (faceCache[key]) { faceCache[key].userData.at = ++faceUses; return faceCache[key]; }   // [mem] (when it was last wanted)
   if (expr === 'skeleton') return skullFace.map;
   if (expr === 'scorched') return scorchedFace.map;
   const fs = REAL ? FS : 1, c = document.createElement('canvas'); c.width = 256 * fs; c.height = 128 * fs;
@@ -1104,7 +1115,6 @@ export function faceTex(skin, hair, expr, bruise = 0, fem = 0, scalp = 0, edge =
     g.save(); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.3; g.drawImage(skinGrain(), 0, 0, 256, 128); g.restore();
   }
   if (expr === 'dead' || expr === 'out') { g.fillStyle = 'rgba(170,185,200,.35)'; g.fillRect(0, 0, 256, 128); }
-  if (expr === 'choke') { g.fillStyle = 'rgba(120,20,60,.38)'; g.fillRect(0, 0, 256, 128); }
   // the hairline: across the forehead, down the temples (to sideburns on a man), round the ears to the nape
   // with the haircut's own edge (edge.edge: the angle down from the crown where the shell meets the scalp, 65
   // samples round from the back through the front): paint to just under it, so it's feathered into the shell's edge
@@ -1403,7 +1413,7 @@ export function faceTex(skin, hair, expr, bruise = 0, fem = 0, scalp = 0, edge =
     if (bruise >= 3) { g.beginPath(); g.moveTo(cx - 28, 40); g.lineTo(cx - 18, 46); g.lineTo(cx - 12, 44); g.stroke(); g.beginPath(); g.moveTo(cx + 4, 66); g.lineTo(cx + 9, 70); g.stroke(); }
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return faceCache[key] = t;
+  t.userData.at = ++faceUses; return faceCache[key] = t;   // [mem]
 }
 
 // ---------------------------------------------------------------- wounds
@@ -1447,26 +1457,26 @@ const coreHalfGeo = [sliceGeo(0.099, 8, 10, Math.PI / 2, Math.PI, 0, Math.PI), s
 const pieceDir = (b, q, out) => { const th = (BANDS[b] + BANDS[b + 1]) / 2, ph = (q + 0.5) * Math.PI / 2; return out.set(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th)); };
 
 // ribcage, spine, breastbone, collarbones, shoulder blades and pelvis as one shape
-const cageGeo = (() => {
+const makeCage = lite => {   // [gore2] lite: for further off
   const parts = [];
-  for (let i = 0; i < 10; i++) for (const g of vertebraGeos) parts.push(placed(g, 0, -0.27 + i * 0.058, -0.06));
+  for (let i = 0; i < 10; i++) if (lite) parts.push(placed(new THREE.CylinderGeometry(0.019, 0.019, 0.044, 6), 0, -0.27 + i * 0.058, -0.06), placed(new THREE.ConeGeometry(0.010, 0.05, 4), 0, -0.28 + i * 0.058, -0.10, -Math.PI / 2 - 0.5)); else for (const g of vertebraGeos) parts.push(placed(g, 0, -0.27 + i * 0.058, -0.06));
   for (let i = 0; i < 9; i++) for (const m of [-1, 1]) {
     // each rib leaves the spine, swings out and round, and droops toward the front
     const w = 0.105 + 0.055 * Math.sin((i + 1.5) / 10 * Math.PI), y = 0.235 - i * 0.04, reach = i < 7 ? 1 : 0.62;
     const pts = [];
     for (let k = 0; k <= 7; k++) { const a = k / 7 * Math.PI * 0.93 * reach; pts.push(new THREE.Vector3(m * (0.014 + Math.sin(a) * w), y + 0.012 * Math.sin(a) - 0.05 * (k / 7) ** 1.5 * reach, 0.012 - Math.cos(a) * 0.085)); }
-    parts.push(placed(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.0065, 5), 0, 0, 0));
+    parts.push(placed(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), lite ? 9 : 12, 0.0065, lite ? 3 : 5), 0, 0, 0));
   }
-  parts.push(placed(new THREE.SphereGeometry(1, 10, 10), 0, 0.09, 0.094, 0.06, 0, 0, 0.017, 0.105, 0.007));   // breastbone
+  parts.push(placed(new THREE.SphereGeometry(1, lite ? 6 : 10, lite ? 5 : 10), 0, 0.09, 0.094, 0.06, 0, 0, 0.017, 0.105, 0.007));   // breastbone
   for (const m of [-1, 1]) {
-    parts.push(placed(longBone(0.0085, 0.13), m * 0.095, 0.245, 0.055, 0, m * 0.5, Math.PI / 2 - m * 0.1));       // collarbones
-    parts.push(placed(new THREE.SphereGeometry(1, 10, 8), m * 0.115, 0.14, -0.092, 0.1, m * -0.25, m * 0.2, 0.048, 0.078, 0.007));   // shoulder blades
-    parts.push(placed(new THREE.SphereGeometry(1, 12, 10, 0, Math.PI * 2, 0, Math.PI), m * 0.078, -0.245, -0.01, 0.25, m * 0.75, m * 0.35, 0.062, 0.068, 0.013));   // hip blades
-    parts.push(placed(new THREE.TorusGeometry(0.034, 0.011, 6, 14), m * 0.045, -0.31, 0.01, 0.3, m * 0.5, 0));      // the rings below them
+    parts.push(placed(lite ? new THREE.CylinderGeometry(0.0085, 0.0085, 0.13, 5) : longBone(0.0085, 0.13), m * 0.095, 0.245, 0.055, 0, m * 0.5, Math.PI / 2 - m * 0.1));       // collarbones
+    parts.push(placed(new THREE.SphereGeometry(1, lite ? 6 : 10, lite ? 4 : 8), m * 0.115, 0.14, -0.092, 0.1, m * -0.25, m * 0.2, 0.048, 0.078, 0.007));   // shoulder blades
+    parts.push(placed(new THREE.SphereGeometry(1, lite ? 7 : 12, lite ? 5 : 10, 0, Math.PI * 2, 0, Math.PI), m * 0.078, -0.245, -0.01, 0.25, m * 0.75, m * 0.35, 0.062, 0.068, 0.013));   // hip blades
+    parts.push(placed(new THREE.TorusGeometry(0.034, 0.011, lite ? 4 : 6, lite ? 8 : 14), m * 0.045, -0.31, 0.01, 0.3, m * 0.5, 0));      // the rings below them
   }
   parts.push(placed(new THREE.ConeGeometry(0.036, 0.1, 8), 0, -0.3, -0.06, Math.PI, 0, 0, 1, 1, 0.45));          // tailbone
   return merge(parts);
-})();
+}, cageGeo = makeCage(false); setLite(cageGeo, makeCage(true));
 
 // one bone of the spine; and the parts of a torn-off jaw (in the head's space, or about its own middle)
 const vertebraGeo = merge(vertebraGeos);
@@ -1528,8 +1538,10 @@ export class Dummy {
   // [gore2] Everything that can happen to a body, done once to stand-ins out of sight while a map is loading, so the first
   // wound, the first burst head and the first limb off don't each stop the headset to build their materials. The stand-ins'
   // materials are kept until the next map (they're what keeps the programs alive).
-  static rehearse(world, scene, gore, renderer, camera) {
-    const was = { ...Dummy.gore }, blood = gore.blood, snd = gore.sound, say = Dummy.onSay, made = [], at = new THREE.Vector3(), dir = new THREE.Vector3(0, 0, -1);
+  static rehearse(world, scene, gore, renderer, camera, also = null) {   // also(): puts anything else that only turns up later (a blast, a muzzle flash) in the scene; returns what takes it away
+    let off = null; const made = Dummy.kept ?? [], go = () => { const groups = made.map(d => d.group); if (gore.shown) groups.push(gore.warmShown ??= gore.shown.rehearse(made)); try { off = also?.(); } catch (e) { console.error(e); } gore.warm(renderer, scene, camera, groups); try { const k = off?.(); if (k?.length) { const g = new THREE.Group(); g.add(...k); groups.push(g); } } catch (e) { console.error(e); } gore.clear(); return groups; };
+    if (Dummy.kept) return go();   // (they're only made once: every map after the first just asks for its own version of their materials)
+    const was = { ...Dummy.gore }, blood = gore.blood, snd = gore.sound, say = Dummy.onSay, at = new THREE.Vector3(), dir = new THREE.Vector3(0, 0, -1);
     Object.assign(Dummy.gore, { wounds: true, guts: true, sever: true, beat: 3 }); gore.blood = 1; gore.sound = null; Dummy.onSay = null;
     const one = (o, f) => { try { const d = new Dummy(world, scene, gore, 0, 0, 0, o); d.mute = true; made.push(d); d.sync(); f(d); d.sync(); } catch (e) { console.error(e); } };
     const hit = (d, b, kind, big, n) => { const p = b ? b.a.pos.clone().lerp(b.b.pos, 0.5) : d.vit.toWorld(at.set(0.03, 0.02, 0.107), new THREE.Vector3()); d.addWound(b, p, dir, kind, big, n); };
@@ -1549,10 +1561,20 @@ export class Dummy {
       d.sync(); thump(d, null, 0, 1, [0.06, 0.10, 0.11]); for (const n of ['lUpperArm', 'rForearm', 'lThigh', 'rShin']) thump(d, d.bone[n], 0.5, 1);
       const H = d.headMesh; for (let i = 0; i < 4; i++) d.beat(d.bone.head, at.set(0.04, -0.01, 0.11).applyQuaternion(H.quaternion).add(H.position).clone(), dir, 6.5, 'fist'); if (hairStyle === 11) d.headShot(d.p.head.pos.clone(), dir, 3, { big: true, dist: 3 });
     });
-    gore.warm(renderer, scene, camera);
+    // [gore2] what the manor's people wear and nobody else does (things sewn onto a trunk, gloves, sleeves to the wrist): beaten, opened, sawn at and all of them together
+    const bit = new THREE.PlaneGeometry(0.01, 0.01); bit.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(1), 3));
+    const sew = (d, m, kind, o) => { const t = new THREE.MeshLambertMaterial(o); d.soaks.get(m).attach(t, kind); (d.ownMats ??= []).push(t); m.add(new THREE.Mesh(bit, t)); };
+    const cut = (d, n) => d.saw(d.bone[n], 0, 1, 0, 0.01), open = d => d.vit.open(at.set(0, 0, 0.105), at.clone(), 0.05), hitAll = d => { thump(d, null, 0, 2, [0.06, 0.10, 0.11]); for (const n of ['lForearm', 'rForearm', 'lUpperArm', 'rThigh', 'rShin']) thump(d, d.bone[n], 0.5, 1); };
+    for (const way of [d => hitAll(d), d => { open(d); cut(d, 'lForearm'); cut(d, 'rForearm'); }, d => { cut(d, 'lForearm'); cut(d, 'rForearm'); cut(d, 'lUpperArm'); cut(d, 'rShin'); hitAll(d); }, d => { cut(d, 'lForearm'); cut(d, 'rForearm'); cut(d, 'lUpperArm'); cut(d, 'rShin'); hitAll(d); open(d); hitAll(d); }])
+      for (const dressed of [true, false]) one({ hair: 0x2a1b10, hairStyle: 11, beard: 0, shirtless: !dressed, hp: 1e9 }, d => {
+        if (dressed) { const T = d.torsoMesh; sew(d, T, 0, { vertexColors: true, side: THREE.DoubleSide }); sew(d, T, 0, {}); for (const [n, kind] of [['lForearm', 0], ['rForearm', 1]]) { const m = d.bone[n].mesh; m.material.map = T.material.map; sew(d, m, kind, {}); } }
+        d.sync(); way(d); });
+    one({ hair: null, beard: 0, armor: 1 }, d => sew(d, d.torsoMesh, 0, { vertexColors: true, side: THREE.DoubleSide }));   // (and not a mark on them: the first one to walk in)
+    one({ hair: 0x2a1b10, hairStyle: 11, beard: 0 }, d => d.splitWaist(d.p.pelvis.pos.clone()));
+    catchUp(1e9); for (const d of made) d.sync();
     for (const d of made) { d.group.removeFromParent(); world.removeBody(d); for (const p of d.all) p.gone = true; d.gone = true; }
-    const old = Dummy.kept ?? []; Dummy.kept = made; for (const d of old) try { d.dispose(); } catch (e) { console.error(e); }
-    Object.assign(Dummy.gore, was); gore.blood = blood; gore.sound = snd; Dummy.onSay = say; gore.clear();
+    Dummy.kept = made;
+    Object.assign(Dummy.gore, was); gore.blood = blood; gore.sound = snd; Dummy.onSay = say; return go();
   }
   // the realistic look (true) or the original simple dummies (false); applies to new dummies
   static get realistic() { return REAL; }
@@ -1561,7 +1583,7 @@ export class Dummy {
   static cage = cageGeo;
   static gore = { sever: true, wounds: true, guts: true };
   constructor(world, scene, fx, x, z, yaw, opts = {}) {
-    this.world = world; this.scene = scene; this.fx = fx;
+    this.world = world; this.scene = scene; this.fx = fx; fx?.shown?.add(this);
     const sc = this.s = opts.scale ?? 1;
     this.type = opts.type ?? 'dummy'; this.armor = opts.armor ?? 0; this.dmgToPlayer = opts.dmg ?? 10;
     this.root = { x, z }; this.yaw = yaw;
@@ -1656,7 +1678,7 @@ export class Dummy {
       this.noseMat = new THREE.MeshLambertMaterial({ color: skin, vertexColors: true });   // its own, so it burns with its face
       this.faceMesh.add(new THREE.Mesh(realNose, this.noseMat));
       const cut = this.cut, cuts = this.female ? FEM_CUTS : MAN_CUTS;
-      this.hairMesh = new THREE.Mesh(hairGeoFor(this.female, cut, this.beard), new THREE.MeshLambertMaterial({ color: this.hair ?? 0x2a1b10, map: cuts[cut][4] ? curlTex() : hairTex(), vertexColors: true, side: cuts[cut][3] ? THREE.DoubleSide : THREE.FrontSide }));
+      this.hairMesh = new THREE.Mesh(hairGeoFor(this.female, cut, this.beard), new THREE.MeshLambertMaterial({ color: this.hair ?? 0x2a1b10, map: cuts[cut][4] ? curlTex() : hairTex(), vertexColors: true, side: THREE.DoubleSide }));
       this.hairMesh.visible = this.hair !== null && !opts.armor;
       this.headMesh.add(this.faceMesh, this.hairMesh);
       const seat = new THREE.Mesh(this.female ? (femSeat ??= seatUV(shapedTorso(-0.38, -0.255, -1, 1, 0, 0, y => femW(Math.max(y, -0.3)) * 1.03 * seatRound(y), y => (torsoHalfD(Math.max(y, -0.3)) + 0.005) * seatRound(y)))) : realSeat, this.bone.lThigh.mesh.material);
@@ -1718,7 +1740,7 @@ export class Dummy {
     d.divideScalar(len);
     const along = d.dot(up), back = -d.dot(fwd);
     // alive: held fairly upright; dead or out cold ([body2]): floppy, but never through the shoulders
-    if (this.alive && this.state !== 'out' ? along > 0.6 && back < (this.throatCut ? 0.42 : 0.2) : along > 0.15 && back < (this.throatCut ? 0.75 : 0.55)) return;
+    if (this.alive && this.state !== 'out' ? along > 0.6 && back < (this.throatCut ? 0.42 : 0.2) : (this.mus?.lk > 0 ? along > -0.1 : along > 0.15) && back < (this.throatCut ? 0.75 : 0.55)) return;   // [body2] (hanging limp from a hand it lolls right over: muscle.js stops it, and the two mustn't fight)
     const k = this.alive ? 0.35 : 0.2;
     w2.copy(up).multiplyScalar(0.95).addScaledVector(fwd, 0.16).normalize().multiplyScalar(len).add(P.neck.pos);
     const ex = (w2.x - hd.pos.x) * k, ey = (w2.y - hd.pos.y) * k, ez = (w2.z - hd.pos.z) * k;
@@ -1869,7 +1891,7 @@ export class Dummy {
     let dy = want - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.yaw += dy * Math.min(1, h * 3.5);
     const ll = v.leg('l'), lr = v.leg('r');
-    speed *= this.rise * (1 - Math.min(1, this.stun)) * (1 - 0.6 * lv) * (1 - 0.6 * Math.max(ll, lr)) * (1 - 0.5 * v.weak) * (v.agony > 0 ? 0.15 : 1);
+    speed *= this.rise * (1 - Math.min(1, this.stun)) * (1 - 0.35 * lv) * (1 - 0.6 * Math.max(ll, lr)) * (1 - 0.5 * v.weak) * (v.agony > 0 ? 0.15 : 1);
     this.wince = (this.wince ?? 0) + ((v.agony > 0 ? Math.min(1, v.agony / 2) : 0) - (this.wince ?? 0)) * Math.min(1, h * 5);
     if (v.agony > 0) hostile = false;
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
@@ -2007,7 +2029,7 @@ export class Dummy {
     const mass = this.s * this.s * (this.boss ? 2.2 : 1) * (this.fighter ? 1.3 : 1) * (this.female ? 0.85 : 1);
     const g = this.stg, k = power / mass;
     g.vx += dx / L * k; g.vz += dz / L * k;
-    const v = Math.hypot(g.vx, g.vz), legs = 1 - 0.5 * Math.max(this.vit.leg('l'), this.vit.leg('r')) - 0.3 * this.vit.level;
+    const v = Math.hypot(g.vx, g.vz), legs = 1 - 0.5 * Math.max(this.vit.leg('l'), this.vit.leg('r')) - 0.12 * this.vit.level;   // [gore2] (pain alone doesn't stop someone running for their life)
     if (v > (this.boss ? 3.6 : 2.5) * Math.max(0.35, legs)) { this.fall(g.vx, g.vz); return true; }
     return false;
   }
@@ -2241,7 +2263,7 @@ export class Dummy {
       }
       while (this.wounds.length > MAX_WOUNDS) this._dropWound(this.wounds.shift());
     }
-    if (this.alive) this.bleeding += kind === 'slash' ? 0.2 : 0.12 * Math.min(cluster, 4);
+    if (this.alive) this.bleeding += (kind === 'slash' ? 0.2 : 0.12 * Math.min(cluster, 4)) * (bone?.mesh && !bone.leg && !head ? 0.2 : 1);   // [gore2] (nobody bleeds out from an arm in a minute)
     this.vit.wounded(bone, point, dir, kind, big, cluster, hits, mesh, at.pos, at.n, at.up);
     if (!this.alive || this.bleedOut || this.vit.armsDead) return;   // their hands are busy
     // grab at it with whichever good hand is nearer
@@ -2280,20 +2302,25 @@ export class Dummy {
       const strand = []; strands.push(strand);
       for (let i = 0; i < 6; i++) {
         const p = new Particle(0, 0, 0, 0.03, 1.5);
-        p.pos.copy(P.pelvis.pos).addScaledVector(t2, 0.13 - i * 0.02).addScaledVector(t3, front * (0.135 + i * 0.030)).addScaledVector(t1, side + s * (0.025 + i * 0.012));
+        // [gore2] out of the hole, over the belt (both held to the trunk there), then hanging free
+        p.pos.copy(P.pelvis.pos).addScaledVector(t2, i === 0 ? 0.135 : 0.135 - 0.056 * i).addScaledVector(t3, front * (i === 0 ? torsoHalfD(-0.15) - 0.004 : torsoHalfD(-0.262) + 0.046 + 0.004 * i) * this.s).addScaledVector(t1, side + s * (i < 2 ? 0.026 : 0.021));
         p.prev.copy(p.pos); p.body = this; p.detached = true; p.name = 'gut'; p.noSelf = i < 2;
         w.add(p); this.all.push(p);
         if (prev) {
           this.sticks.push(w.stick(prev, p, { len: 0.075, body: this }));
           w.rods.push({ a: prev, b: p, r: 0.027, body: this });
-        } else for (const k of ['pelvis', 'lHip', 'rHip', 'chest']) this.sticks.push(w.stick(P[k], p, { body: this }));
+        }
+        if (i < 2) p.invMass = 0.15;
+        if (i < 2) for (const k of ['pelvis', 'lHip', 'rHip', 'chest']) this.sticks.push(w.stick(P[k], p, { body: this }));
         prev = p; strand.push(p);
       }
       ends.push(prev);
     }
     // join the two strands into one hanging loop
-    this.sticks.push(w.stick(ends[0], ends[1], { len: 0.09, body: this }));
-    this._gut([...strands[0], ...strands[1].reverse()]);
+    // [gore2] the two sides lie against each other further up, one of them hanging lower, and what's left sags
+    for (const [i, j] of [[2, 2], [3, 4]]) this.sticks.push(w.stick(strands[0][i], strands[1][j], { len: 0.042, body: this }));
+    { const A = ends[0], B = ends[1], p = this._extra('gut', w2.lerpVectors(A.pos, B.pos, 0.5).addScaledVector(t2, -0.05).clone(), 0.03, 1.5); for (const q of [A, B]) { this.sticks.push(w.stick(q, p, { len: 0.075, body: this })); w.rods.push({ a: q, b: p, r: 0.027, body: this }); } strands[0].push(p); }
+    (this.feeds ??= []).push({ tube: this._gut([...strands[0], ...strands[1].reverse()]), ends: [0, 1], left: 36 });   // [gore2]
     this.vit.open(new THREE.Vector3(side - half, -0.15, front * 0.108), new THREE.Vector3(side + half, -0.13, front * 0.108), 0.021, 0.05);
     this.vit.feel(0.9);
     this.soak(this.torsoMesh, side, -0.14, front * 0.1, 0.19);
@@ -2319,7 +2346,7 @@ export class Dummy {
     w.sticks = w.sticks.filter(st => st !== bone.stick && st !== bone.fold); this.sticks = this.sticks.filter(st => st !== bone.stick && st !== bone.fold);
     const link = (x, y, o) => { const st = w.stick(x, y, { ...o, body: this }); this.sticks.push(st); return st; };
     const far = { ...bone, name: bone.name + '2', a: M, b, len: low, stick: link(M, b, { len: low }), severed: false, upper: bone, cutA: false, kerf: null, lost: false, shard: null, hp: Math.max(1, bone.hp) };
-    bone.b = M; bone.len = up; bone.cutB = false; bone.stick = link(a, M, { len: up });
+    const cutB0 = bone.cutB; bone.b = M; bone.len = up; bone.cutB = false; bone.stick = link(a, M, { len: up });
     bone.fold = far.fold = link(a, b, { len: L * 0.5, min: true });   // it doesn't fold right back on itself
 
     const mat = bone.mesh.material.clone(), kind = bone.mesh.material.defines?.BURN_KIND ?? 0, old = bone.mesh;
@@ -2335,6 +2362,7 @@ export class Dummy {
     else {
       const base = this.skins.get(old.material);
       if (base) this.skins.set(mat, base.clone());
+      if (bone.cutA) { far.cutB = !!cutB0; this._openEnds(bone); } if (cutB0) { far.cutB = true; this._openEnds(far); }   // [gore2]
       const soak = this.soaks.get(old), mine = new Soak(far.mesh, 1, kind), dn = L * t / 2, uq = -low / 2;   // how far each half's middle is from the old one
       mine.burn.value = soak.burn.value;
       this.soaks.set(far.mesh, mine);
@@ -2386,13 +2414,13 @@ export class Dummy {
       sh.position.copy(pos).addScaledVector(side, 0.010); sh.quaternion.setFromUnitVectors(UP, t1.copy(side).setY(0.75).normalize());
       bone.mesh.add(sh);
       const torn = Dummy.gore.guts && Dummy.gore.beat !== 1 ? this._flesh(bone.mesh, 'limb', bone) : null;   // [gore2] torn open over it
-      if (torn) { const at = torn.onto(side.clone().multiplyScalar(r).setY(end - 0.016), new THREE.Vector3()); torn.step(3, at, Math.min(r * 0.85, 0.036)); torn.flush(); this._spread(w3b.copy(at).applyQuaternion(bone.mesh.quaternion).add(bone.mesh.position), Math.min(r * 0.8, 0.032), 2, bone.mesh); } else {
+      if (torn) later(() => { if (torn.dead || this.gone || bone.lost) return; const at = torn.onto(side.clone().multiplyScalar(r).setY(end - 0.016), new THREE.Vector3()); torn.step(3, at, Math.min(r * 0.85, 0.036)); torn.flush(); this._spread(w3b.copy(at).applyQuaternion(bone.mesh.quaternion).add(bone.mesh.position), Math.min(r * 0.8, 0.032), 2, bone.mesh); }); else {
       const d = this._wrap(bone.mesh, woundMat(3), side.clone().multiplyScalar(r + 0.002).setY(end - 0.012), new THREE.Quaternion().setFromUnitVectors(Z_AXIS, side), 0.075, 0.085);
       if (d) this.wounds.push({ decal: d, stain: null, born: this.time }); }
       this.soak(bone.mesh, pos.x, pos.y, pos.z, 0.12); this.soak(far.mesh, side.x * r, -far.len / 2, side.z * r, 0.12);
       this.vit.leak(bone.mesh, pos, side, 0.9, attached && Math.random() < 0.35 ? 0.03 : 0.004, attached && Math.random() < 0.35);
       this.fx.spray(M.pos, UP, 16, 2.8, 1);
-      if (this.alive && attached) this.bleeding += 0.35;
+      if (this.alive && attached) this.bleeding += bone.leg ? 0.35 : 0.06;
     }
     return true;
   }
@@ -2505,13 +2533,13 @@ export class Dummy {
     const F = new Flesh(this, mesh, kind, bone, extra); this.fleshes.set(mesh, F); return F;
   }
   // A wound that reaches over a joint opens the part next door as well. P: where (world), from: the part it started on.
-  _spread(P, r, stage0, from) {
+  _spread(P0, r, stage0, from) { const P = P0.clone();
     const near = (m, kind, bone) => { let stage = stage0;
       if (m === from || !m.visible) return; const k = kind === 'trunk' ? this.s : 1, lp = new THREE.Vector3().copy(P).sub(m.position).applyQuaternion(wq.copy(m.quaternion).invert()).divideScalar(k), q = lp.clone();
       const had = this.fleshes?.get(m); let gap; if (bone && Math.abs(lp.y) > bone.len / 2 + r + (bone.extra ? 0.1 : 0)) return;
       if (had) { had.onto(q); gap = q.distanceTo(lp); if (Math.abs(lp.y) > had.T.H * 0.62) return; }
       else if (bone) { const h = bone.len / 2, y = Math.max(-h, Math.min(h, lp.y)); gap = Math.hypot(lp.x, lp.y - y, lp.z) - bone.r; } else if (kind === 'trunk') { if (Math.abs(lp.y) > 0.30) return; this._surface({})(q, w3b); gap = q.distanceTo(lp); } else gap = Math.hypot(lp.x, Math.max(0, Math.abs(lp.y) - 0.05 * this.s), lp.z) - this.neckR;
-      if (gap > r * 0.55) return; stage = Math.min(stage, gap < r * 0.15 ? 3 : 2); const F = this._flesh(m, kind, bone); if (!F) return; F.onto(q.copy(lp)); if (kind === 'trunk' && stage > 2) this.vit.openUp(); F.step(stage, q, r * 0.92, true); F.flush();
+      if (gap > r * 0.55) return; stage = Math.min(stage, gap < r * 0.15 ? 3 : 2); later(() => { if (this.gone || !m.visible || bone?.lost) return; const F = this._flesh(m, kind, bone); if (!F || F.dead) return; F.onto(q.copy(lp)); if (kind === 'trunk' && stage > 2) this.vit.openUp(); F.step(stage, q, r * 0.92, true); F.flush(); });
     };
     near(this.torsoMesh, 'trunk', null); if (!this.throatCut) near(this.neckMesh, 'neck', null); for (const b of this.bones) if (b.mesh && !b.lost) near(b.mesh, 'limb', b);
   }
@@ -2520,17 +2548,19 @@ export class Dummy {
     if (!F) { this.bruiseAt(point, dir, wide * 0.8 + 0.012 + 0.006 * f, bone, false); return; }
     const inv = wq.copy(m.quaternion).invert(), lp = new THREE.Vector3().copy(point).sub(m.position).applyQuaternion(inv), end = bone.len / 2, low = -end * 0.9, high = bone.extra ? end + 0.13 * this.s : end * 0.9; lp.y = Math.max(low, Math.min(high, lp.y));
     const ld = new THREE.Vector3().copy(dir).applyQuaternion(inv).setY(0); if (Math.hypot(lp.x, lp.z) < 0.012) { if (ld.lengthSq() < 1e-6) ld.set(0, 0, -1); lp.x = -ld.x; lp.z = -ld.z; } else if (ld.lengthSq() > 1e-6) { ld.normalize(); const l = Math.hypot(lp.x, lp.z); lp.x = lp.x / l - ld.x * 0.7; lp.z = lp.z / l - ld.z * 0.7; }
-    const n = new THREE.Vector3(), tip = bone.extra && lp.y > end * 0.96; F.onto(lp, n); const side = n.clone().applyQuaternion(m.quaternion), steps = F.hit(lp, f, wide, level, tip ? 0.62 : bone.leg ? 1.15 : 0.9), was = F.stageAt(lp);
+    const n = new THREE.Vector3(), tip = bone.extra && lp.y > end * 0.96; F.onto(lp, n); const side = n.clone().applyQuaternion(m.quaternion), steps = F.hit(lp, f, wide, level, tip ? 0.92 : bone.leg ? 1.15 : 0.9), was = F.stageAt(lp);
+    if (tip && !bone.swollen && !bone.pulped && f > 0.4) { bone.swollen = true; const e = bone.extra.scale; e.x *= bone.leg ? 1.05 : 1.20; e.z *= 1.06; }   // [gore2] it swells up
     if (!steps.length) { if (was > 1 && f > 0.4) { fx.spray(point, side, 8, 2.4, 0.5); this.soak(m, lp.x, lp.y, lp.z, 0.03); } return; }
     for (const q of steps) {
       const st = q.stage, P = q.at.clone().applyQuaternion(m.quaternion).add(m.position); r.steps++;
-      this.soak(m, lp.x, lp.y, lp.z, 0.018 + 0.014 * st); this.vit.leak(m, lp, n, 0.25 + 0.17 * st, 0.001 * st); this.bleeding += 0.045 * st; fx.sound?.(st < 3 ? 'tear' : 'skull', P, 0.3 + 0.16 * st); fx.spray(P, side, 7 * st, 2.6, 0.6);
+      this.soak(m, lp.x, lp.y, lp.z, tip && st < 3 ? 0.005 + 0.007 * st : 0.018 + 0.014 * st); this.vit.leak(m, lp, n, 0.25 + 0.17 * st, 0.001 * st); this.bleeding += 0.045 * st; fx.sound?.(st < 3 ? 'tear' : 'skull', P, 0.3 + 0.16 * st); fx.spray(P, side, 7 * st, 2.6, 0.6);
       if (st >= 2) { fx.gib(P, st === 2 ? this.skin : 0x8a0f0f, 0.3, side); this._spread(P, q.r, st, m); this._dropIn(m, lp, q.r); }
       if (tip && !bone.leg && st >= 3 && G_SEVER()) for (let i = F.finger(st === 3 ? 1 : 2); i > 0; i--) fx.gib(P, this.skin, 0.28, side);
       if (st === 4 && G_SEVER()) {
         for (let i = Math.round(2 * fx.gibMult); i > 0; i--) fx.gib(P, BONE_COL, 0.35, side);
         if (tip) { if (this.crushEnd(bone, false)) r.broke = true; } else if (this.breakBone(bone, lp.y / bone.len + 0.5, true, n)) { r.broke = true; return; }
       }
+      if (st === 5 && G_SEVER() && tip) { F.pulp(); if (!bone.leg) { bone.extra.scale.x *= 0.72; bone.extra.scale.z *= 1.12; } r.smashed = true; fx.sound?.('slap', P, 1); fx.sheet(P, side, 0.09, 1, 0.8); for (let i = Math.round(5 * fx.gibMult); i > 0; i--) fx.gib(P, i % 2 ? BONE_COL : 0x8a0f0f, 0.22, side); }
       if (st === 5 && G_SEVER() && level > 2 && !tip) { fx.gibs(P, 5, [0x8a0f0f, 0x7a1414, BONE_COL, this.skin], 0.5); fx.sheet(P, side, 0.14, 1.2, 0.9); const b = bone.upper ?? bone, lower = this.bones.find(o => o.upper === b) ?? null; if (lower && !lower.severed && !this.boss) this.ripLimb(lower); return; }
     }
   }
@@ -3115,13 +3145,48 @@ export class Dummy {
   heightOf(point) { return w1.subVectors(point, this.p.pelvis.pos).dot(t2.subVectors(this.p.neck.pos, this.p.pelvis.pos).normalize()); }
   // draw a chain of particles as one smooth length of gut
   _gut(chain, r = undefined) {
-    const tube = new GutTube(chain, r);
-    this.group.add(tube.mesh); this.guts.push(tube);
+    const tube = new GutTube(chain, r, this.torsoMesh);
+    this.group.add(tube.mesh); this.guts.push(tube); return tube;
+  }
+  // [gore2] More of it comes out when you pull. f: { tube, ends: which ends of it go back inside (0 the first, 1 the
+  // last), left: how many more lengths there are }. Returns true if some did.
+  _payOut(f) {
+    const C = f.tube.chain, w = this.world; if (!f.ends.length || this.split || !this.torsoMesh.visible) return false; let did = false;
+    for (const end of f.ends) {
+      const n = f.tube.chain.length, i = end ? n - 2 : 1, step = end ? -1 : 1, root = C[i], next = C[i + step]; if (!next) continue;
+      let far = 0, m = 0; for (let k = i + step, c = 1; k >= 0 && k < n; k += step, c++) if (C[k].pinned) { far = C[k].pos.distanceTo(root.pos); m = c; break; }
+      if (!m || far < m * 0.075 * 0.86) continue;
+      if (f.left <= 0) {   // that's all of it: pull harder and it tears off at that end
+        if (far < m * 0.075 * 1.10) continue;
+        const cut = this.sticks.filter(q => !q.dead && (q.a === root && q.b === next || q.a === next && q.b === root)); for (const q of cut) q.dead = true; w.sticks = w.sticks.filter(q => !q.dead); this.sticks = this.sticks.filter(q => !q.dead); w.rods = w.rods.filter(q => !(q.body === this && (q.a === root && q.b === next || q.a === next && q.b === root)));
+        f.ends = f.ends.filter(q => q !== end); const old = f.tube, keep = end ? C.slice(0, n - 2) : C.slice(2), bit = end ? C.slice(n - 2) : C.slice(0, 2); this.guts = this.guts.filter(q => q !== old); old.mesh.removeFromParent(); old.dispose();
+        if (bit.length > 1) this._gut(bit); f.tube = keep.length > 1 ? this._gut(keep) : old; if (keep.length < 2) f.ends = []; if (!end && f.ends.includes(1) === false) f.ends = [];
+        this.fx.emitter(root, 3, 25); this.fx.emitter(next, 2, 15); this.fx.spray(root.pos, UP, 18, 2.2, 0.7); this.fx.sound?.('tear', root.pos, 0.8); this.bleeding += 0.4; return true;
+      }
+      const st = this.sticks.find(q => !q.dead && (q.a === root && q.b === next || q.a === next && q.b === root)); if (!st) continue;
+      const p = this._extra('gut', w2.lerpVectors(root.pos, next.pos, 0.5), 0.03, 1.5);
+      st.dead = true; w.sticks = w.sticks.filter(q => q !== st); this.sticks = this.sticks.filter(q => q !== st);
+      this.sticks.push(w.stick(root, p, { len: 0.075, body: this }), w.stick(p, next, { len: 0.075, body: this }));
+      const rod = w.rods.find(q => q.body === this && (q.a === root && q.b === next || q.a === next && q.b === root)); if (rod) { rod.a = root; rod.b = p; } w.rods.push({ a: p, b: next, r: 0.027, body: this });
+      C.splice(end ? i : i + 1, 0, p); f.left--;
+      const old = f.tube, tube = new GutTube(C, old.r, this.torsoMesh); tube.bend = old.bend; tube.mesh.material = old.mesh.material; this.guts = this.guts.map(q => q === old ? tube : q); this.group.add(tube.mesh); old.mesh.removeFromParent(); old.dispose(); f.tube = tube;
+      this.fx.spray(root.pos, UP, 4, 1.2, 0.4); if (f.left % 3 === 0) { this.fx.sound?.('slap', root.pos, 0.35); this.fx.emitter(p, 1, 8); } did = true;
+    }
+    return did;
   }
   // a length of intestine starting at `from`; pinned to `anchor` if given
-  _rope(from, n, anchor) {
+  // lip: the hole it comes out of, in the trunk's own space: it's draped over the bottom edge of that instead
+  _rope(from, n, anchor, lip = null) {
     let prev = anchor;
     const chain = anchor ? [anchor] : [];
+    if (lip && anchor) {   // [gore2]
+      chain.length = 0; const P = this.p, l = Math.hypot(lip.x, lip.z) || 1, ux = lip.x / l, uz = lip.z / l, y1 = Math.max(-0.262, lip.y - lip.w - 0.045), over = Math.hypot(ux * torsoHalfW(y1), uz * torsoHalfD(y1)) + 0.044;
+      for (const [x, y, z] of [[lip.x * 0.94, lip.y - lip.w * 0.6, lip.z * 0.94], [ux * over, y1, uz * over]]) {
+        const p = this._extra('gut', this.vit.toWorld(w2.set(x, y, z), new THREE.Vector3()), 0.03, 1.5); p.noSelf = true; p.invMass = 0.15;
+        for (const k of ['pelvis', 'lHip', 'rHip', 'chest']) this._link(P[k], p);
+        prev = p; chain.push(p);
+      }
+    }
     for (let i = 0; i < n; i++) {
       const p = this._extra('gut', w2.copy(from).add(w1.set((Math.random() - 0.5) * 0.1, -i * 0.03, (Math.random() - 0.5) * 0.1)), 0.03, 1.5);
       p.noSelf = i < 2;
@@ -3131,7 +3196,7 @@ export class Dummy {
       }
       prev = p; chain.push(p);
     }
-    this._gut(chain);
+    const tube = this._gut(chain); if (lip && anchor) (this.feeds ??= []).push({ tube, ends: [0], left: 26 });   // [gore2]
     return prev;
   }
   // organs that drop out of the opening
@@ -3646,11 +3711,13 @@ export class Dummy {
     // the raw ends: one on the body, pointing away from whatever it's still joined to, one on the piece
     const P = this.p, above = this.bones.find(o => o.b === a), hip = bone.name.endsWith('Thigh');
     const look = bone.name === 'head' ? 2 : /Forearm|Shin/.test(bone.name) ? 1 : 0;
-    if (above) above.cutB = true;   // (cut ends are somewhere to get hold of the skin)
-    const r = bone.name === 'head' ? 0.075 * this.s : bone.upper && bone.rAt ? bone.rAt(-bone.len / 2) * 1.03 : bone.r * 1.12;
-    this.addStump(a, r, look, () => above ? above.a.pos : bone.name === 'head' ? (this.split === 'waist' ? P.chest : P.pelvis).pos
-      : hip ? (this.split === 'waist' ? P.pelvis : P[a.name[0] + 'Sh']).pos : P[a.name[0] === 'l' ? 'rSh' : 'lSh'].pos);
-    this.addStump(stub, bone.name === 'head' ? this.neckR * 1.04 : r, look, () => bone.b.pos);
+    this._openEnds(bone); if (above) { above.cutB = true; this._openEnds(above); }   // (cut ends are somewhere to get hold of the skin)
+    const r = bone.name === 'head' ? 0.075 * this.s : bone.rAt ? bone.rAt(-bone.len / 2) * 1.02 : bone.r * (this.fx.blood > 0 ? 1.02 : 1.12);
+    const M = bone.mesh?.material, cover = M?.map && M.color ? (M.color.getHex() === 0xffffff ? 0x55504c : M.color.getHex()) : null;   // [gore2]
+    this.addStump(a, above?.mesh && above.rAt ? above.rAt(above.len / 2) * 1.03 : r, look, () => above ? above.a.pos : bone.name === 'head' ? (this.split === 'waist' ? P.chest : P.pelvis).pos
+      : hip ? (this.split === 'waist' ? P.pelvis : P[a.name[0] + 'Sh']).pos : P[a.name[0] === 'l' ? 'rSh' : 'lSh'].pos, cover, !above && look === 0);
+    if (!above && look === 0 && this.fx.blood > 0) this.stumps[this.stumps.length - 1].lift = r * (hip ? 1.32 : 0.6);   // [gore2] (the joint's inside the body: the raw end has to be out where the skin is)
+    this.addStump(stub, bone.name === 'head' ? this.neckR * 1.04 : r, look, () => bone.b.pos, cover);
     // both sides of the cut are soaked. (The torso's joints are always in the same place in its own space.)
     if (above) this.soak(above.mesh, 0, above.len / 2, 0, 0.13);
     else { const [x, y, z] = REST[a.name] ?? REST.neck; this.soak(this.torsoMesh, x, y - 1.24, z, 0.16); }
@@ -3693,7 +3760,7 @@ export class Dummy {
     // [gore2] and what's left on the neck: torn skin, now and then the jaw still hanging on to it
     const on = this.stumps.find(st => st.p === this.p.neck);
     if (on && !this.split) {
-      const rag = new THREE.Group(), tube = new THREE.Mesh(neckRag(0.077, this.skin), tornMat); (this.own ??= []).push(tube.geometry);
+      const rag = new THREE.Group(), tube = new THREE.Mesh(neckRag(0.077, this.skin), tornMat);
       rag.scale.setScalar(1 / on.mesh.scale.x * this.s); rag.position.y = 0.45; rag.add(tube);
       if (!this.jawless && Math.random() < 0.6) {
         const jaw = new THREE.Group(), tongue = new THREE.Mesh(tongueGeo, tongueMat); tongue.position.set(0.004, 0.004, 0.030); tongue.rotation.set(-0.5, 0, (Math.random() - 0.5) * 0.8);
@@ -3707,10 +3774,17 @@ export class Dummy {
   }
 
   // look: 0 one bone, 1 two bones, 2 neck. from() is the point the stump faces away from.
-  addStump(p, r, look, from) {
-    const mesh = new THREE.Mesh(stumpGeos[look], stumpMats[look]);
+  // [gore2] A limb's ends are round, like a sausage. Where it's been cut the round part's pushed in, so the meat sits in it.
+  _openEnds(bone) {
+    const m = bone?.mesh; if (!m || this.skeleton || !(bone.cutA || bone.cutB) || this.fx.blood <= 0) return; const h = bone.len / 2, g = m.geometry.clone(), P = g.attributes.position, N = g.attributes.normal;
+    for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (bone.cutB && y > h + 1e-4) { P.setY(i, h - 0.35 * (y - h)); N.setXYZ(i, 0, 1, 0); } else if (bone.cutA && y < -h - 1e-4) { P.setY(i, -h - 0.35 * (y + h)); N.setXYZ(i, 0, -1, 0); } }
+    m.geometry = g; (this.own ??= []).push(g);
+  }
+  // cover: what was round it there (the colour of its cloth, or null for bare skin)
+  addStump(p, r, look, from, cover = null, joint = false) {
+    const raw = look < 2 && this.fx.blood > 0, mesh = new THREE.Mesh(raw ? rawEnds[joint ? 3 : look] : stumpGeos[look], stumpMats[look]);
     mesh.scale.setScalar(r);
-    if (look < 2 && this.fx.blood > 0) { const rag = new THREE.Mesh(limbRag(), tornMat); rag.rotation.y = Math.random() * 6.28; mesh.add(rag); this.fx.share(rag); }   // [gore2] torn skin round it
+    if (raw) { const rag = new THREE.Mesh(limbRag(cover !== null, joint), ragMat); rag.userData.tint = ragTint(this.skin, cover); rag.rotation.y = Math.random() * 6.28; mesh.add(rag); this.fx.share(rag); }   // [gore2] torn skin round it
     this.group.add(mesh); this.fx.share(mesh); this.stumps.push({ p, mesh, from });
   }
 
@@ -3821,7 +3895,7 @@ export class Dummy {
         st.mesh.position.copy(st.p.pos);
         t1.subVectors(st.p.pos, st.from());
         if (t1.lengthSq() < 1e-6) continue;
-        t1.normalize(); t2.copy(w2).addScaledVector(t1, -w2.dot(t1));
+        t1.normalize(); if (st.lift) st.mesh.position.addScaledVector(t1, st.lift); t2.copy(w2).addScaledVector(t1, -w2.dot(t1));
         if (t2.lengthSq() < 1e-4) t2.set(t1.y, -t1.x, 0).addScaledVector(t1, 0);
         if (t2.lengthSq() < 1e-4) t2.set(1, 0, 0);
         t2.normalize(); t3.crossVectors(t2, t1).normalize();
@@ -3861,7 +3935,7 @@ export class Dummy {
   }
 
   dispose() {
-    this.scene.remove(this.group); this.gone = true;
+    this.scene.remove(this.group); this.gone = true; this.fx?.shown?.drop(this);
     for (const p of this.all) p.gone = true;
     this.p.head.gone = true;
     this.world.removeBody(this);
@@ -3869,6 +3943,7 @@ export class Dummy {
     for (const k of this.peels) k.dispose();
     for (const gt of this.guts) gt.dispose();
     this.face?.dispose();   // [gore2]
+    this.headOpen?.dispose(); if (this.neckMesh && this.neckMesh.material !== burnBoneMat) this.neckMesh.material.dispose(); this.noseMat?.dispose();   // [mem] a hole in the head: its flaps and its layers
     for (const g of this.own ?? []) g.dispose();
     for (const b of this.bones) b.kerf?.view?.dispose();
     for (const w of this.wounds) this._dropWound(w);

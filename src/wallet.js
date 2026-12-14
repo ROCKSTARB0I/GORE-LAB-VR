@@ -6,7 +6,7 @@
 //          price board on the wall that can be pointed at (rects(i) -> [u0, v0, u1, v1] of line i, from the top left)
 //   cash   [[x, y, z], ...] where notes might have been dropped
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=62';
+import * as LQ from './liquid.js?v=63';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI, UP = new V3(0, 1, 0);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -197,7 +197,8 @@ export function hand(h, dt) {
 // palm behind it, fingers round the back, the thumb over the front
 function inHand(pos, quat, s, dt) {
   q1.copy(quat).multiply(q2.setFromRotationMatrix(m1.makeBasis(t1.set(0, 0, -s), t2.set(0, 1, 0), t3.set(s, 0, 0)))).multiply(q2.setFromAxisAngle(t3.set(1, 0, 0), 0.12));
-  const k = W.open; t1.set(s * 0.020, -0.052, -0.045 + 0.02 * k).applyQuaternion(quat).add(pos); if (k < 0.5) t1.addScaledVector(t2.set(s, 0, 0).applyQuaternion(q1), -0.0);
+  const k = W.open; q1.multiply(q2.setFromAxisAngle(t2.set(0, 1, 0), -s * 0.75 * k));   // (open, it's turned up towards you)
+  t1.set(s * 0.020, -0.052, -0.045 + 0.02 * k).applyQuaternion(quat).add(pos); if (k < 0.5) t1.addScaledVector(t2.set(s, 0, 0).applyQuaternion(q1), -0.0);
   wal.position.copy(t1); wal.quaternion.copy(q1);
 }
 
@@ -244,15 +245,16 @@ function drawCard() {
   g.textAlign = 'center'; g.fillStyle = '#9a9aa8'; g.font = '15px Helvetica, Arial, sans-serif'; g.fillText(cf.small ?? 'Bring your glass back: $1. Water is always free if you ask for it wobbling.', 192, 522, 336); cTex.needsUpdate = true;
 }
 // what a ray is pointing at: { i, p } a line of the menu
-const pn = new V3(), pp = new V3();
+const pn = new V3(), pp = new V3(), rd = new V3(), MR = { i: -1, p: new V3(), board: null, r: null };   // (one answer, used over again)
+const hitMenu = (i, board, r) => { MR.i = i; MR.p.copy(t3); MR.board = board; MR.r = r; return MR; };
 function menuRay(o, d) {
   const cf = D.conf(); if (!cf?.menu || !SV.at) return null;
-  if (card.visible) { const f = card.face; f.updateWorldMatrix(true, false); pn.set(0, 0, 1).transformDirection(f.matrixWorld); pp.setFromMatrixPosition(f.matrixWorld); const k = t2.subVectors(pp, o).dot(pn) / d.dot(pn); if (k > 0.02 && k < 2.5 && d.dot(pn) < 0) { t3.copy(o).addScaledVector(d, k); f.worldToLocal(t2.copy(t3)); if (Math.abs(t2.x) < CW / 2 && Math.abs(t2.y) < CH / 2) { const y = (0.5 - t2.y / CH) * 558, i = Math.round((y - 112) / 47); return { i: i >= 0 && i < cf.menu.length && Math.abs(y - rowY(i)) < 23 ? i : -1, p: t3.clone() }; } } }
-  const b = SV.at.b.board; if (b?.rects) { pn.set(Math.sin(b.face), 0, Math.cos(b.face)); pp.fromArray(b.at); const k = t2.subVectors(pp, o).dot(pn) / d.dot(pn); if (k > 0.1 && k < 9 && d.dot(pn) < 0) { t3.copy(o).addScaledVector(d, k); const u = ((t3.x - pp.x) * pn.z - (t3.z - pp.z) * pn.x) / b.w + 0.5, v = 0.5 - (t3.y - pp.y) / b.h; if (u > 0 && u < 1 && v > 0 && v < 1) for (let i = 0; i < cf.menu.length; i++) { const r = b.rects(i); if (u > r[0] && u < r[2] && v > r[1] && v < r[3]) return { i, p: t3.clone(), board: b, r }; } } }
+  if (card.visible) { const f = card.face; f.updateWorldMatrix(true, false); pn.set(0, 0, 1).transformDirection(f.matrixWorld); pp.setFromMatrixPosition(f.matrixWorld); const k = t2.subVectors(pp, o).dot(pn) / d.dot(pn); if (k > 0.02 && k < 2.5 && d.dot(pn) < 0) { t3.copy(o).addScaledVector(d, k); f.worldToLocal(t2.copy(t3)); if (Math.abs(t2.x) < CW / 2 && Math.abs(t2.y) < CH / 2) { const y = (0.5 - t2.y / CH) * 558, i = Math.round((y - 112) / 47); return hitMenu(i >= 0 && i < cf.menu.length && Math.abs(y - rowY(i)) < 23 ? i : -1, null, null); } } }
+  const b = SV.at.b.board; if (b?.rects) { pn.set(Math.sin(b.face), 0, Math.cos(b.face)); pp.fromArray(b.at); const k = t2.subVectors(pp, o).dot(pn) / d.dot(pn); if (k > 0.1 && k < 9 && d.dot(pn) < 0) { t3.copy(o).addScaledVector(d, k); const u = ((t3.x - pp.x) * pn.z - (t3.z - pp.z) * pn.x) / b.w + 0.5, v = 0.5 - (t3.y - pp.y) / b.h; if (u > 0 && u < 1 && v > 0 && v < 1) for (let i = 0; i < cf.menu.length; i++) { const r = (b.rc ??= cf.menu.map((_, j) => b.rects(j)))[i]; if (u > r[0] && u < r[2] && v > r[1] && v < r[3]) return hitMenu(i, b, r); } } }
   return null;
 }
 // a flat screen: click with the menu in the middle of your view
-export function click() { if (!on() || !SV.at) return false; const m = menuRay(C.headPos(), C.look(pn.clone())); if (!m) return false; if (m.i >= 0) choose(m.i); return true; }
+export function click() { if (!on() || !SV.at) return false; const m = menuRay(C.headPos(), C.look(rd)); if (!m) return false; if (m.i >= 0) choose(m.i); return true; }
 export function choose(i) {
   const kind = D.conf().menu[i], o = SV.order; if (!SV.bt) { C.hint("NOBODY'S FREE TO SERVE YOU", 2); return; }
   if (o && o.state !== 'pay') { C.hint("THEY'RE STILL MAKING YOUR LAST ONE", 2); return; }
@@ -273,7 +275,7 @@ function makeTick(dt) {
   if (cardT == null || !SV.off && Math.abs(A.t - cardA) > 0.35) { cardA = A.t; cardT = cardS = clearAt(A.b, -A.hd + 0.30, clamp(A.t + side(A) * 0.30, -A.hl + 0.15, A.hl - 0.15), 0.11).t; } const ct = cardX = cardX == null || Math.abs(cardX - cardS) > 2 ? cardS : lerp(cardX, cardS, Math.min(1, dt * 5));
   spot(A.b, -A.hd + 0.30, ct, card.position); card.rotation.y = A.b.face + PI + side(A) * 0.25;
   // what you're pointing at
-  let m = null, who = null; for (const q of C.hands()) { if (q.ctrl && (!q.active || q.held && q.held.type !== 'glass')) continue; const o = q.ctrl ? q.pos : h, d = q.ctrl ? t1.set(0, 0, -1).applyQuaternion(q.quat).clone() : C.look(new V3()); const r = menuRay(o, d); if (r) { m = r; who = q; break; } }
+  let m = null, who = null; for (const q of C.hands()) { if (q.ctrl && (!q.active || q.held && q.held.type !== 'glass')) continue; const o = q.ctrl ? q.pos : h, d = q.ctrl ? rd.set(0, 0, -1).applyQuaternion(q.quat) : C.look(rd); const r = menuRay(o, d); if (r) { m = r; who = q; break; } }
   const sel = m?.i ?? -1; if (sel !== SV.sel) { SV.sel = sel; if (sel >= 0 && who?.ctrl) C.pulse(who, 0.1, 10); }
   if (m) { if (who.ctrl) { dot.visible = true; dot.position.copy(m.p); dot.scale.setScalar(m.board ? 4 : 1); if (who.trigger && !SV.trig && m.i >= 0) choose(m.i); }
     if (m.board && m.i >= 0) { const b = m.board, r = m.r, uc = (r[0] + r[2]) / 2 - 0.5, vc = 0.5 - (r[1] + r[3]) / 2; lit.visible = true; lit.position.set(b.at[0] + Math.sin(b.face) * 0.012 + Math.cos(b.face) * uc * b.w, b.at[1] + vc * b.h, b.at[2] + Math.cos(b.face) * 0.012 - Math.sin(b.face) * uc * b.w); lit.rotation.y = b.face; lit.scale.set((r[2] - r[0]) * b.w, (r[3] - r[1]) * b.h, 1); } }
@@ -327,8 +329,13 @@ function empties(dt, A) {
 // the bartender who's looking after you. true: that's what they're doing
 export function mind(d, f, me, dt) {
   if (!f.srv || SV.bt !== d || !SV.at) { if (f.srv) f.srv = null; return false; }
-  const A = SV.at, g = geomOf(A.b), want = clamp(A.t, -A.hl + 0.4, A.hl - 0.4), o = SV.order, busy = o && (o.state === 'make' || o.state === 'take'); spot(A.b, A.hd + 0.30, want, t1); d.hold = true; d.seated = false;
-  const dx = t1.x - me.x, dz = t1.z - me.z; if (Math.hypot(dx, dz) > 0.13 && !(busy && Math.hypot(dx, dz) < 0.6)) { (f.srv.g ??= { x: 0, z: 0 }).x = t1.x; f.srv.g.z = t1.z; d.goal = f.srv.g; d.goalSpeed = Math.hypot(dx, dz) > 1 ? 0.95 : 0.5; } else d.goal = null;
+  const A = SV.at, g = geomOf(A.b), want = clamp(A.t, -A.hl + 0.4, A.hl - 0.4), o = SV.order, busy = o && (o.state === 'make' || o.state === 'take'); d.hold = true; d.seated = false;
+  // along behind the bar; if something's in the way (a fridge, a step), back into the aisle and round it
+  const S = f.srv, al = (me.x - g.c.x) * g.u.x + (me.z - g.c.z) * g.u.z, off = want - al; if (S.wide && Math.abs(off) < 0.2) S.wide = false;
+  if (S.wide) spot(A.b, A.hd + 0.78, Math.abs((me.x - g.c.x) * g.n.x + (me.z - g.c.z) * g.n.z) < A.hd + 0.62 ? al : want, t1); else spot(A.b, A.hd + 0.30, want, t1);
+  if ((S.ct = (S.ct ?? 0) + dt) > 0.5) { const gone2 = Math.hypot(me.x - (S.lx ?? 1e3), me.z - (S.lz ?? 1e3)); if (S.going && gone2 < 0.05) { if (Math.abs(off) < 0.42) S.ok = want; else S.wide = !S.wide; } S.ct = 0; S.lx = me.x; S.lz = me.z; }
+  if (S.ok != null && Math.abs(S.ok - want) < 0.1) t1.set(me.x, 0, me.z); else S.ok = null;   // (as near as they can get)
+  const dx = t1.x - me.x, dz = t1.z - me.z; if (Math.hypot(dx, dz) > 0.13 && !(busy && Math.hypot(dx, dz) < 0.6)) { (f.srv.g ??= { x: 0, z: 0 }).x = t1.x; f.srv.g.z = t1.z; d.goal = f.srv.g; S.going = true; d.goalSpeed = Math.hypot(dx, dz) > 1 ? 0.95 : 0.5; } else { d.goal = null; S.going = false; }
   const h = C.headPos(); d.faceYaw = Math.atan2(h.x - me.x, h.z - me.z); if (d.goal && Math.hypot(dx, dz) > 1.2) d.faceYaw = Math.atan2(dx, dz);
   d.pose = null; return true;
 }

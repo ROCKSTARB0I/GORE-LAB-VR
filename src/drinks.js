@@ -1,11 +1,11 @@
 // Drinks in the club: who's holding one and how, sipping it, your own glass, getting drunk and being sick.
 // The glasses and what's in them are liquid.js; the hands closed on them are cuphand.js; money is wallet.js.
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=62';
-import * as CU from './cuphand.js?v=62';
-import * as WA from './wallet.js?v=62';
-import * as CH from './charm.js?v=62';
-import * as SND from './barsfx.js?v=62';
+import * as LQ from './liquid.js?v=63';
+import * as CU from './cuphand.js?v=63';
+import * as WA from './wallet.js?v=63';
+import * as CH from './charm.js?v=63';
+import * as SND from './barsfx.js?v=63';
 
 const { GLASS, DRINK } = LQ;
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI, UP = new V3(0, 1, 0);
@@ -75,7 +75,7 @@ function bar(d, c) {
 }
 // where they'd like the glass just now
 function aim(d, dt) {
-  const c = d.cup, g = c.g, T = GLASS[g.type], F = CU.fit(g.type, 'right'), s = d.s, P = d.p, pose = d.pose, tm = d.time + c.seed;
+  const c = d.cup, g = c.g, T = GLASS[g.type], F = CU.fit(g.type, 'left'), s = d.s, P = d.p, pose = d.pose, tm = d.time + c.seed;
   dirWorld(d, 1, 0, 0, rgt);
   // at rest: in front of the chest, on the bar, over the rail, on the knee
   let x = 0.15, y = 1.10, z = 0.34, ex = 0.5, ey = -0.1, ez = -0.86; c.surf = null;
@@ -106,13 +106,27 @@ function aim(d, dt) {
   }
   c.mk = k;
   // the hand on it, the wrist, and the elbow that goes with them
-  CU.turnFor(F, U1, e1, q3); CU.handFromGlass(F, B1, q3, hp, hq); W.copy(CU.WRIST).applyQuaternion(hq).add(hp).addScaledVector(e1, c.gap ?? 0).add(c.fix);
+  CU.turnFor(F, U1, e1, q3); CU.handFromGlass(F, B1, q3, hp, hq); W.copy(CU.WRISTS.left).applyQuaternion(hq).add(hp).addScaledVector(e1, c.gap ?? 0).add(c.fix);
   Sh.copy(P.rSh.pos); const L1 = P.rSh.pos.distanceTo(P.rElbow.pos), L2 = P.rElbow.pos.distanceTo(P.rHand.pos);
   bend.copy(UP).multiplyScalar(k > 0.5 ? -0.75 : -1).addScaledVector(rgt, 0.45 + 0.35 * k); dirWorld(d, 0, 0, -1, t1); bend.addScaledVector(t1, 0.35 * (1 - k));
   t1.subVectors(W, Sh); const D = t1.length(), mx = 0.552 * s * 0.985; if (D > mx) W.copy(Sh).addScaledVector(t1, mx / D);
   elbow(Sh, W, clamp(L1, 0.24, 0.34), clamp(L2, 0.22, 0.32), bend, El);
   toBody(d, W, c.T.rHand); toBody(d, El, c.T.rElbow);
   c.B.copy(B1); c.U.copy(U1); c.e.copy(e1); c.qt ??= new Q(); c.qt.copy(q3);
+}
+// an arm caught behind their own back (a quick turn can do it) comes round the outside to the front again
+const uH = [0, 0, 0];
+function untangle(d, dt) {
+  const c = d.cup, H = d.p.rHand, T = c.T.rHand;
+  if (c.round == null) {
+    toBody(d, H.pos, uH); c.stuck = d.state === 'stand' && c.k > 0.95 && uH[2] < T[2] - 0.16 && uH[2] < 0.04 ? (c.stuck ?? 0) + dt : 0;
+    if (c.stuck < 0.35) return; c.round = 0; c.r0 = [uH[0], uH[1], uH[2]]; c.stuck = 0;
+  }
+  const q = c.round = Math.min(1, c.round + dt * 2.6), k = ss(0, 1, q), a = (1 - k) * (1 - k), b = 2 * k * (1 - k), e = k * k, r = c.r0;
+  const put = (p, x, y, z) => { toWorld(d, x, y, z, t1); p.prev.add(t2.subVectors(t1, p.pos)); p.pos.copy(t1); p.prev.lerp(p.pos, 0.5); };
+  put(H, r[0] * a + 0.62 * b + T[0] * e, r[1] * a + 1.2 * b + T[1] * e, r[2] * a + 0.02 * b + T[2] * e);
+  const E = c.T.rElbow; toBody(d, d.p.rElbow.pos, uH); put(d.p.rElbow, lerp(uH[0], E[0], 0.2), lerp(uH[1], E[1], 0.2), lerp(uH[2], E[2], 0.2));
+  if (q >= 1) c.round = null;
 }
 // what ragdoll.js asks while it's holding them up: where this joint wants to be (body space), or null
 const HT = [0, 0, 0], GP = [0, 0, 0], gw = new V3(), gsh = new V3(), gel = new V3();
@@ -129,7 +143,7 @@ const G2 = new V3();
 function gestPose(n, d, o) {
   const q = d.gest, t = q.t, k = ss(0, 0.25, t) * (1 - ss(q.dur - 0.3, q.dur, t)), L = n[0] === 'l', cup = !!d.cup;
   switch (q.k) {
-    case 'no': if (n === 'lHand') return set(-0.17 + Math.sin(t * 8) * 0.05, 1.24, 0.36, o, k); if (n === 'lElbow') return set(-0.30, 1.10, 0.14, o, k); if (!cup && n === 'rHand') return set(0.17 - Math.sin(t * 8) * 0.05, 1.24, 0.36, o, k); if (!cup && n === 'rElbow') return set(0.30, 1.10, 0.14, o, k); return null;
+    case 'no': if (n === 'lHand') return set(-0.19 + Math.sin(t * 7) * 0.035, 1.30, 0.33, o, k); if (n === 'lElbow') return set(-0.31, 1.09, 0.13, o, k); if (!cup && n === 'rHand') return set(0.19 - Math.sin(t * 7) * 0.035, 1.30, 0.33, o, k); if (!cup && n === 'rElbow') return set(0.31, 1.09, 0.13, o, k); return null;
     case 'ask': if (n === 'lHand') return set(-0.24, 1.16, 0.34, o, k); if (n === 'lElbow') return set(-0.31, 1.07, 0.06, o, k); return cup ? null : q.p ? armTo(n, d, q.p, o, k, 1) : null;
     case 'reach': if (n === 'chest') return set(o[0], o[1] - 0.02, o[2] + 0.10, o, k); if (n === 'head') return set(o[0], o[1] - 0.02, o[2] + 0.13, o, k); return q.p ? armTo(n, d, q.p, o, k, cup ? -1 : 1) : null;
     case 'bottle': { const p = WA.pourHand(d, G2); return p ? armTo(n, d, p, o, k, -1) ?? (n === 'head' ? set(o[0], o[1] - 0.015, o[2] + 0.05, o, k) : null) : null; }
@@ -157,6 +171,23 @@ function holdPose(n, d, o) {
   if (c.to && c.toK > 0 && (n === 'chest' || n === 'head')) { HT[0] = o[0]; HT[1] = o[1] - 0.015 * c.toK; HT[2] = o[2] + (n === 'chest' ? 0.08 : 0.10) * c.toK; return HT; }
   return null;
 }
+// open hands while they say no, hold a hand out or wave: palms to you, fingers up. (the body's "r" arm is their left)
+const PALM = { no: ['l', 'r'], ask: ['l'], wave: ['r'] }, pF = new V3(), pN = new V3(), pQ = new Q(), pR = new Q(), pH = { l: 'right', r: 'left' };
+function palms(d) {
+  const q = d.gest, want = q && d.alive && d.state === 'stand' ? PALM[q.k] : null; if (!want && !d.palm) return;
+  const P = d.palm ??= {}, k = want ? ss(0.02, 0.28, q.t) * (1 - ss(q.dur - 0.3, q.dur - 0.02, q.t)) : 0; let any = false;
+  for (const s of ['l', 'r']) {
+    const b = d.bone[s + 'Forearm'], m = b?.extra, on = k > 0.02 && m && !b.severed && !(s === 'r' && d.cup) && (want.includes(s) || q.k === 'wave' && d.cup && s === 'l') && !(q.k === 'wave' && d.cup && s === 'r'); let o = P[s];
+    if (!on) { if (o) { if (o.m.geometry === o.hg) { o.m.geometry = o.geo; o.m.position.set(0, o.py, 0); o.m.quaternion.identity(); o.m.scale.setScalar(o.sc); } P[s] = null; } continue; }
+    o ??= P[s] = { m, geo: m.geometry, py: m.position.y, sc: m.scale.x, hg: null }; any = true; const side = pH[s], g = CU.baked('open', t1.copy(d.p.chest.pos).sub(C.headPos()).lengthSq() > 20, side); if (o.hg && m.geometry !== o.hg) { P[s] = null; continue; }   // (something's happened to that hand)
+    m.geometry = o.hg = g; pQ.copy(b.mesh.quaternion); pF.set(0, 1, 0).applyQuaternion(pQ);   // the way the forearm points
+    const out = s === 'r' ? 1 : -1; if (q.k === 'ask') { dirWorld(d, out * 0.1, 0.15, 1, pF).normalize(); dirWorld(d, -out * 0.25, 1, -0.1, pN); } else { dirWorld(d, out * 0.10, 1, 0.10, t2).normalize(); pF.lerp(t2, 0.82).normalize(); dirWorld(d, -out * 0.08, 0, 1, pN); }
+    pN.addScaledVector(pF, -pN.dot(pF)).normalize(); CU.openTurn(side, pF, pN, pR);
+    CU.openTurn(side, t2.set(0, 1, 0).applyQuaternion(pQ), t3.copy(pN).addScaledVector(t2, -pN.dot(t2)).normalize(), q1); q1.slerp(pR, k);   // (it bends back at the wrist)
+    m.position.set(0, o.py, 0); m.quaternion.copy(pQ).invert().multiply(q1); m.scale.setScalar(d.s);
+  }
+  if (!any && !want) d.palm = null;
+}
 // the head turned and nodded (ragdoll.js asks when d.gest or d.look2 is set): yaw, then pitch
 const hA = new V3(1, 0, 0), hq2 = new Q();
 function headTurn(d, m) {
@@ -168,13 +199,13 @@ function headTurn(d, m) {
 // after the body's been drawn: the hand onto the glass, the glass into the hand
 const wr = new V3(), fQ = new Q(), gp = new V3(), gq = new Q(), off = new V3();
 function settle(d, dt) {
-  const c = d.cup, g = c.g, F = CU.fit(g.type, 'right'), b = d.bone.rForearm, m = c.ext, T = GLASS[g.type];
+  const c = d.cup, g = c.g, F = CU.fit(g.type, 'left'), b = d.bone.rForearm, m = c.ext, T = GLASS[g.type];
   // where the hand really is now, and how the glass stands in it
   const wrist = wr.set(0, c.py, 0).applyQuaternion(b.mesh.quaternion).add(b.mesh.position), near = t1.copy(g.pos).sub(C.headPos()).lengthSq() < 16;
-  const hg = CU.baked(g.type, !near); c.hg = hg; if (m.geometry !== hg) m.geometry = hg;
+  const hg = CU.baked(g.type, !near, 'left'); c.hg = hg; if (m.geometry !== hg) m.geometry = hg;
   CU.turnFor(F, c.U, t2.copy(d.p.rElbow.pos).sub(wrist).normalize().lerp(c.e, 0.55).normalize(), gq);
   hq.copy(gq).multiply(F.q);
-  hp.copy(wrist).sub(t3.copy(CU.WRIST).applyQuaternion(hq)); CU.glassFromHand(F, hp, hq, gp, gq);
+  hp.copy(wrist).sub(t3.copy(CU.WRISTS.left).applyQuaternion(hq)); CU.glassFromHand(F, hp, hq, gp, gq);
   // the last centimetre or two: the rim to the lips, the foot to the bar
   off.subVectors(c.B, gp); c.gap = Math.max(0, c.py - d.p.rElbow.pos.distanceTo(d.p.rHand.pos) / 2);
   if (off.lengthSq() < 0.04) c.fix.addScaledVector(off, Math.min(1, dt * 3)).clampLength(0, 0.09);   // (arms sag: aim a little past it)
@@ -209,7 +240,7 @@ function cupTick(d, dt) {
   else if (calm && (d.pose === 'drink' || d.pose === 'sitdrink') && c.next > 2.5) c.next = 0.4 + Math.random() * 2;
   // finished: leave it on the bar if there's one to leave it on (and go and get another)
   if (!c.sip && g.fill <= 0.045 && c.surf != null && c.k > 0.95 && c.off.length() < 0.02) { c.done = (c.done ?? 0) + dt; if (c.done > 1.5) { const h = c.had; dropCup(d, 'put'); f.drunk = (f.drunk ?? 0) + h; f.thirst = 6 + Math.random() * 10; return; } }
-  aim(d, dt); settle(d, dt);
+  aim(d, dt); untangle(d, dt); settle(d, dt);
 }
 
 // ================================================================ your own glass
@@ -257,7 +288,7 @@ function chuck(h) { const g = h.held.g; h.held = null; g.held = null; g.mouth = 
 export function click() { if (!on()) return false; if (WA.click()) return true; const h = C.desk(); if (h.held?.type === 'glass') { chuck(h); return true; } return h.held?.type === 'cash'; }
 export function key(code, isDown) {
   if (!on()) { down = {}; return false; } if (!isDown) { down[code] = false; return false; }
-  down[code] = true; if (code === 'KeyU') return WA.key(); if (code === 'KeyO') return CH.key(); if (code === 'KeyK' || code === 'KeyL') { if (C.desk().held?.type !== 'glass') C.hint('PICK UP A GLASS FIRST: LOOK AT ONE AND PRESS E', 2.2); return true; }
+  down[code] = true; if (code === 'KeyU') return WA.key(); if (code === 'KeyO') return CH.key(); if (code === 'KeyK' || code === 'KeyL') { if (C.desk().held?.type !== 'glass' && C.desk().held?.it?.kind !== 'bottle') C.hint('PICK UP A GLASS FIRST: LOOK AT ONE AND PRESS E', 2.2); return true; }
   return WA.digit(code);
 }
 // E on a flat screen: is there something of ours there?
@@ -269,7 +300,7 @@ export function hand(h, dt) {
   if (!on()) return false; dt = Math.min(dt, 0.05); sway(h, dt);
   const held = h.held; if (!held) { if (!h.ctrl && C.waveT > 0) { const w = ss(0, 0.2, C.waveT) * ss(0, 0.25, 1.2 - C.waveT); C.camera.getWorldQuaternion(cq); h.pos.add(v1.set(-0.02 + Math.sin(C.waveT * 15) * 0.055, 0.20, -0.06).applyQuaternion(cq).multiplyScalar(w)); h.quat.copy(cq).multiply(q1.setFromEuler(E.set(1.35 * w, 0, Math.sin(C.waveT * 15) * 0.22 * w))); h.glove.userData.pose(0.04, 0.04, 0.3, 0.1); h.glove.position.copy(h.pos); h.glove.quaternion.copy(h.quat); h.wasTrigger = h.trigger; return true; } return false; }
   let mine = false;
-  if (held.type === 'glass') { if (held.g.gone) { h.held = null; return false; } mine = true; glassHand(h, held, dt); } else mine = WA.hand(h, dt);
+  if (held.type === 'glass') { if (held.g.gone) { h.held = null; return false; } mine = true; glassHand(h, held, dt); } else if (held.type === 'item') { if (held.it.kind === 'bottle') bottleHand(h, held.it, dt); } else mine = WA.hand(h, dt);
   if (!mine) return false;
   v1.subVectors(h.pos, h.prevPos).divideScalar(Math.max(dt, 1e-4)); if (v1.length() > 40) { v1.set(0, 0, 0); h.vel.set(0, 0, 0); } h.vel.lerp(v1, 0.5); h.punchCd -= dt; h.wasTrigger = h.trigger; h.hasTip = false;
   return true;
@@ -299,6 +330,26 @@ function glassHand(h, held, dt) {
   // at your lips?
   yourMouth(mo); LQ.lip(g, lp); up2.set(0, 1, 0).applyQuaternion(g.quat); const near = lp.distanceTo(mo) < (h.ctrl ? 0.095 : 0.07) && up2.y < 0.97; if (near !== g.mouth) { g.mouth = near; g.l0 = g.lost ?? 0; }
   if (near && (g.lost ?? 0) > g.l0) { const n = g.lost - g.l0; g.l0 = g.lost; swallow(g, n, h, dt); }
+}
+// a bottle of beer off a shelf or a table: it pours from the neck when it's tipped, and you can drink from it
+const BT = { drink: 'beer', type: 'pint', fill: 1, told: true, col: new THREE.Color(DRINK.beer.col) }, bv = new V3(), bn = new V3(), bu = new V3(), bb = new Q();
+function bottleHand(h, it, dt) {
+  it.ml ??= 190 + Math.random() * 120; const f = clamp(it.ml / 330, 0, 1), need = lerp(1.95, 1.12, f);
+  if (!h.ctrl) {
+    const to = (k, on, r) => clamp(k + (on ? dt * r : -dt * r * 1.2), 0, 1); keys.sip = to(keys.sip, down.KeyK, 1.5); keys.tip = to(keys.tip, down.KeyL && !keys.sip, 1.1); const k = ss(0, 1, Math.max(keys.sip, keys.tip));
+    if (k > 0) {
+      const drink = keys.sip > 0, a = (need + 0.22) * k; C.look(hd); hd.y = 0; hd.normalize(); bu.copy(UP).multiplyScalar(Math.cos(a)).addScaledVector(hd, Math.sin(a) * (drink ? -1 : 1));
+      q1.copy(h.quat).multiply(it.relQuat); bv.set(0, 1, 0).applyQuaternion(q1); bb.identity().slerp(q3.setFromUnitVectors(bv, bu), Math.min(1, k * 2)); h.quat.premultiply(bb);
+      bn.copy(it.relPos).applyQuaternion(h.quat).add(h.pos).addScaledVector(bv.set(0, 1, 0).applyQuaternion(q1.copy(h.quat).multiply(it.relQuat)), it.half.y);
+      if (drink) h.pos.addScaledVector(bv.copy(yourMouth(mo)).addScaledVector(hd, 0.015).sub(bn), k); else h.pos.addScaledVector(hd, 0.12 * k).addScaledVector(UP, 0.10 * k);
+    }
+  }
+  if (it.ml <= 0) return;
+  q1.copy(h.quat).multiply(it.relQuat); bu.set(0, 1, 0).applyQuaternion(q1); bn.copy(it.relPos).applyQuaternion(h.quat).add(h.pos).addScaledVector(bu, it.half.y);
+  const a = Math.acos(clamp(bu.y, -1, 1)); if (a < need) return; const out = Math.min(it.ml, dt * (20 + 60 * Math.min(1, (a - need) / 0.6)) * (0.75 + 0.25 * Math.sin(D.t * 21))); it.ml -= out;
+  if (bn.distanceTo(yourMouth(mo)) < 0.075) { BT.fill = 1; swallow(BT, out / GLASS.pint.ml, h); return; }
+  it.pend = (it.pend ?? 0) + out; if (it.pend < 0.7) return; const d = LQ.addDrop(bn.x, bn.y, bn.z, bu.x * 0.5 + h.vel.x * 0.7, Math.min(0, bu.y) * 0.5 + h.vel.y * 0.7, bu.z * 0.5 + h.vel.z * 0.7, 0.0034, BT.col, 0.72, it.pend, 0); it.pend = 0; if (d) { if (it.last?.on && D.t - it.lastT < 0.09) d.to = it.last; it.last = d; it.lastT = D.t; }
+  if ((it.glug = (it.glug ?? 0) - out) <= 0) { it.glug = 16; C.sound('pour', bn, 0.7); }
 }
 function swallow(g, n, h) {
   const w = DRINK[g.drink]; D.had += n * GLASS[g.type].ml; D.sip = C.now(); if (w.alc > 0) D.stom += n * w.alc; else D.blood = Math.max(0, D.blood + n * w.alc * 1.6), D.stom = Math.max(0, D.stom + n * w.alc * 0.6);
@@ -377,15 +428,16 @@ const RETCH = ['throat', 'retch', 'cough'];
 const retch = (pos, type = 'player', s = 1) => { for (const ev of [pick(RETCH), 'throat', 'retch', 'cough']) { const v = C.sfx.voice?.(ev, pos, type, s); if (v) return v; } return null; };
 const heave = (t, len) => t < 0.12 || t > len ? 0 : Math.max(0, Math.sin((t - 0.12) * 5.2 + 0.6)) ** 0.7 * (1 - t / len * 0.45);
 export function startSick() { if (D.sick || !SET.vomit) return false; D.sick = { ph: 'warn', t: 0, len: 4 + Math.random() * 2, acc: 0 }; C.note("YOU'RE GOING TO BE SICK", 3); return true; }
-const BILE = new THREE.Color(0x9c8236), sc = new THREE.Color(), bc = new THREE.Color();
+const BILE = new THREE.Color(0x9e7c34), sc = new THREE.Color(), bc = new THREE.Color();
 function spew(p, dir, k, dt, S, tint) {
-  S.acc = (S.acc ?? 0) + dt * 190 * Math.min(1, k * 1.5); sc.copy(BILE).lerp(tint, 0.22); S.last ??= [null, null, null]; S.i ??= 0;
-  // three strands that wander and cross, and a fine spray round them
+  const RATE = 200; S.acc = (S.acc ?? 0) + dt * RATE; sc.copy(BILE).lerp(tint, 0.22); S.last ??= [null, null]; S.lt ??= [-9, -9]; S.i ??= 0; sx.set(-dir.z, 0, dir.x).normalize();
+  // one thick smooth stream, a thinner one that runs beside it and joins it, and fine drops and soft bits round them
   while (S.acc >= 1) {
-    S.acc -= 1; const n = S.i++, st = n % 4, spray = st === 3, T = S.t - S.acc / 190, a = st * 2.1 + T * 5.5, w = spray ? (Math.random() - 0.5) * 0.9 : 0.16 + 0.10 * Math.sin(T * 17 + st * 2), sp = 1.5 + 1.2 * k + Math.random() * (spray ? 0.5 : 0.08) - (st === 1 ? 0.18 : 0);
-    const ox = spray ? w : Math.cos(a) * w, oy = spray ? (Math.random() - 0.5) * 0.5 : Math.sin(a) * w * 0.6, lump = spray && Math.random() < 0.28; sx.set(-dir.z, 0, dir.x).normalize(); bc.copy(sc).multiplyScalar(0.8 + Math.random() * 0.35);
-    const d = LQ.addDrop(p.x + sx.x * ox * 0.03, p.y + oy * 0.02, p.z + sx.z * ox * 0.03, dir.x * sp + sx.x * ox, dir.y * sp + oy, dir.z * sp + sx.z * ox, lump ? 0.004 + Math.random() * 0.0045 : spray ? 0.0012 + Math.random() * 0.0022 : (0.0028 + 0.0034 * k) * (0.6 + 0.4 * Math.sin(T * 31 + st * 1.7) + Math.random() * 0.25), bc, lump ? 0.95 : 0.78, spray ? 0.35 : 2.2, lump ? 2 : 1);
-    if (!spray) { const l = S.last[st]; if (l?.on && T - (S.lt?.[st] ?? -9) < 0.06) d.to = l; S.last[st] = d; (S.lt ??= [0, 0, 0])[st] = T; }
+    S.acc -= 1; const n = S.i++ % 5, age = S.acc / RATE, T = S.t - age, st = n === 3 ? -1 : n === 1 ? 1 : 0, spray = st < 0, sp = 1.35 + 1.25 * k + (spray ? (Math.random() - 0.4) * 0.7 : 0.06 * Math.sin(T * 13) - st * 0.14), lump = spray && Math.random() < 0.16;
+    const ox = spray ? (Math.random() - 0.5) * 0.7 : st ? 0.15 * Math.sin(T * 6.1 + 1) + 0.05 * Math.sin(T * 15) : 0.08 * Math.sin(T * 4.3) + 0.055 * Math.sin(T * 23) + 0.02 * Math.sin(T * 37 + 1), oy = spray ? (Math.random() - 0.5) * 0.4 : st ? 0.06 * Math.cos(T * 7.3) : 0.03 * Math.sin(T * 27) + 0.03 * Math.sin(T * 13), w = st ? 0.012 * Math.sin(T * 5.2) : 0;
+    const r = lump ? 0.004 + Math.random() * 0.003 : spray ? 0.0010 + Math.random() ** 2 * 0.0026 : (st ? 0.0042 : 0.0098) * Math.min(1, 0.35 + k * 1.1) * (0.80 + 0.22 * Math.sin(T * 14 + st * 2) + 0.16 * Math.sin(T * 37 + st)); bc.copy(sc).multiplyScalar(0.95 + 0.07 * Math.sin(T * 9) + (spray ? (Math.random() - 0.5) * 0.12 : 0));
+    const vx = dir.x * sp + sx.x * ox, vy = dir.y * sp + oy, vz = dir.z * sp + sx.z * ox, d = LQ.addDrop(p.x + sx.x * w + vx * age, p.y + vy * age - 4.9 * age * age, p.z + sx.z * w + vz * age, vx, vy - 9.8 * age, vz, r, bc, lump || !spray ? 1 : 0.8, spray ? 0.2 : st ? 0.6 : 1.6, lump ? 2 : spray ? 4 : 1);
+    if (!spray) { const l = S.last[st]; if (l?.on && T - S.lt[st] < 0.06) d.to = l; S.last[st] = d; S.lt[st] = T; d.ph = T * (st ? 30 : 62) + 0.8 * Math.sin(T * 17); }
   }
 }
 const sx = new V3();
@@ -397,14 +449,14 @@ function disgust(pos, r, but) {
 // people who've had one too many: off to the toilets (or the nearest corner) with it
 function folkDrunk(d, f, me, dt) {
   const K = f.sick; if (!K) return false; d.hold = true; d.seated = false; K.t += dt;
-  if (K.ph === 'go') { const g = K.to, dx = g.x - me.x, dz = g.z - me.z, dd = Math.hypot(dx, dz); if (K.t > 25) { f.sick = null; return false; } if (dd > 0.3) { C.walk(d, K.L, me, dt, g); d.faceYaw = Math.atan2(dx, dz); if (!d.gest) d.gest = { k: 'woozy', t: 0, dur: 4 }; if (!K.L.fail) return true; } d.goal = null; K.ph = 'bend'; K.t = 0; dropCup(d, 'put'); d.gest = { k: 'sick', t: 0, dur: 5.6, heave: 0 }; if (K.yaw != null) d.faceYaw = K.yaw; return true; }
+  if (K.ph === 'go') { const g = K.to, dx = g.x - me.x, dz = g.z - me.z, dd = Math.hypot(dx, dz); if (dd > 0.5 && K.t < 50 && !K.L.fail) { C.walk(d, K.L, me, dt, g); d.faceYaw = Math.atan2(dx, dz); if (!d.gest) d.gest = { k: 'woozy', t: 0, dur: 4 }; if (!K.L.fail) return true; } if (dd > 0.6) K.yaw = null;   /* (never made it) */ d.goal = null; K.ph = 'bend'; K.t = 0; dropCup(d, 'put'); d.gest = { k: 'sick', t: 0, dur: 5.6, heave: 0 }; if (K.yaw != null) d.faceYaw = K.yaw; return true; }
   d.goal = null; d.pose = null; if (K.yaw != null) d.faceYaw = K.yaw;
   if (K.ph === 'bend') { if (K.t > 0.9 && !K.v) { K.v = 1; d.line?.stop?.(); d.line = retch(d.p.head.pos, d.type, d.female ? d.s / 1.1 : d.s); } const p = heave(K.t - 0.8, 2.6); if (d.gest) d.gest.heave = p; if (p > 0 && SET.vomit && d.p.head.pos.distanceTo(C.headPos()) < 14) { mouthOf(d, mo, fw); fw.multiplyScalar(0.7).addScaledVector(UP, -0.55).normalize(); K.s ??= { t: 0, acc: 0 }; K.s.t += dt; spew(mo, fw, p * 0.9, dt, K.s, D.col); if (!K.ew && K.t > 1.4) { K.ew = 1; disgust(v1.copy(me).setY((d.base ?? 0) + 1.5), 2.2, d); } } if (K.t > 5.6) { f.drunk = 0; f.sick = null; f.thirst = 60; d.gest = null; } return true; }
   return true;
 }
 function maybeSick(d, f, me) {
-  const s = conf().sick ?? []; let b = null, bd = 16; for (const p of s) { if (Math.abs((d.base ?? 0) - (p.y ?? 0)) > 0.5) continue; const dd = Math.hypot(p.x - me.x, p.z - me.z); if (dd < bd) { bd = dd; b = p; } }
-  const to = (d.base ?? 0) > 0.5 && bd > 4 ? null : b; f.sick = { ph: to ? 'go' : 'bend', t: 0, to: to ?? null, yaw: to?.yaw ?? null, L: { speed: 0.95 } }; if (!to) d.gest = { k: 'sick', t: 0, dur: 5.6, heave: 0 }; if (!to) dropCup(d, 'put');
+  const s = conf().sick ?? []; let b = null, bd = 45; for (const p of s) { if (Math.abs((d.base ?? 0) - (p.y ?? 0)) > 0.5) continue; const dd = Math.hypot(p.x - me.x, p.z - me.z); if (dd < bd) { bd = dd; b = p; } }
+  const to = (d.base ?? 0) > 0.5 && bd > 4 ? null : b; f.sick = { ph: to ? 'go' : 'bend', t: 0, to: to ?? null, yaw: to?.yaw ?? null, L: { speed: 1.2 } }; if (!to) d.gest = { k: 'sick', t: 0, dur: 5.6, heave: 0 }; if (!to || d.cup?.surf != null) dropCup(d, 'put');
 }
 export const _sick = { maybeSick, disgust };
 
@@ -437,16 +489,16 @@ const hv = new V3();
 // a glass that's been thrown: does it hit anyone?
 function thrownTick() {
   for (const g of LQ.glasses) { if (g.mode !== 'free' || !(C.now() - (g.thrown ?? -99) < 3) || g.vel.lengthSq() < 4) continue; LQ.centre(g, hv);
-    for (const d of C.dummies()) { if (!d.alive || Math.abs(d.root.x - hv.x) > 0.6 || Math.abs(d.root.z - hv.z) > 0.6) continue; const a = d.p.head.pos, c = d.p.chest.pos; const hit = a.distanceTo(hv) < 0.17 ? 'head' : Math.hypot(c.x - hv.x, c.z - hv.z) < 0.23 && hv.y > (d.base ?? 0) + 0.5 && hv.y < a.y ? 'chest' : null; if (!hit) continue; const v = g.vel.clone(); LQ.smash(g, v.multiplyScalar(-0.15)); C.hitBy?.(d, hit); CH.wronged(d, 2); return; } }
+    for (const d of C.dummies()) { if (!d.alive || Math.abs(d.root.x - hv.x) > 0.6 || Math.abs(d.root.z - hv.z) > 0.6) continue; const a = d.p.head.pos, c = d.p.chest.pos; const hit = a.distanceTo(hv) < 0.17 ? 'head' : Math.hypot(c.x - hv.x, c.z - hv.z) < 0.23 && hv.y > (d.base ?? 0) + 0.5 && hv.y < a.y ? 'chest' : null; if (!hit) continue; const v = g.vel.clone(); LQ.smash(g, v.multiplyScalar(-0.15)); C.hitBy?.(d, hit); if (d.folk) d.folk.fear = Math.max(d.folk.fear ?? 0, hit === 'head' ? 0.85 : 0.6); CH.wronged(d, 2); return; } }
 }
 let primed = 0, wetT = 0;
 export function tick(dt) {
   if (!C) return; const live = on(); LQ.show(live);
   if (!live) { if (D.k > 0.01 || D.queasy > 0.01 || edge.visible) { D.k = D.queasy = 0; D.blood = D.stom = 0; D.sick = null; edge.visible = false; C.sfx.soften?.(0); for (const q of ghosts.values()) q.m.visible = false; } WA.tick(dt); return; }
-  if (primed < 8) { const T = ['pint', 'highball', 'rocks', 'shot'][primed >> 1]; CU.baked(T, primed & 1); primed++; }
+  if (primed < 8) { const T = ['pint', 'highball', 'rocks', 'shot'][primed >> 1]; CU.baked(T, primed & 1, 'left'); primed++; } else if (primed < 12) { CU.baked('open', primed & 1, primed & 2 ? 'left' : 'right'); primed++; }
   if (C.toast > 0) C.toast -= dt;
   for (let i = later.length - 1; i >= 0; i--) if ((later[i].t -= dt) <= 0) { const q = later.splice(i, 1)[0]; q.fn(); }
-  for (const d of C.dummies()) { if (d.gest && (d.gest.t += dt) > d.gest.dur) d.gest = null; if (d.cup) cupTick(d, dt); }
+  for (const d of C.dummies()) { if (d.gest && (d.gest.t += dt) > d.gest.dur) d.gest = null; if (d.cup) cupTick(d, dt); if (d.gest || d.palm) palms(d); }
   for (const g of LQ.glasses) if (g.mode === 'set') { const S = g.set; S.t += dt / 0.28; const k = ss(0, 1, S.t); g.pos.lerpVectors(S.a, S.b, k); g.awake = true; LQ.upright(g); if (S.t >= 1) { g.mode = 'rest'; g.set = null; C.sound('put', g.pos, 0.7); } }
   drunkTick(dt); WA.tick(dt); CH.tick(dt); thrownTick(); LQ.tick(dt, C.headPos());
 }

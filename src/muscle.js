@@ -13,7 +13,7 @@
 //   MU.touch                is this hand against somebody, and where
 //   MU.strike(d, bone, point, dir, speed, how)   every blow: d.beat(...) does the harm, react() the body
 import * as THREE from '../vendor/three.module.js';
-import { segSeg, HALF } from './physics.js?v=62';
+import { segSeg, HALF } from './physics.js?v=63';
 
 export const BODY2 = { on: true };   // <- false: the old bodies
 
@@ -24,7 +24,7 @@ const TRUNK = [NECK, CHEST, LSH, RSH, LHIP, LHIP + 1];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
-const t1 = new V3(), t2 = new V3(), t3 = new V3(), q1 = new THREE.Quaternion();
+const t1 = new V3(), t2 = new V3(), t3 = new V3(), AP = new V3(), AD = new V3(), q1 = new THREE.Quaternion();
 const IK = { x: 0, y: 0, z: 0 }, SUP = { x: 0, z: 0, out: 0 }, WALL = { x: 0, y: 0, z: 0, nx: 0, nz: 0 };
 
 // the highest thing to stand on under (x, z), no higher than y
@@ -108,6 +108,7 @@ export class Muscle {
     this.f.crossVectors(t1.subVectors(P.rSh.pos, P.lSh.pos), this.u).normalize();
     this.r.crossVectors(this.u, this.f);
     this.gy = floorAt(d.world, P.pelvis.pos.x, P.pelvis.pos.z, P.pelvis.pos.y + 0.02);
+    if (this.gy > 0 && (this.mode === 'stand' || this.mode === 'sat' || this.mode === 'kneel' || this.mode === 'hang')) { const g = this.underfoot(); if (g < this.gy - 0.2) this.gy = g; }   // (a seat or a table under the hips isn't the floor they're on)
     this.A.fill(0); this.E.fill(0);
   }
   // a muscle: part i towards (x, y, z), w = how stiff, cap = its strength (m/s²), moving with (vx, vy, vz)
@@ -209,7 +210,12 @@ export class Muscle {
         const b = tx * f.x + ty * f.y + tz * f.z, o = (tx * r.x + ty * r.y + tz * r.z) * (sd ? 1 : -1);
         let k = b < -0.3 ? (-0.3 - b) * this.th * 0.25 : 0; if (k) this.nudge(K, H, f.x * k, f.y * k, f.z * k);
         k = o > 0.62 ? -(o - 0.62) : o < -0.25 ? -0.25 - o : 0; if (k) { k *= this.th * 0.25 * (sd ? 1 : -1); this.nudge(K, H, r.x * k, r.y * k, r.z * k); }
-        if (!F.detached && !F.gone && !F.limp) {
+        // nobody folds flat in half: the thigh stops at the belly, and a straight leg well before that
+        const u = this.u, w = tx * u.x + ty * u.y + tz * u.z; if (w > 0.72) { k = (0.72 - w) * this.th * 0.25; this.nudge(K, H, u.x * k, u.y * k, u.z * k); }
+        if (!F.detached && !F.gone && !F.limp) { const v = (F.pos.x - H.pos.x) * u.x + (F.pos.y - H.pos.y) * u.y + (F.pos.z - H.pos.z) * u.z, q = 0.36 * this.s; if (v > q) { k = (q - v) * 0.2; this.nudge(F, H, u.x * k, u.y * k, u.z * k); } }
+        // a dead or limp leg lying with its shin stood up: the hip rolls and it falls flat (the knee's rule would prop it there)
+        const gy = this.gy, L9 = this.flop ??= [0, 0]; if ((!this.alive || this.d.state === 'out') && !this.grips.length && K.pos.y < gy + 0.25) { if (L9[sd] < 0.4) L9[sd] = F.pos.y > K.pos.y + 0.1 ? L9[sd] + this.d.world.dt : 0; } else L9[sd] = 0;
+        if (!F.detached && !F.gone && !F.limp && L9[sd] < 0.4) {
           // (F - H) x right: the way the knee points
           const ax = F.pos.x - H.pos.x, ay = F.pos.y - H.pos.y, az = F.pos.z - H.pos.z, nx = ay * r.z - az * r.y, ny = az * r.x - ax * r.z, nz = ax * r.y - ay * r.x, l = Math.hypot(nx, ny, nz);
           if (l > 0.05) { const e = ((K.pos.x - H.pos.x) * nx + (K.pos.y - H.pos.y) * ny + (K.pos.z - H.pos.z) * nz) / l; if (e < 0.004) { const g = (0.004 - e) * 0.4 / l; this.nudge(K, F, nx * g, ny * g, nz * g); } }
@@ -242,7 +248,7 @@ export class Muscle {
   // steady again: the old walking picks them up, gently
   hand() {
     const d = this.d, P = d.p;
-    this.mode = null; this.ease = 0.05; d.state = 'stand'; d.rise = 1; d.downT = 0; d.stun = Math.min(d.stun, 0.25);
+    this.mode = null; this.chair = false; if (!d.pose) d.poseK = 0; this.ease = 0.05; d.state = 'stand'; d.rise = 1; d.downT = 0; d.stun = Math.min(d.stun, 0.25);
     d.root.x = P.pelvis.pos.x; d.root.z = P.pelvis.pos.z; d.yaw = this.yaw; d.base = this.gy; d.phase = 0; d.moveAmt = 0; d.fallDir = null; this.daze = Math.min(this.daze, 0.3);
     if (d.hold && d.faceYaw == null) d.faceYaw = this.yaw;
   }
@@ -389,6 +395,59 @@ export class Muscle {
   }
 
   // ---- ON THEIR KNEES. st 1: one knee down; 0: both; -1: all fours.
+  // ---- SAT DOWN (a chair, a bench, a bar stool): taken hold of there, they stay sat until they're lifted up off it or hauled off the front.
+  // Is there a seat under them, and their thighs out along it?
+  onSeat() {
+    const X = this.X, s = this.s, x = X[PEL * 3], y = X[PEL * 3 + 1], z = X[PEL * 3 + 2], gy = this.underfoot(); let kx = 0, kz = 0, n = 0;
+    for (let sd = 0; sd < 2; sd++) { const i = LKN + sd * 2; if (this.ok[i] !== 1) continue; if (X[i * 3 + 1] < y - 0.24 * s) return false; kx += X[i * 3] - x; kz += X[i * 3 + 2] - z; n++; }
+    if (!n || Math.hypot(kx, kz) < 0.2 * s * n || y - gy < 0.35 * s || this.u.y < 0.5) return false;
+    this.gy = gy; if (!this.d.seated && !this.seatAt(x, y, z)) return false;
+    this.yaw = Math.atan2(kx, kz); this.sx = x; this.sz = z; this.sy = y - this.gy; return true;
+  }
+  underfoot() { const w = this.d.world; let g = 0; for (let sd = 0; sd < 2; sd++) if (this.ok[LFT + sd * 2] === 1) { const p = this.q[LFT + sd * 2].pos; g = Math.max(g, floorAt(w, p.x, p.z, p.y)); } return g; }
+  seatAt(x, y, z, wide = 99) { const e = 0.1; for (const b of this.d.world.boxes) if (b.max.x - b.min.x < wide && b.max.z - b.min.z < wide && b.max.y > this.gy + 0.25 && b.max.y < y + 0.03 && b.max.y > y - 0.3 * this.s && x > b.min.x - e && x < b.max.x + e && z > b.min.z - e && z < b.max.z + e) return true; return false; }
+  // the back of the chair (the seat's solid, the back's only drawn): nobody goes through it, limp or not, while they're still on the seat
+  chairBack() {
+    const X = this.X, fx = Math.sin(this.cy), fz = Math.cos(this.cy), dx = X[PEL * 3] - this.s0x, dz = X[PEL * 3 + 2] - this.s0z, on = dx * fx + dz * fz;
+    if (on > 0.45 * this.s || on < -0.3 || Math.abs(dx * fz - dz * fx) > 0.3 || X[PEL * 3 + 1] - this.gy0 < 0.4 * this.s) { this.chair = false; return; }
+    for (let i = 0; i < LKN; i++) { const p = this.q[i], q = p.pos; if (p.pinned || p.detached) continue; const k = ((q.x - this.s0x) * fx + (q.z - this.s0z) * fz + 0.2 - p.r * 0.5 + (q.y - this.gy0 - 0.5) * 0.12) * -0.35; if (k > 0 && q.y - this.gy0 < 1.2) { q.x += fx * k; q.z += fz * k; p.prev.x += fx * k; p.prev.z += fz * k; } }
+  }
+  sat(h, ga, Lg) {
+    const s = this.s, X = this.X, V = this.V, g = this.grav(), str = this.str(), fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), px = X[PEL * 3], py = X[PEL * 3 + 1], pz = X[PEL * 3 + 2];
+    // the seat itself: it carries them, and their trousers grip it a bit. Pulled harder than that, they slide
+    let dx = px - this.sx, dz = pz - this.sz; const l = Math.hypot(dx, dz), sl = 0.07 * s; if (l > sl) { const k = (l - sl) / l; this.sx += dx * k; this.sz += dz * k; dx *= 1 - k; dz *= 1 - k; }
+    // (there's a back to it: they can't be pushed out that way)
+    const bk = -((this.sx - this.s0x) * fx + (this.sz - this.s0z) * fz) - 0.05 * s; if (bk > 0) { this.sx += fx * bk; this.sz += fz * bk; dx = px - this.sx; dz = pz - this.sz; }
+    this.sup += (1 - this.sup) * 0.3; const sup = this.sup;
+    this.lift((-(bk > 0 ? 260 : 170) * dx - 18 * V[PEL * 3]) * sup, sup * clamp(g + 120 * (this.sy + this.gy - py) - 19 * V[PEL * 3 + 1], 0, g * 1.15), (-(bk > 0 ? 260 : 170) * dz - 18 * V[PEL * 3 + 2]) * sup);
+    // feet flat in front, knees over them
+    for (let sd = 0; sd < 2; sd++) {
+      const fi = LFT + sd * 2, ki = LKN + sd * 2, hj = (LHIP + sd) * 3, o = (sd ? 1 : -1) * 0.05 * s, kick = this.strug ? 0.07 * Math.sin(this.d.time * 9 + sd * 2.6) * (1 - this.choking) : 0; if (this.ok[fi] !== 1) continue;
+      const drop = Math.max(0, X[hj + 1] - this.gy - 0.07 * s), R = this.upT > 0 ? this.th * 0.98 - Math.hypot(this.sx - this.s0x, this.sz - this.s0z) - 0.1 * s * Math.min(1, this.upT * 4) : this.th * 0.98 + kick, x = X[hj] + fx * R + fz * o, z = X[hj + 2] + fz * R - fx * o, y = this.gy + Math.max(0.06 * s, drop - this.sh * 0.98 + 0.07 * s);
+      this.pd(fi, x, y, z, 13, 55 * this.tone, 0, 0, 0); this.kneeTo(sd, x, y, z, 14, 70 * this.tone, fx * 0.5 + fz * o, 1, fz * 0.5 - fx * o); this.E[fi * 3 + 1] += g * 0.5; this.E[ki * 3 + 1] += g * 0.6;
+    }
+    const uw = this.uw;
+    if (ga) {   // the way the hand's moved since it took hold, on top of how they were sitting
+      const a = ga.x - px, b = ga.y - py, c = ga.z - pz, o = this.h0 ??= new V3(), u0 = this.u0 ??= new V3(); if (this.hn !== this.grips.length) { this.hn = this.grips.length; u0.copy(this.u).multiplyScalar(Math.max(0.62 * s, Lg)); o.set(a, b, c); this.y0 = ga.y - this.gy; }
+      uw.set(a - o.x + u0.x, Math.max(-0.1, b - o.y + u0.y), c - o.z + u0.z).normalize(); uw.y += 0.06 * str;
+    } else { const l = 0.06 + (this.lean ?? 0); uw.set(fx * Math.sin(l), Math.cos(l), fz * Math.sin(l)); }
+    uw.normalize(); const k = uw.x * fx + uw.z * fz, hl = Math.sqrt(Math.max(0.0001, 1 - k * k)); this.fw.set(fx * hl, -k, fz * hl);
+    this.trunk(ga ? 12 : 10, (ga ? 52 : 44) * str * this.tone); this.head(1, 0.1, 12, 50 * this.tone);
+    return sup;
+  }
+  // up out of the chair by themselves: lean out over the feet, then push
+  standUp(h) {
+    const s = this.s, k = clamp((this.upT += h) / 1.1, 0, 1), a = ease(clamp(k / 0.45, 0, 1)), b = ease(clamp((k - 0.35) / 0.65, 0, 1)), q = h * 0.36 * s * (k > 0.2 && k < 1 ? 1.25 : 0) / 1.1;
+    this.lean = 0.75 * a * (1 - b); this.sx += Math.sin(this.yaw) * q; this.sz += Math.cos(this.yaw) * q; this.sy = Math.max(this.sy, lerp(this.sy, 0.9 * s, b * 0.12));
+    if (k >= 1 && this.X[PEL * 3 + 1] - this.gy > 0.74 * s) { this.lean = 0; this.offSeat(2); } else if (this.upT > 2.5) { this.lean = 0; this.offSeat(0, this.f.x, this.f.z); }
+  }
+  // off the seat: onto their feet (2), their knees (1), or the floor (0)
+  offSeat(to, hx, hz) {
+    const d = this.d, X = this.X; this.rise = this.lost = this.drop = this.strain = 0; this.chair = false; this.hp = X[PEL * 3 + 1] - this.gy; d.seated = false;
+    if (to === 2) { this.mode = 'stand'; this.st = 2; this.up1 = 0.75; this.footDown(); d.state = 'stand'; }
+    else if (to) { this.kneelDown(1); this.st = 0; const k = clamp(0.34 * this.s + (this.s0x - X[PEL * 3]) * Math.sin(this.yaw) + (this.s0z - X[PEL * 3 + 2]) * Math.cos(this.yaw), Math.min(0.62 * this.s, Math.max(0.12 * this.s, Math.hypot(hx ?? 0, hz ?? 0) - 0.12 * this.s)), 0.62 * this.s); this.slideT = 1.5; this.k0.x = X[PEL * 3] + Math.sin(this.yaw) * k; this.k0.z = X[PEL * 3 + 2] + Math.cos(this.yaw) * k; }
+    else { this.fall(hx, hz, 'drag'); d.state = 'down'; d.downT = Math.max(d.downT, 0.8); }
+  }
   kneel(h, ga, Lg) {
     const s = this.s, X = this.X, V = this.V, g = this.grav(), str = this.str(), st = this.st, fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), K = this.k0;
     const px = X[PEL * 3], py = X[PEL * 3 + 1], pz = X[PEL * 3 + 2], r = this.knee[0].r = 0.052 * s, lead = this.side;   // lead: the leg that's still on its foot when st is 1
@@ -422,6 +481,7 @@ export class Muscle {
       const over = ax - need - b, oo = (ga.x - K.x) * fz - (ga.z - K.z) * fx - o, l = Math.hypot(over, oo); this.slip = l;
       if (l > 0.02) { const q = Math.min(1.1 * h, l) / l; K.x += (fx * over + fz * oo) * q; K.z += (fz * over - fx * oo) * q; }
     }
+    if (this.slideT > 0) { this.slideT -= h; if (this.seatAt(px, py, pz)) hp = Math.max(hp, py - this.gy + 0.05 * s); }   // (coming off a chair: over the edge of it first)
     this.hp += clamp(hp - this.hp, -2.6 * h, 0.9 * h);
     const on = low || this.foot[lead].on ? 1 : 0; this.sup += (on - this.sup) * 0.3; const sup = this.sup;
     const wx = K.x + fx * b + fz * o, wz = K.z + fz * b - fx * o, vx = V[PEL * 3], vy = V[PEL * 3 + 1], vz = V[PEL * 3 + 2];
@@ -506,9 +566,12 @@ export class Muscle {
   getup(h) {
     const s = this.s, X = this.X, f = this.f, u = this.u, d = this.d, str = this.str(), rate = (0.6 + 0.4 * str) * (d.fight || d.boss ? 1.6 : 1) * (1 - 0.35 * this.daze);
     this.upT += h * rate;
+    if (this.st < 0) {   // shifting about down there isn't skating: only so fast over the floor
+      const v = Math.hypot(this.cv.x, this.cv.z); if (v > 0.45) { const q = -Math.min(14, 12 * (v - 0.45)) / v, E = this.E; for (let i = 0; i < N; i++) { E[i * 3] += this.cv.x * q; E[i * 3 + 2] += this.cv.z * q; } }
+    }
     if (this.st === -2) {
       this.sup = Math.min(1, this.sup + h * 4);
-      if (f.y > -0.5 && this.upT < 1.7) {
+      if (f.y > -0.5 && this.upT < (f.y > 0 ? 3 : 1.7)) {
         // roll: the far shoulder thrown across, the same knee after it
         const ux = u.x, uz = u.z, l = Math.hypot(ux, uz) || 1; this.uw.set(ux / l, 0.05, uz / l);
         const a = Math.atan2(f.y, (this.r.y > 0 ? 1 : -1) * Math.hypot(f.x, f.z)); if (this.upT < 0.03) this.side = this.r.y > 0 ? 0 : 1;
@@ -518,6 +581,9 @@ export class Muscle {
         this.trunk(9, 46 * str);
         this.legB(this.side, 0.0, 0.5, 0.4, 9, 30 * str); this.legB(1 - this.side, 0.1, 0.8, 0.1, 7, 20 * str);
         this.armB(this.side, -0.12, -0.05, 0.35, 10, 34 * str); this.armB(1 - this.side, 0.22, -0.1, 0.15, 7, 20 * str); this.head(1, 0.25, 9, 24);
+        if (this.upT > 0.45) {   // not over yet: they shove off the floor with the near arm and heel
+          const a = clamp((this.upT - 0.45) * 14, 0, 12) * str * clamp(an - Math.atan2(c, y), 0, 1), n = this.side, E = this.E; for (const b of [LSH, LHIP]) { E[(b + 1 - n) * 3 + 1] -= a * 0.5; E[(b + n) * 3 + 1] += a * 1.5; }
+        }
         this.lift(0, 2.5 * str, 0); this.apply(h, 0.6); return false;
       }
       // face down: which way are they pointing, and up onto hands and knees
@@ -552,6 +618,11 @@ export class Muscle {
     if (this.mode === 'kneel') {   // let go of while they were on their knees: they stay there a bit
       const n = this.kneel(h, null, 0); this.st < 0 ? this.prop(h) : this.arms(h); this.apply(h, n); this.save(h);
       if ((this.rest -= h) <= 0 && this.able()) { this.mode = 'up'; this.upT = 0; if (this.st === 0) this.st = 1; d.state = 'down'; d.downT = 0; }
+      return;
+    }
+    if (this.mode === 'sat') {   // let go of in their chair: they sit there getting their breath, then carry on (or get up, if they've had enough of sitting)
+      const n = this.sat(h, null, 0); this.arms(h); this.apply(h, n); this.save(h);
+      if ((this.rest -= h) <= 0 && this.able() && this.cough <= 0) { if (d.seated) this.hand(); else this.standUp(h); }
       return;
     }
     if (this.mode !== 'stand') { d.state = 'down'; return this.down(h); }
@@ -629,7 +700,7 @@ export class Muscle {
     const y = ga.y - this.gy, Lg = Math.max(0.02, this.nat - this.tall), want = this.level(y, Lg), px = X[PEL * 3], pz = X[PEL * 3 + 2], able = this.able();
     const hx = ga.x - px, hz = ga.z - pz, far = Math.hypot(hx, hz);
     // they turn to face whoever's got them by the front, or get backed along by the hair
-    if (far > 0.26 * s && this.mode !== 'fall' && this.mode !== 'lie') { const a = angle(Math.atan2(hx, hz) + (this.back ? Math.PI : 0) - this.yaw), w = 2.2 * h * clamp((far / s - 0.26) / 0.25, 0, 1) * (this.mode === 'kneel' ? 0.4 : 1); if (Math.abs(a) > 0.35 && Math.abs(a) < 2.2) this.yaw += clamp(a, -w, w); }
+    if (far > 0.26 * s && this.mode !== 'sat' && this.mode !== 'fall' && this.mode !== 'lie') { const a = angle(Math.atan2(hx, hz) + (this.back ? Math.PI : 0) - this.yaw), w = 2.2 * h * clamp((far / s - 0.26) / 0.25, 0, 1) * (this.mode === 'kneel' ? 0.4 : 1); if (Math.abs(a) > 0.35 && Math.abs(a) < 2.2) this.yaw += clamp(a, -w, w); }
     switch (this.mode) {
       case 'up': this.mode = this.st === 2 ? 'stand' : this.st < -1 ? 'lie' : 'kneel'; break;
       case 'stand': {
@@ -644,6 +715,15 @@ export class Muscle {
         if (bk && (want < 2 || far > 0.5 * s)) this.lost += h * (far > 0.5 * s ? 1.5 : 1); else if (far > 0.95 * s || n < 0.2) this.lost += h; else this.lost = Math.max(0, this.lost - h * 2);
         if (this.lost > 0.28 || !able) { this.fall(hx, hz, able ? 'drag' : 'buckle'); d.state = 'down'; d.downT = Math.max(d.downT, 0.8); break; }
         if (this.strain > 1 || this.drop > 0.12 + 0.2 * str) this.kneelDown(want);
+        break;
+      }
+      case 'sat': {
+        const n = this.sat(h, ga, Lg), py = X[PEL * 3 + 1] - this.gy, up = y - (this.hn === this.grips.length ? this.y0 : y), out = hx * Math.sin(this.yaw) + hz * Math.cos(this.yaw); this.clutchAt(h, ga, y); this.apply(h, n); d.state = 'stand';
+        this.rise = up > 0.09 * s || py > this.sy + 0.12 * s ? this.rise + h : 0;   // lifted: up onto their feet
+        this.lost = this.seatAt(px, X[PEL * 3 + 1], pz) || d.seated && Math.hypot(px - this.s0x, pz - this.s0z) < 0.2 * s ? 0 : this.lost + h;   // dragged off it
+        if (this.rise > 0.12 && able) this.offSeat(2);
+        else if (this.lost > 0.05 || out > 0.62 * s && this.sup > 0.5 && y > 0.95 * s) { if (y > 0.95 * s && able) this.offSeat(2); else if (this.lost > 0.05) this.offSeat(y > 0.5 * s && able && this.u.x * Math.sin(this.yaw) + this.u.z * Math.cos(this.yaw) > -0.3 ? 1 : 0, hx, hz); }
+        else if (y < 0.62 * s && out > 0.4 * s) { if ((this.drop += h) > 0.3) this.offSeat(able ? 1 : 0, hx, hz); } else this.drop = 0;   // face down past their knees: off the front of it, onto them
         break;
       }
       case 'kneel': {
@@ -679,7 +759,7 @@ export class Muscle {
     d.choked = q > 0.3 && !d.bleedOut; if (!d.choked) { d.chokeT = Math.max(0, d.chokeT - h * 0.5); this.choking = Math.max(0, this.choking - h * 0.12); return; }
     d.chokeT += h; this.choking += h * Math.min(1.4, q) * (d.boss ? 0.05 : 0.15);
     const say = d.constructor.say; if ((this.coughT -= h) <= 0) { this.coughT = 1.1 + Math.random() * 1.6; if (d.chokeT > 0.6) say?.(d, 'choke'); }
-    if (this.choking >= 1 && !d.boss) { d.state = 'out'; d.outT = 9 + Math.random() * 4; d.chokeT = 0; this.choking = 0.5; this.mode = 'fall'; this.how = 'limp'; say?.(d, 'passout'); }
+    if (this.choking >= 1 && !d.boss) { this.slump = this.mode === 'sat'; d.state = 'out'; d.outT = 9 + Math.random() * 4; d.chokeT = 0; this.choking = 0.5; this.mode = 'fall'; this.how = 'limp'; say?.(d, 'passout'); }
   }
   // how the head goes with a hand on the throat: forced back, thrashing, then lolling to one side
   // Dead weight on the end of somebody's arm. One hand can't keep it up: it drags the arm down until the knees are on the floor;
@@ -687,31 +767,55 @@ export class Muscle {
   // (nothing left in the neck: how far the head's allowed over. 0: as they were made, 1: all the way)
   give(k) {
     this.lk = clamp(k, 0, 1); const P = this.d.p;
-    if (!this.nl) { this.nl = []; for (const st of this.d.sticks) if (st.min && st.a === P.head && (st.b === P.chest || st.b === P.lSh || st.b === P.rSh)) this.nl.push([st, st.len, st.b === P.chest ? 0.72 : 0.78]); }
+    if (!this.nl) { this.nl = []; for (const st of this.d.sticks) if (st.min && st.a === P.head && (st.b === P.chest || st.b === P.lSh || st.b === P.rSh)) this.nl.push([st, st.len, st.b === P.chest ? 0.88 : 0.9]); }
     for (const [st, len, q] of this.nl) st.len = len * (1 - (1 - q) * this.lk);
+  }
+  // is there furniture right under a joint, that it would come down on?
+  above(i) {
+    const X = this.X, x = X[i], y = X[i + 1], z = X[i + 2], e = 0.15 * this.s;
+    for (const b of this.d.world.boxes) if (b.max.y < y + 0.05 && b.max.y > y - 0.65 * this.s && b.max.y > this.gy + 0.2 && x > b.min.x - e && x < b.max.x + e && z > b.min.z - e && z < b.max.z + e) return true;
+    return false;
+  }
+  // which way your arm runs from where it's got them: AP the wrist, AD towards the elbow
+  armLine(g) {
+    if (!g.wrist || !g.wax) return false; AP.copy(g.wrist); const e = g.h.elbow; if (e && e.distanceToSquared(AP) > 0.01 && e.distanceToSquared(AP) < 0.2) AD.subVectors(e, AP).normalize(); else AD.copy(g.wax); return true;
+  }
+  // their head and the arm that's holding their throat don't go through each other
+  clearArm() {
+    const H = this.q[HEAD]; if (this.ok[HEAD] !== 1) return;
+    for (const g of this.grips) {
+      if (g.kind !== 'neck' || g.loose || !this.armLine(g)) continue; const p = H.pos, x = p.x - AP.x, y = p.y - AP.y, z = p.z - AP.z, t = clamp(x * AD.x + y * AD.y + z * AD.z, -0.02, 0.3);
+      let a = x - AD.x * t, b = y - AD.y * t, c = z - AD.z * t, l = Math.hypot(a, b, c); const R = 0.155 * this.s; if (l >= R) continue;
+      if (l < 0.02) { a = this.r.x; b = this.r.y; c = this.r.z; l = 1; } const k = (R - Math.min(l, R)) * 0.3 / l; p.x += a * k; p.y += b * k; p.z += c * k; H.prev.x += a * k; H.prev.y += b * k; H.prev.z += c * k;
+    }
   }
   dangle(h) {
     const X = this.X, V = this.V, r = this.r, f = this.f, u = this.u, E = this.E; let n = 0, nk = false;
+    const over = this.above(NECK * 3) || this.above(HEAD * 3);
     for (const g of this.grips) if (!g.loose) { n++; if (g.kind === 'neck' || g.kind === 'head') nk = true; }
     for (const g of this.grips) {
       const top = g.loose || g.leg ? 0 : (n > 1 ? 0.1 : g.kind === 'neck' || g.kind === 'head' ? 0.56 : g.kind === 'limb' ? 0.4 : 0.14) * this.s, v = g.h.vel.length();
       if (g.kind === 'neck' && g.W.length === 2 && g.W[1][1] > 0.03 && g.mesh) {   // (the hand holds the neck up, not the head as well: that's free to drop)
         const c = Math.min(g.W[1][1], h * 1.2); axis(g, t1); g.W[1][1] -= c; g.W[0][1] += c; t1.sub(axis(g, t2)); g.off.add(t1.applyQuaternion(q1.copy(g.mesh.quaternion).invert())); }
-      // only what's hanging drags: laid on a bench, a bed or a table, that's carrying them, and the arm mustn't haul them down through it
-      // (nor when the head's caught on an edge on the way down: the neck's being pulled long)
-      const hk = HEAD * 3, jk = NECK * 3, caught = this.ok[HEAD] === 1 && Math.hypot(X[hk] - X[jk], X[hk + 1] - X[jk + 1], X[hk + 2] - X[jk + 2]) > 1.05 * this.nk;
-      const rest = u.y < 0.3 || axis(g, t2).y - g.ax.y > 0.05 * this.s;
-      g.sag = clamp(g.sag + (caught ? -3 : v > 1.3 || rest ? -1.2 : g.sag < top ? 0.42 : -0.3) * h, 0, 0.6);
+      // only what's hanging drags: not down onto a bench, a bed or a table that's carrying them, or that they're sliding off
+      const rest = u.y < 0.3 || over || axis(g, t2).y - g.ax.y > 0.05 * this.s;
+      g.sag = clamp(g.sag + (v > 1.3 || rest ? -1.2 : g.sag < top ? 0.42 : -0.3) * h, 0, 0.6);
     }
     if (u.y > 0.35) {
       for (let sd = 0; sd < 2; sd++) { const k = (LKN + sd * 2) * 3, a = (LHIP + sd) * 3, b = (LFT + sd * 2) * 3, l = Math.hypot(X[a] - X[b], X[a + 1] - X[b + 1], X[a + 2] - X[b + 2]); if (X[b + 1] - this.gy < 0.13 * this.s && this.ok[LKN + sd * 2] && l > 0.9 * (this.th + this.sh)) { E[k] += f.x * 9; E[k + 2] += f.z * 9; } }   // (legs don't prop anybody up)
     }
-    if (nk && u.y > 0.5) {   // a hand doesn't let them spin round under it
-      const R = (LSH + 1) * 3, L = LSH * 3, w = 0.36 * this.s, rate = -((V[R] - V[L]) * f.x + (V[R + 2] - V[L + 2]) * f.z) / w, T = clamp(-14 * angle(Math.atan2(f.x, f.z) - this.yaw) - 6 * rate, -25, 25) * w;
-      E[R] -= f.x * T; E[R + 2] -= f.z * T; E[L] += f.x * T; E[L + 2] += f.z * T;
+    if (this.slump) {   // passed out in a chair: they slide down it, they don't swing round your hand
+      const sx = Math.cos(this.cy), sz = -Math.sin(this.cy), x = X[PEL * 3] - this.s0x, z = X[PEL * 3 + 2] - this.s0z; if (x * x + z * z > 0.5 || X[PEL * 3 + 1] - this.gy0 < 0.3 * this.s) this.slump = false;
+      else for (const i of [PEL, LHIP, LHIP + 1]) { const q = clamp(-30 * (x * sx + z * sz) - 8 * (V[i * 3] * sx + V[i * 3 + 2] * sz), -9, 9); E[i * 3] += sx * q; E[i * 3 + 2] += sz * q; }
+    }
+    if (nk) {   // a hand doesn't let them spin round under it, or roll over in it
+      const R = (LSH + 1) * 3, L = LSH * 3, w = 0.36 * this.s, rate = -((V[R] - V[L]) * f.x + (V[R + 1] - V[L + 1]) * f.y + (V[R + 2] - V[L + 2]) * f.z) / w, yx = Math.sin(this.yaw), yz = Math.cos(this.yaw);
+      t1.set(yx * u.y, -(u.x * yx + u.z * yz), yz * u.y); t2.crossVectors(f, t1); const T = clamp(14 * Math.atan2(t2.dot(u), f.dot(t1)) - 6 * rate, -25, 25) * w;   // (t1: which way their front faces, tipped over by as much as they are)
+      E[R] -= f.x * T; E[R + 1] -= f.y * T; E[R + 2] -= f.z * T; E[L] += f.x * T; E[L + 1] += f.y * T; E[L + 2] += f.z * T;
     }
     if (this.ok[HEAD] === 1) {
       this.give(this.lk + h * 5); const sd = this.phase > 3 ? 1 : -1, k = this.nk, j = NECK * 3; t1.copy(u).multiplyScalar(0.2).addScaledVector(r, 0.4 * sd).addScaledVector(f, 0.9).normalize();
+      for (const g of this.grips) if (g.kind === 'neck' && !g.loose && this.armLine(g)) { const a = t1.dot(AD); if (a > 0.3) t1.addScaledVector(AD, 0.3 - a).normalize(); }   // (your arm's in the way there: it comes down beside it)
       if (u.y > 0.2 && this.cv.lengthSq() < 2) this.pd(HEAD, X[j] + t1.x * k, X[j + 1] + t1.y * k, X[j + 2] + t1.z * k, 11, 45, V[j], V[j + 1], V[j + 2]);
     }
     this.apply(h, 0);
@@ -743,6 +847,10 @@ export class Muscle {
     const t = this.d.time, str = this.str(), k = 0.5 + 0.5 * Math.max(0, this.strug); this.sup = 0; this.t += h;
     this.uw.copy(this.u); this.uw.y += 0.6; this.fw.copy(this.f); this.trunk(5, 12 * str);
     for (let sd = 0; sd < 2; sd++) { const p = t * 8.5 + sd * 2.9; this.legB(sd, 0.1, 0.68 + 0.1 * Math.sin(p), 0.1 + 0.3 * k * Math.cos(p), 10, (16 + 34 * k) * str); }
+    // they hang from the hand: it steadies them, so the kicking rocks them about but doesn't set them swinging or spinning
+    const X = this.X, V = this.V, E = this.E; let gv = null, tw = 0; for (const g of this.grips) if (!g.loose && !g.leg) { gv = g.h.vel; if (g.kind === 'neck' || g.kind === 'head') { const q = g.wax ? Math.atan2(g.wax.x, g.wax.z) : 0; g.yr ??= angle(this.yaw - q); tw = clamp(16 * angle(q + g.yr - Math.atan2(this.f.x, this.f.z)), -10, 10); } break; }   // (tw: by the throat they face the way you hold them: turn your hand and they turn)
+    if (gv) { const c = this.c, cv = this.cv, f = this.f, w = (tw ? 6 : 2.5) * ((V[LSH * 3 + 3] - V[LSH * 3]) * f.x + (V[LSH * 3 + 5] - V[LSH * 3 + 2]) * f.z) / (0.36 * this.s) + tw;   // (w: against how fast they're turning)
+      for (let i = 0; i < N; i++) { const j = i * 3; E[j] -= 2.4 * (cv.x - gv.x) - w * (X[j + 2] - c.z); E[j + 2] -= 2.4 * (cv.z - gv.z) + w * (X[j] - c.x); } }
     this.clutchAt(h, this.ga, 9); this.head(1, 0.1, 8, 20); this.apply(h, 0);
   }
   // by the ankle: hopping after it, then off their feet and dragged
@@ -770,7 +878,7 @@ export class Muscle {
   struggle(h) {
     if ((this.strugT -= h) <= 0) { const go = this.strug <= 0; this.strug = go ? 1 : 0; this.strugT = go ? 0.35 + Math.random() * 0.5 : 0.5 + Math.random() * 1.3 + (1 - this.str()) * 2; const a = Math.random() * 6.28; this.strugX = Math.cos(a); this.strugZ = Math.sin(a); }
     if (!this.strug) return;
-    const k = this.str() * (0.5 + 0.5 * Math.sin(this.d.time * 17)), a = 7 * k, flat = this.mode === 'lie';
+    const k = this.str() * (0.5 + 0.5 * Math.sin(this.d.time * 17)), a = (this.mode === 'hang' ? 3 : 7) * k, flat = this.mode === 'lie';
     for (const i of [NECK, CHEST, LSH, LSH + 1]) { const j = i * 3; this.E[j] += this.strugX * a; this.E[j + 2] += this.strugZ * a; if (flat) this.E[j + 1] += 17 * k; }   // (pinned down: shoving up off the floor)
     if (flat) { this.E[PEL * 3 + 1] += 9 * k; this.E[HEAD * 3] += this.strugZ * 14 * k; this.E[HEAD * 3 + 2] -= this.strugX * 14 * k; }
   }
@@ -787,12 +895,12 @@ export class Muscle {
         const c = clamp((this.choking - 0.45) * 2.2, 0, 1), tug = this.strug ? 0.03 * Math.sin(d.time * 21 + sd * 2) * (1 - c) : 0, o = (sd ? 1 : -1) * 0.062 * s, r = this.r, q = g.wrist ?? w; if (c >= 1) continue;
         if (g.wax) {   // a real wrist to get hold of: one hand on it and the other a bit further up the arm, each coming at it from their own elbow
           const C = this.claw[sd] ??= { q: new V3(), u: new V3(), p: new V3(), on: 0, near: 9, free: 0, e: null }; C.seen = d.time; C.q.copy(g.wrist).addScaledVector(g.wax, sd === (g.h.side === 'left' ? 0 : 1) ? 0.032 : 0.115);
-          const e = (LSH + sd) * 3; t1.set(X[e] + r.x * o * 0.6, X[e + 1] - 0.34 * s, X[e + 2] + r.z * o * 0.6).sub(C.q); t1.addScaledVector(g.wax, -t1.dot(g.wax)); if (t1.lengthSq() < 1e-5) t1.set(r.x * o, -0.1, r.z * o); t1.normalize();
+          const air = this.mode === 'hang', e = (LSH + sd) * 3; t1.set(X[e] + r.x * o * 0.6, X[e + 1] - 0.34 * s, X[e + 2] + r.z * o * 0.6).sub(C.q); t1.addScaledVector(g.wax, -t1.dot(g.wax)); if (t1.lengthSq() < 1e-5) t1.set(r.x * o, -0.1, r.z * o); t1.normalize();
           if (C.on || C.near < 9) C.u.lerp(t1, 0.12).normalize(); else C.u.copy(t1); C.u.addScaledVector(g.wax, -C.u.dot(g.wax)).normalize();
           const ok = !(d.clutch && d.clutch.hand === NAMES[LHA + sd * 2]) && this.ok[LHA + sd * 2] === 1 && !d.vit.armsDead; C.p.copy(C.q).addScaledVector(C.u, GRIPD * s + 0.018); const H = (LHA + sd * 2) * 3; C.near = Math.hypot(X[H] - C.p.x, X[H + 1] - C.p.y, X[H + 2] - C.p.z);
           // got it: they hang on, until it's wrenched away or there's no strength left; now and then a hand comes off and grabs again
-          if ((C.free -= h) > 0 || !ok || c > 0.8) C.on = 0; else if (C.on) { if (C.near > 0.11 || (this.strug && Math.random() < h * 0.22)) { C.on = 0; C.free = 0.15 + Math.random() * 0.3; } } else if (C.near < 0.06) C.on = 1;
-          C.w = 0.16 * (1 - c); const lift = C.on ? 0 : 1; this.arm(sd, C.p.x + C.u.x * 0.03 * lift, C.p.y + (C.on ? tug * 0.6 : 0) - 0.3 * c * s, C.p.z + C.u.z * 0.03 * lift, 15, (C.on ? 22 : 70) * (1 - c)); continue;
+          if ((C.free -= h) > 0 || !ok || c > 0.8) C.on = 0; else if (C.on) { if (C.near > (air && C.free < -0.25 ? 0.032 : 0.11) || (this.strug && Math.random() < h * 0.22)) { C.on = 0; C.free = 0.15 + Math.random() * 0.3; } } else if (C.near < (air ? 0.045 : 0.06)) { C.on = 1; C.free = 0; }
+          C.w = (air ? 0.024 : 0.16) * (1 - c); const lift = C.on ? 0 : 1; this.arm(sd, C.p.x + C.u.x * 0.03 * lift, C.p.y + (C.on ? tug * 0.6 : 0) - (air && C.on ? 0 : 0.3 * c * s), C.p.z + C.u.z * 0.03 * lift, 15, (C.on && !air ? 22 : air ? 60 : 70) * (1 - c)); continue;
         }
         this.arm(sd, q.x + r.x * o, q.y - (0.03 + 0.3 * c) * s + tug, q.z + r.z * o, 14, 62 * (1 - c));
       }
@@ -873,12 +981,12 @@ export function after(d, h) {
     // and one on the face keeps the face turned to it: pulled down onto all fours their chin stays up, as far as a neck goes
     else if (g.face && !g.loose && !d.split) { t1.copy(g.face).applyQuaternion(g.h.quat).applyQuaternion(q1.copy(d.neckMesh.quaternion).invert()); const a = Math.atan2(Math.hypot(t1.x, t1.y), t1.z); if (a > 0.06) { t2.set(-t1.y, t1.x, 0).normalize(); if (m.tip < 0.12) m.tipAxis.copy(t2); else if (m.tipAxis.dot(t2) > -0.5) m.tipAxis.lerp(t2, 0.12).normalize(); tip = m.tipAxis.dot(t2) > -0.5 ? Math.min(a, 0.95) / 0.38 : 0; } if (tip > 0) { m.tip += (tip - m.tip) * Math.min(1, h * 9); tip = m.tip; } break; }
   m.tip += (tip - m.tip) * Math.min(1, h * (tip ? 16 : 5));
-  m.read(h); m.landings(h);
+  m.read(h); m.landings(h); if (m.chair) m.chairBack(); if (m.grips.length && !d.split) m.clearArm();
   if (!d.split) m.joints(h);
   for (const g of m.grips) m.follow(g, h);
   const on = m.grips.find(g => !g.loose); d.heldBy = on ? on.h : null;
   if (m.by) m.bowl();
-  if (!m.alive || d.split) { if (m.mode !== null && !m.grips.length) { m.limpT += h; if (m.limpT > 4) m.by = false; } m.mode = m.mode === null ? null : 'fall'; m.how = 'limp'; m.sup = 0; if (on && !d.split) m.dangle(h); m.save(h); return false; }
+  if (!m.alive || d.split) { if (m.mode === 'sat') m.slump = true; if (m.mode !== null && !m.grips.length) { m.limpT += h; if (m.limpT > 4) m.by = false; } m.mode = m.mode === null ? null : 'fall'; m.how = 'limp'; m.sup = 0; if (on && !d.split) m.dangle(h); m.save(h); return false; }
   m.limpT = 0;
   if (!on) return false;
   const dying = d.state === 'dying', st = d.state; m.held(h); if (dying) d.state = 'dying'; else if (st === 'crawl') d.state = 'crawl';
@@ -898,7 +1006,7 @@ export function shove(d, dx, dz, power, o = {}) {
   if (!d.alive || !(power > 0) || d.state === 'out' || d.tased > 0) return false;
   const L = Math.hypot(dx, dz); if (L < 1e-6) return false; dx /= L; dz /= L;
   const m = of(d), h = d.world.dt, k = power / massOf(d) * 0.62;
-  if (d.seated && d.state === 'stand' && m.mode === null) { if (power < 1.2) return false; topple(d, dx * k, dz * k); return true; }
+  if (d.seated && d.state === 'stand' && (m.mode === null || m.mode === 'sat')) { if (power < 1.2) return false; topple(d, dx * k, dz * k); return true; }
   if (d.state === 'stand' && m.mode === null) { m.read(h); m.start('stand'); }
   const low = o.low ?? 0;
   for (let i = 0; i < N; i++) { const p = d.p[NAMES[i]]; if (p.detached || p.gone || p.pinned || i >= LKN) continue; const f = i === PEL || i === LHIP || i === LHIP + 1 ? 0.8 + low * 0.5 : 1.12 - low * 0.5; p.prev.x -= dx * k * f * h; p.prev.z -= dz * k * f * h; }
@@ -910,7 +1018,7 @@ export function shove(d, dx, dz, power, o = {}) {
 // over they go, with the speed they were hit at
 export function topple(d, vx, vz, secs, how = 'over') {
   if (!d.alive || d.state === 'crawl' || d.state === 'out') return;
-  const m = of(d), h = d.world.dt, sp = Math.hypot(vx, vz), k = sp > 0.01 ? Math.min(3.2, sp) / sp * 0.75 : 0;
+  const m = of(d), h = d.world.dt, sp = Math.hypot(vx, vz), k = (m.chair = false, sp > 0.01) ? Math.min(3.2, sp) / sp * 0.75 : 0;
   m.read(h);
   for (let i = 0; i < LKN; i++) { const p = d.p[NAMES[i]]; if (p.detached || p.gone || p.pinned) continue; const f = k * (i === PEL || i === LHIP || i === LHIP + 1 ? 0.6 : 1.1); p.prev.x -= vx * f * h; p.prev.z -= vz * f * h; }
   for (let i = LFT; i < N; i += 2) { const p = d.p[NAMES[i]]; if (!p.detached && !p.pinned) p.prev.copy(p.pos); }
@@ -950,7 +1058,11 @@ export function look(o, dir, people, far) {
   let best = far, got = null; const e = t3.copy(o).addScaledVector(dir, far).clone();
   for (const d of people) {
     if (d.gone || d.asleep) continue; const r = d.raycast(o, e); if (!r) continue;
-    const t = Math.max(0.1, r.s * far - 0.1), p = o.clone().addScaledVector(dir, t), n = near(d, p, 0.3); if (n && t < best) { best = t; got = { ...n, at: n.at.clone(), n: n.n.clone(), far: t }; }
+    let t = Math.max(0.1, r.s * far - 0.1); const p = o.clone().addScaledVector(dir, t);
+    if (!d.headGone && !d.bone.head.severed) {   // looking straight at the throat: it's the throat you get, not the chin above it
+      const N9 = d.p.neck.pos; t2.copy(N9).lerp(d.p.head.pos, 0.4); if (segSeg(o, e, N9, t2) < (0.058 * d.s) ** 2) { const a = (N9.x - o.x) * dir.x + (N9.y - o.y) * dir.y + (N9.z - o.z) * dir.z - 0.07 * d.s; if (a > t && a < t + 0.2) { t = a; p.copy(o).addScaledVector(dir, t); } }
+    }
+    const n = near(d, p, 0.3); if (n && t < best) { best = t; got = { ...n, at: n.at.clone(), n: n.n.clone(), far: t }; }
   }
   return got;
 }
@@ -978,7 +1090,7 @@ export function grab(h, f) {
   }
   g.ax.copy(t1); g.hoff.copy(f.at).sub(h.pos); if (!h.ctrl) g.hoff.set(0, 0, 0); g.hoff.applyQuaternion(q1.copy(h.quat).invert());
   m.grips.push(g); m.brace = 1; m.read(w.dt);
-  if (!g.loose) { d.heldBy = h; if (d.alive && d.state === 'stand' && m.mode === null && m.alive) m.start('stand'); m.strugT = 0.5; m.strug = 0; }
+  if (!g.loose) { d.heldBy = h; if (d.alive && d.state === 'stand' && m.mode === null && m.alive) { m.start('stand'); if (m.onSeat()) { m.mode = 'sat'; m.hn = -1; m.rise = m.upT = m.lean = 0; m.s0x = m.sx; m.s0z = m.sz; m.gy0 = m.gy; m.cy = m.yaw; m.chair = m.seatAt(m.sx, m.gy + m.sy, m.sz, 1.1); } } m.strugT = 0.5; m.strug = 0; }
   return g;
 }
 const axis = (g, o) => { o.set(0, 0, 0); for (const [p, w] of g.W) o.addScaledVector(p.pos, w); return o; };
@@ -1001,7 +1113,7 @@ Muscle.prototype.follow = function (g, h) {
   if (!g.loose && this.alive && this.sup > 0.3 && !g.arm) { if (lag > 0.05) g.brace = Math.max(0, g.brace - h * 2.6 / (0.4 + 0.6 * this.str())); else g.brace = Math.min(1, g.brace + h * 0.5); k *= 1 - 0.72 * g.brace * this.str(); }
   if (this.grips.length > 1) { const o = this.grips[0] === g ? this.grips[1] : this.grips[0]; t2.copy(o.hoff).applyQuaternion(o.h.quat).add(o.h.pos); const far = t1.distanceTo(t2) - axisGap(g, o); if (far > 0.05) k = Math.max(k, 0.85); }
   g.tgt.lerp(t1, Math.pow(k, 1) * clamp(h * 90, 0.2, 1));
-  if (g.mesh) t2.copy(g.off).applyQuaternion(g.mesh.quaternion); else t2.set(0, 0, 0);
+  if (g.mesh) { t2.copy(g.off).applyQuaternion(g.mesh.quaternion); g.oy ??= t2.y; if (this.mode === 'sat' && g.kind === 'trunk') t2.y = g.oy; } else t2.set(0, 0, 0);   // (sat: a fist on the shirt doesn't lever them over backwards)
   g.ax.copy(g.tgt).sub(t2); g.lag = lag;
 };
 const axisGap = (a, b) => axis(a, t3).distanceTo(b.wp);
@@ -1042,6 +1154,7 @@ export function release(h, g, throwV = null) {
   if (up && (sp < 3.4 || g.arm)) { if (hs > 0.5) { m.lost = 0; shove(d, v.x, v.z, hs * (g.arm ? 0.55 : 0.95)); } return sp; }   // shoved away
   if (sp < 1.1) {
     if (!alive) return sp;
+    if (m.mode === 'sat') { m.rest = 0.5 + Math.random() * 0.6; return sp; }
     if (m.mode === 'kneel') { d.state = 'down'; m.rest = 0.5 + Math.random() * 0.8 + m.daze; d.state = 'stand'; return sp; }
     if (m.mode === 'hang' || m.mode === 'fall') { m.fall(v.x, v.z, 'over'); d.state = 'down'; d.downT = Math.max(d.downT, 1.2); }
     return sp;

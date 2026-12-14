@@ -5,7 +5,8 @@
 // peeled off a tin), and its materials leave the torn places out. So wounds that meet join up, and nothing about the
 // part's own shape changes. What's underneath is one mesh, made the first time that part opens. Nothing runs between blows.
 import * as THREE from '../vendor/three.module.js';
-import { tornMat, SHEEN, NOISE_GLSL, HOLE_GLSL, Soak, longBone, vertebraGeos } from './insides.js?v=62';
+import { tornMat, SHEEN, NOISE_GLSL, HOLE_GLSL, Soak, longBone, vertebraGeos } from './insides.js?v=63';
+import { later } from './blood.js?v=63';
 
 const V3 = THREE.Vector3, NU = 64, NV = 64, N = NU * NV, TAU = Math.PI * 2, TOP = 1.6;
 const a = new V3(), b = new V3(), c = new V3(), n0 = new V3(), n1 = new V3(), q0 = new THREE.Quaternion();
@@ -13,7 +14,7 @@ const rnd = (lo, hi) => lo + (hi - lo) * Math.random(), sm = (e0, e1, x) => { co
 
 // ---------------------------------------------------------------- where the surface is
 // how far out a shape goes at each height and each way round its own y axis
-const kept = new WeakMap(), keep = (geo, k, make) => { let m = kept.get(geo); if (!m) kept.set(geo, m = new Map()); if (!m.has(k)) m.set(k, make()); return m.get(k); }, also = extra => extra.map(e => e[0].uuid + e[1].toFixed(3)).join();
+const kept = new WeakMap(), keep = (geo, k, make) => { let m = kept.get(geo); if (!m) { kept.set(geo, m = new Map()); geo.addEventListener('dispose', () => { for (const g of m.values()) if (g?.isBufferGeometry) g.dispose(); }); }   /* [mem] what was made from a shape goes when it does */ if (!m.has(k)) m.set(k, make()); return m.get(k); }, also = extra => extra.map(e => e[0].uuid + e[1].toFixed(3)).join();
 const table = (geo, extra) => keep(geo, 'T' + also(extra), () => makeTable(geo, extra));
 function makeTable(geo, extra) {
   const list = [[geo, 0, 1], ...extra]; let y0 = 9, y1 = -9;
@@ -110,21 +111,23 @@ vec4 dmgAt(vec3 p) { return texture2D(uDmg, vec2(atan(p.x, p.z) * 0.1591549 + 0.
 // goes on the end of a part's own material (see Soak). Cloth tears first and shows the skin, then the skin goes.
 const SKIN = /* glsl */`
 {
+  const mat3 TN = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60); float hw = 0.0;
 #ifdef INTRUNK
-  { vec3 tk = vTrunk; float tv = clamp((tk.y + 0.30) / 0.60, 0.0, 0.999) * 11.0; int ti = int(tv); vec2 tr = mix(uTrunkR[ti], uTrunkR[ti + 1], fract(tv)); if (abs(tk.y) < 0.295 && dot(tk.xz / tr, tk.xz / tr) < 1.0) discard; }
+  if (uInTrunk > 0.5) { vec3 tk = vTrunk; float tv = clamp((tk.y + 0.30) / 0.60, 0.0, 0.999) * 11.0; int ti = int(tv); vec2 tr = mix(uTrunkR[ti], uTrunkR[ti + 1], fract(tv)); if (abs(tk.y) < 0.295 && dot(tk.xz / tr, tk.xz / tr) < 1.0) discard; }
 #endif
   vec4 dm = dmgAt(vSoak); float fo = fingerOff(vSoak); if (fo > 0.0016 * sin(vSoak.x * 900.0) && uHand.z > 0.5) { if (uHand.z > 0.5 && fo > -0.5) discard; }
 #ifdef HOLES
-  { float hh = holeAt(vSoak, 1.0); dm.y = max(dm.y, 1.05 * smoothstep(0.020, 0.003, hh)); dm.w = max(dm.w, 1.4 * smoothstep(0.052, 0.014, hh)); }   // the shirt's torn back from a hole, never left hanging over it
+  { float hh = holeAt(vSoak, 1.0); dm.y = max(dm.y, 1.05 * smoothstep(0.020, 0.003, hh)); hw = 1.4 * smoothstep(0.052, 0.014, hh); dm.w = max(dm.w, hw); }   // the shirt's torn back from a hole, never left hanging over it
 #endif
   if (fo > -0.02) { dm.y = max(dm.y, 0.24 + 0.5 * smoothstep(-0.014, 0.0, fo)); dm.x = 1.2; }
   if (dm.x + dm.y + dm.w > 0.04) {
     vec3 fq = vSoak + 50.0;
-    float f1 = sN(fq * 38.0), f2 = sN(fq * 110.0), f3 = sN(fq * 330.0), fn = 0.5 * f1 + 0.32 * f2 + 0.18 * f3, t = dm.y, bare = 1.0;
+    vec3 fr = TN * fq, fs = TN * fr; float f1 = sN(fr * 34.0), f0 = sN(fs * 19.0); fs += (vec3(f1, f0, f1 + f0 - 0.5) - 0.5) * 0.012; float f2 = sN(fs * 104.0), f3 = sN((TN * fs) * 317.0), fn = 0.5 * f1 + 0.32 * f2 + 0.18 * f3, t = dm.y, bare = 1.0;
   #if BURN_KIND == 0
     // it rips along the weave, up and down, and leaves loose threads
-    float thr = sN(fq * vec3(760.0, 40.0, 760.0)), cl = dm.w - 0.62 + 0.30 * (f1 - 0.5) + 0.42 * (sN(fq * vec3(190.0, 22.0, 190.0)) - 0.5) + 0.17 * (thr - 0.5) * smoothstep(0.2, 0.6, dm.w); bare = step(0.0, cl);
-    if (cl > 0.0) { vec3 under = uSkin * (0.86 + 0.24 * f2), smear = vec3(0.15, 0.007, 0.007) * (0.7 + 0.6 * f2); diffuseColor.rgb = mix(under, smear, smoothstep(0.33, 0.66, 0.50 * f1 + 0.36 * sN(fq * vec3(84.0, 46.0, 84.0)) + 0.14 * f2 + 0.09 + 0.20 * smoothstep(0.05, 0.5, t)) * 0.95) * mix(0.16, 1.0, smoothstep(0.0, 0.16, cl)); soakWet = 0.25 * f2; burnH = -0.0026; }
+    { float fw = sN(fr * 23.0 + 31.0); dm.w = max(hw, dmgAt(vSoak + vec3(f0 - 0.5, (fw - 0.5) * 1.8, f0 + fw - 1.0) * 0.050).w); }
+    float thr = sN(fq * vec3(760.0, 40.0, 760.0)), cl = dm.w - 0.62 + 0.30 * (f1 - 0.5) + 0.32 * (sN(fq * vec3(190.0, 22.0, 190.0)) - 0.5) + 0.17 * (thr - 0.5) * smoothstep(0.2, 0.6, dm.w); bare = step(0.0, cl);
+    if (cl > 0.0) { float fb = 0.34 * f1 + 0.30 * sN(fs * 61.0 + 13.0) + 0.22 * f2 + 0.14 * f3 + 0.05 + 0.17 * smoothstep(0.05, 0.6, t), film = smoothstep(0.27, 0.64, fb), thick = smoothstep(0.49, 0.67, fb); vec3 under = uSkin * (0.92 + 0.12 * f3) * mix(vec3(1.0), vec3(0.88, 0.56, 0.52), smoothstep(0.15, 0.9, 0.6 * f0 + 0.7 * t)); under = mix(under, uSkin * vec3(0.46, 0.050, 0.045) + vec3(0.025, 0.0, 0.0), film * 0.88); diffuseColor.rgb = mix(under, vec3(0.105, 0.0040, 0.0048) * (0.75 + 0.5 * f3), thick * 0.92) * mix(0.16, 1.0, smoothstep(0.0, 0.16, cl)); soakWet = 0.10 * film + 0.45 * thick * f2; burnH = -0.0026; }
     else { float ed = smoothstep(-0.10, 0.0, cl); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.003, 0.004) + 0.35 * diffuseColor.rgb * thr, ed * 0.85); }
   #endif
   #if BURN_KIND == 0
@@ -193,7 +196,8 @@ if (meatH > 0.0) { vec3 bX = dFdx(-vViewPosition), bY = dFdy(-vViewPosition), r1
 }
 
 // ---------------------------------------------------------------- skin torn back round a wound
-const tC = new THREE.Color(), key3 = (x, y, z) => Math.round(x * 2e4) + ',' + Math.round(y * 2e4) + ',' + Math.round(z * 2e4);
+const SI = new Uint16Array(N), SD = new Float32Array(N), SX = new Float32Array(N), SY = new Float32Array(N), RAG = new Float32Array(256);   // (what step() found near the wound)
+const tC = new THREE.Color(), key3 = (x, y, z) => ((Math.round(x * 2e4) + 65536) * 131072 + Math.round(y * 2e4) + 65536) * 131072 + Math.round(z * 2e4) + 65536;
 // Tongues of skin with some thickness to them: most rolled back on themselves, raw side out; a few still hanging over
 // the hole. put(across, along, p, n): the point on the surface that far from the middle, and which way is out there.
 // rx, ry: how big the hole is each way.
@@ -238,14 +242,31 @@ export class Flesh {
   }
   _wire() {
     this.data = new Uint8Array(N * 4); const t = this.tex = new THREE.DataTexture(this.data, NU, NV, THREE.RGBAFormat); t.wrapS = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-    this.at = new THREE.Vector4(this.dy, 1 / this.T.H, -this.T.y0 / this.T.H, 0); this.uniforms = { uDmg: { value: t }, uDmgR: { value: this.at }, uSkin: { value: new THREE.Color(this.d.skin) }, uFing: { value: this.fing = new THREE.Vector4(9, 9, 9, 9) }, uHand: { value: this.hand = new THREE.Vector4(0, 1, 0, 0) }, uTrunkInv: { value: this.d.soaks.get(this.d.torsoMesh).inv }, uTrunkR: { value: outline(this.d.torsoMesh.geometry) } };
+    this.at = new THREE.Vector4(this.dy, 1 / this.T.H, -this.T.y0 / this.T.H, 0); this.uniforms = { uDmg: { value: t }, uDmgR: { value: this.at }, uSkin: { value: new THREE.Color(this.d.skin) }, uFing: { value: this.fing = new THREE.Vector4(9, 9, 9, 9) }, uHand: { value: this.hand = new THREE.Vector4(0, 1, 0, 0) }, uInTrunk: this.inT = { value: 0 }, uTrunkInv: { value: this.d.soaks.get(this.d.torsoMesh).inv }, uTrunkR: { value: outline(this.d.torsoMesh.geometry) } };
     { const h = this.extra.find(e => e[3] === 'hand'); if (h) this.hand.set(h[1], h[2], 1, 0); }
     const k = this.soak; k.flesh = this; for (const m of new Set(k.mats)) k.attach(m, m.defines?.BURN_KIND ?? 0); k.mats = [...new Set(k.mats)];
   }
   // a finger (or more) gone
+  // [gore2] the small bones of a hand or foot crushed: snapped in several places, driven into each other and pushed sideways
+  pulp() { if (this.crushed) return; this.crushed = 1 + Math.random() * 50; if (this.under) { const o = this.under; this.under = null; o.removeFromParent(); this.ownUnder?.dispose(); this.ownUnder = null; this._under(); } }
+  _pulped(g0) {
+    const e = this.extra[0]; if (!e) return g0; const g = this.ownUnder = g0.index ? g0.toNonIndexed() : g0.clone(), P = g.attributes.position, K = g.attributes.aK, s = e[2], foot = e[3] === 'foot', H = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + this.crushed) * 43758.5; return v - Math.floor(v) - 0.5; };
+    const step = foot ? 0.030 : 0.020, X = [0, 0, 0], Y = [0, 0, 0], Z = [0, 0, 0];
+    for (let t = 0; t < P.count; t += 3) {
+      for (let k = 0; k < 3; k++) { X[k] = P.getX(t + k) / s; Y[k] = (P.getY(t + k) - e[1]) / s; Z[k] = P.getZ(t + k) / s; }
+      if (Math.min(...Y) < 0.010) continue;   // (the arm or leg above it)
+      const my = (Math.min(...Y) + Math.max(...Y)) / 2, mz = (Math.min(...Z) + Math.max(...Z)) / 2, mx = (Math.min(...X) + Math.max(...X)) / 2;
+      if (K.getX(t) > 1.5) {   // a bit of bone: it moves and tilts as one piece
+        const f = foot ? Math.floor((mz + 0.1) / 0.03) : mz < -0.030 - 0.12 * Math.max(0, 0.05 - my) ? 4 : Math.max(0, Math.min(3, Math.floor((mz * Math.max(1, 0.092 / Math.max(0.03, my)) ** 0.8 + 0.0345) / 0.017))), n = Math.floor((my + step * 0.5 * H(f, 9)) / step), q = foot ? 0.6 : 1, k = Math.min(1, my / 0.045) * q, y0 = (n + 0.5) * step, tx = H(f + 3, n) * 1.5 * k, tz = H(f + 5, n) * 1.2 * k, ox = H(f, n) * 0.015 * k, oz = H(f + 7, n) * 0.013 * k, oy = (0.14 * y0 + (0.5 + H(f + 13, n)) * 0.008) * q;
+        for (let c = 0; c < 3; c++) { const dy = Y[c] - y0; X[c] += ox + tx * dy; Z[c] += oz + tz * dy; Y[c] -= oy; }
+      } else for (let c = 0; c < 3; c++) { const k = Math.min(1, Math.max(0, Y[c] - 0.012) / 0.03); X[c] = X[c] * (1 - 0.30 * k) + 0.006 * k * H(Math.round(Y[c] * 90), Math.round(Z[c] * 90)); Z[c] *= 1 + 0.14 * k; Y[c] *= 1 - 0.08 * k; }
+      for (let k = 0; k < 3; k++) P.setXYZ(t + k, X[k] * s, Y[k] * s + e[1], Z[k] * s);
+    }
+    P.needsUpdate = true; g.computeBoundingSphere(); return g;
+  }
   finger(n = 1) { const F = this.fing, k = ['x', 'y', 'z', 'w'].filter(q => F[q] > 1); let lost = 0; while (n-- > 0 && k.length) { F[k.splice(Math.floor(Math.random() * k.length), 1)[0]] = 0.093 + Math.random() ** 2 * 0.035; lost++; } if (lost && !this.under) this._under(); return lost; }
   // the trunk's been opened: don't draw the bit of this limb that's inside it
-  inTrunk() { if (this.inside) return; this.inside = true; const k = this.soak; for (const m of new Set(k.mats)) k.attach(m, m.defines?.BURN_KIND ?? 0); k.mats = [...new Set(k.mats)]; }
+  inTrunk() { if (this.inside) return; this.inside = true; this.inT.value = 1; }
   // the nearest remembered spot to p (in the part's own space)
   near(p) { const i = Math.floor((Math.atan2(p.x, p.z) / TAU + 0.5) * NU), j = Math.floor((p.y + this.dy - this.T.y0) / this.T.H * NV); return Math.max(0, Math.min(NV - 1, j)) * NU + ((i % NU) + NU) % NU; }
   // p put on the surface; o: which way is out there
@@ -273,14 +294,18 @@ export class Flesh {
   ragged_(ph, an) { return 1 + 0.17 * Math.sin(an * 2 + ph) + 0.13 * Math.sin(an * 3 + ph * 2.3) + 0.09 * Math.sin(an * 5 + ph * 4.1) + 0.05 * Math.sin(an * 9 + ph * 7.7); }
   // One step at a place. near: it's come from the part next door, so no flaps of its own
   step(stage, at, r, near = false) {
+    const small = stage < 3 && this.extra.length && at.y > (this.bone?.len ?? 1) * 0.48; if (small) r *= stage === 1 ? 0.45 : 0.70;   // (a hand's first split is a small one)
     const P = this.T.P, tear = this.tear, gone = this.gone, rip = this.rip, Y = at.y + this.dy, limb = this.kind === 'limb' && at.y < (this.bone?.len ?? 1) / 2, long = this.long = limb ? 0.54 : 0.78, old = this.patches.find(q => q.at.distanceTo(at) < r * 0.8), ph = old?.ph ?? rnd(0, 6), A0 = Math.atan2(at.x, at.z), ca = Math.cos(A0), sa = Math.sin(A0);
-    const each = (R, f) => { for (let i = 0; i < N; i++) { const k = i * 3, dx = P[k] - at.x, dy = (P[k + 1] - Y) * long, dz = P[k + 2] - at.z, d = Math.hypot(dx, dy, dz) / R; if (d < 4) { const g = this.ragged_(ph, Math.atan2(dy, dx * ca - dz * sa)); f(i, d / g, Math.hypot(dx, dz) / R / g, dy / R / g); } } }, wound = (i, d) => { tear[i] = Math.max(tear[i], d < 1 ? 1.35 : 1.35 * Math.exp(-(((d - 1) * 2.4) ** 2))); };
+    for (let i = 0; i < 256; i++) RAG[i] = this.ragged_(ph, (i + 0.5) / 40 - 3.15);
+    let n = 0; const reach = r * 5.2, r2 = reach * reach, row = this.T.H / NV, j0 = Math.max(0, Math.floor((Y - reach / long - this.T.y0) / row) - 1), j1 = Math.min(NV - 1, Math.ceil((Y + reach / long - this.T.y0) / row) + 1);
+    for (let i = j0 * NU, e = (j1 + 1) * NU; i < e; i++) { const k = i * 3, dx = P[k] - at.x, dy = (P[k + 1] - Y) * long, dz = P[k + 2] - at.z, h2 = dx * dx + dz * dz, d2 = h2 + dy * dy; if (d2 > r2) continue; const g = RAG[((Math.atan2(dy, dx * ca - dz * sa) + 3.15) * 40) | 0]; SI[n] = i; SD[n] = Math.sqrt(d2) / g; SX[n] = Math.sqrt(h2) / g; SY[n++] = dy / g; }
+    const each = (R, f) => { const m = 1 / R; for (let q = 0; q < n; q++) { const d = SD[q] * m; if (d < 4) f(SI[q], d, SX[q] * m, SY[q] * m); } }, wound = (i, d) => { tear[i] = Math.max(tear[i], d < 1 ? 1.35 : 1.35 * Math.exp(-(((d - 1) * 2.4) ** 2))); };
     // the cloth over it goes further than the skin does, up and down most of all
-    const cloth = (R, how) => each(R, (i, d, x, y) => { const e = Math.hypot(x * 0.90, y * 0.62); rip[i] = Math.max(rip[i], how * (e < 1 ? 1 : Math.exp(-(((e - 1) * 2.0) ** 2)))); });
+    const cloth = (R, how) => each(R, (i, d, x, y) => { const e = Math.sqrt(x * x * 0.81 + y * y * 0.3844); rip[i] = Math.max(rip[i], how * (e < 1 ? 1 : Math.exp(-(((e - 1) * 2.0) ** 2)))); });
     cloth(r * (stage === 1 ? 0.62 : stage < 3 ? 0.98 : stage === 3 ? 1.12 : 1.3), stage === 1 ? 0.92 : 1.4);
     if (stage === 1) each(r * 0.95, (i, d) => { tear[i] = Math.max(tear[i], 0.55 * Math.exp(-d * d)); });
     else if (stage === 2) each(r * rnd(0.72, 0.86), wound);
-    else { const R = r * (stage === 3 ? 1 : stage === 4 ? 1.16 : 1.4); each(R, (i, d, x, y) => { wound(i, d); const q = limb ? Math.hypot(x * 1.45, y * 0.96) : d; gone[i] = Math.max(gone[i], (stage === 3 ? 1.32 : 1.5) * Math.exp(-((q / 0.80) ** 4))); }); }
+    else { const R = r * (stage === 3 ? 1 : stage === 4 ? 1.16 : 1.4); each(R, (i, d, x, y) => { wound(i, d); const q = limb ? Math.sqrt(x * x * 2.1025 + y * y * 0.9216) : d; gone[i] = Math.max(gone[i], (stage === 3 ? 1.32 : 1.5) * Math.exp(-((q / 0.80) ** 4))); }); }
     each(r * 0.85, (i, d) => { if (d < 1) this.stage[i] = Math.max(this.stage[i], stage); });
     if (stage >= 3 && this.kind === 'limb') { n1.set(at.x, 0, at.z).normalize(); this.shift.copy(n1).multiplyScalar((this.bone?.r ?? 0.05) * 0.40); }
     this.most = Math.max(this.most, stage);
@@ -292,14 +317,15 @@ export class Flesh {
   stageAt(p) { return this.stage[this.near(p)]; }
   flush() {
     const D = this.data, k = 255 / TOP; let raw = 0;
-    for (let i = 0, j = 0; i < N; i++, j += 4) { const t = this.tear[i]; D[j] = Math.min(255, this.black[i] * k); D[j + 1] = Math.min(255, t * k); D[j + 2] = Math.min(255, this.gone[i] * k); D[j + 3] = Math.min(255, this.rip[i] * k); if (t > raw) raw = t; }
+    const { tear, black, gone, rip } = this; for (let i = 0, j = 0; i < N; i++, j += 4) { const t = tear[i], b = black[i] * k, u = t * k, g = gone[i] * k, w = rip[i] * k; D[j] = b > 255 ? 255 : b; D[j + 1] = u > 255 ? 255 : u; D[j + 2] = g > 255 ? 255 : g; D[j + 3] = w > 255 ? 255 : w; if (t > raw) raw = t; }
     this.tex.needsUpdate = true; this.raw = raw;
-    if (raw > 0.22 && !this.under) this._under();
-    if (this.ragged) { this.ragged = false; this._rags(); }
+    // (the shapes it needs can come a frame or two behind the blow: they're the slow part)
+    if (raw > 0.22 && !this.under && !this.due) { this.due = true; later(() => { this.due = false; if (!this.dead) this._under(); }); }
+    if (this.ragged && !this.sew) { this.sew = true; later(() => { this.sew = false; if (!this.dead && this.ragged) { this.ragged = false; this._rags(); } }); }
   }
   _under() { if (this.under) return;
     const b0 = this.bone, g = under(this.mesh, this.kind, b0?.name ?? '', b0?.len ?? 0.1 * this.d.s, b0?.r ?? 0.05, this.d.s, this.extra);
-    this.mat ??= meat(this); this.under = new THREE.Mesh(g, this.mat); this.under.userData.flesh = true; this.under.visible = !this.far && !this.shut; this.mesh.add(this.under); if (this.kind === 'trunk') this.d.vit?.look_();
+    this.mat ??= meat(this); this.under = new THREE.Mesh(this.crushed ? this._pulped(g) : g, this.mat); this.under.userData.flesh = true; this.under.visible = !this.far && !this.shut; this.mesh.add(this.under); if (this.kind === 'trunk') this.d.vit?.look_();
   }
   // the trunk's been opened up behind it: the muscle has to have the same holes
   rewire() { if (this.mat) { this.mat.dispose(); this.mat = meat(this); if (this.under) this.under.material = this.mat; } }
@@ -321,6 +347,7 @@ export class Flesh {
     const o = new Flesh(this.d, far, this.kind, farBone, this.extra.map(([g, y, s, k]) => [g, y - dn, s, k]));
     // (the other half keeps the whole limb's picture, read from further down it)
     o.T = this.T; for (const k of ['black', 'tear', 'gone', 'rip', 'hurt', 'stage']) o[k] = this[k].slice(); o.dy = this.dy + dn; o.at.set(o.dy, 1 / o.T.H, -o.T.y0 / o.T.H, 0); o.shift.copy(this.shift); o.most = this.most;
+    o.crushed = this.crushed; this.crushed = 0; this.ownUnder?.dispose(); this.ownUnder = null;
     o.fing.copy(this.fing); this.hand.z = 0; this.dy += uq; this.at.x = this.dy; this.extra = [];
     for (const q of this.patches) { const g = q.g; if (q.at.y > dn - (farBone.len ?? 0) / 2) { o.patches.push({ at: q.at.clone().setY(q.at.y - dn), r: q.r, long: q.long, ph: q.ph, deep: q.deep, g: null }); q.off = true; g?.dispose(); } else { q.at.y -= uq; g?.translate(0, -uq, 0); } }
     this.patches = this.patches.filter(q => !q.off);
@@ -332,5 +359,5 @@ export class Flesh {
     if (far !== this.far) { this.far = far; this.at.w = far ? 1 : 0; if (this.under) this.under.visible = !far && !this.shut; } if (this.rags) this.rags.visible = !this.shut && d2 < 30;
   }
   hide() { this.shut = true; if (this.under) this.under.visible = false; if (this.rags) this.rags.visible = false; }
-  dispose() { this.tex.dispose(); this.mat?.dispose(); this.rags?.geometry.dispose(); this.under?.removeFromParent(); this.rags?.removeFromParent(); for (const q of this.patches) q.g?.dispose(); if (this.soak.flesh === this) this.soak.flesh = null; }
+  dispose() { this.dead = true; this.tex.dispose(); this.ownUnder?.dispose(); this.mat?.dispose(); this.rags?.geometry.dispose(); this.under?.removeFromParent(); this.rags?.removeFromParent(); for (const q of this.patches) q.g?.dispose(); if (this.soak.flesh === this) this.soak.flesh = null; }
 }

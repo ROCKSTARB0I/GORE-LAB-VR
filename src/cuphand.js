@@ -4,7 +4,7 @@
 // everybody else the posed hand is baked once into a plain mesh (and a light one for further away), so a patron's hand
 // really is closed on the glass and costs nothing to keep there.
 import * as THREE from '../vendor/three.module.js';
-import * as AV from './avatar.js?v=62';
+import * as AV from './avatar.js?v=63';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, RIG = AV.RIG, CH0 = RIG.CHAINS;
 const UP = new V3(0, 1, 0), ONE = new V3(1, 1, 1);
@@ -33,19 +33,28 @@ export function fit(type, side) {
   const z = new V3(0, 0, 1).applyQuaternion(q); out.az = Math.atan2(z.x, z.z);
   fits.set(key, out); return out;
 }
-// ---- baked for the people in the room (right hands)
+// an open hand, for "no", "stop" and a wave
+const OPEN = { f: [[0.10, 0.12, 0.08, -0.07], [0.06, 0.10, 0.07, 0.0], [0.08, 0.13, 0.08, 0.05], [0.14, 0.18, 0.10, 0.12]], tq: RIG.thumbKeys.TH_LIFT.q.clone().slerp(RIG.thumbKeys.TH_RELAX.q, 0.45), t1: 0.08, t2: 0.12, cup: 0.04, swell: 0.4 };
+// the turn of a hand whose fingers point along f and whose palm faces n (world)
+export function openTurn(side, f, n, out) {
+  const A = t1.crossVectors(f, n), Fr = RIG.toRoot(t3.set(0, 0, -1), side, t4, 0), Nr = RIG.toRoot(t5.set(0, -1, 0), side, t6, 0), B = t2.crossVectors(Fr, Nr); tm.makeBasis(A, f, n); tm2.makeBasis(B, Fr, Nr).transpose(); return out.setFromRotationMatrix(tm.multiply(tm2));
+}
+const t3 = new V3(), t4 = new V3(), t5 = new V3(), t6 = new V3();
+// ---- baked for the people in the room
 const bakes = new Map();
 export const WRIST = new V3();   // where the wrist is on it (the baked mesh has it at the origin)
-export function baked(type, lite = false) {
-  const key = type + (lite ? 'l' : ''); if (bakes.has(key)) return bakes.get(key);
-  const F = fit(type, 'right'), hand = AV.buildHand('right', { forearm: false }), ud = hand.userData;
+// (side: 'left' for somebody's left hand. WRISTS has the wrist of each)
+export const WRISTS = { right: WRIST, left: new V3() };
+export function baked(type, lite = false, side = 'right') {
+  const key = type + (lite ? 'l' : '') + side; if (bakes.has(key)) return bakes.get(key);
+  const F = type === 'open' ? { J: OPEN } : fit(type, side), hand = AV.buildHand(side, { forearm: false }), ud = hand.userData, W = WRISTS[side];
   ud.poseJoints(F.J, 1); hand.position.set(0, 0, 0); hand.updateMatrixWorld(true);
-  WRIST.copy(ud.wristPoint);
-  const g = lite ? lump(F) : solid(ud.skinMesh);
-  g.translate(-WRIST.x, -WRIST.y, -WRIST.z); g.computeBoundingSphere();
+  W.copy(ud.wristPoint); WRISTS[side === 'left' ? 'right' : 'left'].set(-W.x, W.y, W.z);
+  const g = lite ? lump(F, side) : solid(ud.skinMesh, W);
+  g.translate(-W.x, -W.y, -W.z); g.computeBoundingSphere();
   ud.dispose?.(); bakes.set(key, g); return g;
 }
-function solid(mesh) {
+function solid(mesh, WRIST) {
   const G = mesh.geometry, n = G.attributes.position.count, I = G.index, v = new V3(), P = [], map = new Int32Array(n).fill(-1), pos = [], uv = [], idx = [], U = G.attributes.uv;
   for (let i = 0; i < n; i++) { mesh.getVertexPosition(i, v); v.applyMatrix4(mesh.matrixWorld); P.push(v.x, v.y, v.z); }
   const end = WRIST.z + 0.018;   // (the rest is inside their forearm)
@@ -62,12 +71,13 @@ function smoothSeams(g) {
   const s = new V3(), t = new V3(); for (const a of m.values()) if (a.length > 1) { s.set(0, 0, 0); for (const i of a) s.add(t.fromBufferAttribute(N, i)); s.normalize(); for (const i of a) N.setXYZ(i, s.x, s.y, s.z); }
 }
 // the same pose in a few rounded bars, for across the room
-function lump(F) {
+function lump(F, side) {
   RIG.fk(F.J); RIG.thumbFK(F.J);
   const parts = [], a = new V3(), b = new V3(), d = new V3(), q = new Q(), m = new M4(), CH = CH0;
-  const bar = (p0, p1, r) => { RIG.toRoot(p0, 'right', a); RIG.toRoot(p1, 'right', b); d.subVectors(b, a); const L = d.length(); const g = new THREE.CapsuleGeometry(r, L, 1, 5); q.setFromUnitVectors(UP, d.normalize()); g.applyMatrix4(m.compose(a.add(b).multiplyScalar(0.5), q, ONE)); parts.push(g); };
+  const bar = (p0, p1, r) => { RIG.toRoot(p0, side, a); RIG.toRoot(p1, side, b); d.subVectors(b, a); const L = d.length(); const g = new THREE.CapsuleGeometry(r, L, 1, 5); q.setFromUnitVectors(UP, d.normalize()); g.applyMatrix4(m.compose(a.add(b).multiplyScalar(0.5), q, ONE)); parts.push(g); };
   const wr = new V3(0.004, -0.002, 0.004);
   for (let c = 0; c < 5; c++) { const K = RIG.FK[c].map(p => p.clone()); for (let k = 0; k < 3; k++) bar(K[k], K[k + 1], (CH[c].r[k] + CH[c].r[k + 1]) / 2 * 0.95); bar(c < 4 ? new V3((c - 1.5) * -0.008, 0, 0.0).add(wr) : new V3(0.012, -0.004, 0.02), K[0], 0.0125); }
+  { const W = WRISTS[side], K = RIG.toRoot(RIG.FK[1][0].clone().add(RIG.FK[2][0]).multiplyScalar(0.5), side, new V3()).sub(W); d.copy(K); const L = d.length(), g = new THREE.CapsuleGeometry(0.0225, L * 0.5, 2, 7); q.setFromUnitVectors(UP, d.normalize()); g.applyMatrix4(m.compose(a.copy(W).addScaledVector(d, L * 0.22), q, ONE)); parts.push(g); }   // (and the wrist, into the arm)
   const pos = [], nor = [], uv = [], idx = [];
   for (const g of parts) { const o = pos.length / 3, P = g.attributes.position, N = g.attributes.normal; for (let i = 0; i < P.count; i++) { pos.push(P.getX(i), P.getY(i), P.getZ(i)); nor.push(N.getX(i), N.getY(i), N.getZ(i)); uv.push(0.5, 0.5); } for (let i = 0; i < g.index.count; i++) idx.push(o + g.index.getX(i)); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;

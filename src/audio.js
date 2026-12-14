@@ -1,7 +1,7 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=62';
-import * as GF from './gunfx.js?v=62';   // gunshots and explosions
+import { buffers, warm } from './sfxgen.js?v=63';
+import * as GF from './gunfx.js?v=63';   // gunshots and explosions
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -1103,3 +1103,5 @@ sfx.deerFall = (pos, vol = 1) => {   // a heavy body going down in the leaves
   burst(pos, 0.3, 0.16 * vol, 2600, 'bandpass', 1200, 0.7, 0.02);
   burst(pos, 0.2, 0.3 * vol, 120, 'lowpass', 50, 1, 0.22);
 };
+// [gore2] the tap that started the game already made somewhere to play sounds: have them made while the rest of it loads
+if (globalThis.__boot?.ac) { warm(globalThis.__boot.ac); GF.warm(globalThis.__boot.ac.sampleRate, 'room'); }

@@ -593,13 +593,13 @@ void recipe(vec2 uv, out T t, out float alpha) {
   float d = 1.0, l = length(p); vec2 dir = p / max(l, 0.001);
   float edge = 0.05 * (vn(p * 7.0 + sd) - 0.5) + 0.02 * (vn(p * 19.0 + sd) - 0.5);
   if (k < 3.5) {
-    // scalloped, with short fine spines and a few beads thrown clear
-    float sp = pow(vn(dir * 8.0 + sd), 5.0) * 0.34 + pow(vn(dir * 17.0 + sd), 3.0) * 0.10;
-    d = l - 0.34 - sp - 0.10 * (vn(dir * 1.7 + sd) - 0.5) + edge;
+    // round, its edge only just scalloped, and a few beads thrown clear
+    float sp = pow(vn(dir * 9.0 + sd), 3.0) * 0.045 + pow(vn(dir * 19.0 + sd), 3.0) * 0.030;
+    d = l - 0.46 - sp - 0.09 * (vn(dir * 1.3 + sd) - 0.5) + edge * 0.5;
   } else if (k < 5.5) {
     // several that hit together
     vec2 q = p + 0.22 * vec2(vn(p * 2.4 + sd) - 0.5, vn(p * 2.4 + sd + 9.0) - 0.5);
-    d = length(q) - 0.36 - 0.34 * pow(vn(dir * 4.5 + sd), 2.5) - 0.24 * pow(vn(dir * 11.0 + sd), 4.0);
+    d = length(q) - 0.40 - 0.10 * (vn(dir * 1.9 + sd) - 0.5) - 0.06 * pow(vn(dir * 9.0 + sd), 3.0);
     for (int i = 0; i < 5; i++) { float f = float(i); vec2 c = (h22(vec2(f, k)) - 0.5) * 1.15; d = min(d, length(q - c) - 0.05 - 0.15 * h21(vec2(f, k + 3.0))); }
     d += edge;
   } else if (k < 7.5) {
@@ -855,13 +855,13 @@ void recipe(vec2 uv, out T t, out float alpha) {
   float a = uv.x * 2.0 * PI; vec3 p = vec3(cos(a) * 2.7, uv.y * uSize.y, sin(a) * 2.7);
   float f = fbm3(p * 0.7), g = fbm3(p * 2.2 + 5.0);
   float ring = sin(p.y * 4.2 + 3.5 * f + 0.6 * cos(a)), vs = max(vein(fbm3(p * 0.8 + 3.0), 0.05), 0.7 * vein(fbm3(p * 1.9 + 9.0), 0.06));
-  t = T(mix(vec3(0.46, 0.17, 0.18), vec3(0.80, 0.50, 0.45), 0.45 * f + 0.30 * g + 0.12 + 0.20 * ring), 0.13 * ring + 0.05 * g + 0.06 * vs);
+  t = T(mix(vec3(0.46, 0.17, 0.18), vec3(0.80, 0.50, 0.45), 0.55 * f + 0.34 * g + 0.10 + 0.07 * ring), 0.13 * ring + 0.05 * g + 0.06 * vs);
   t.c = mix(t.c, vec3(0.46, 0.03, 0.08), vs * 0.85);
   // the strip of fat where it was attached
   float fat = smoothstep(0.92, 1.12, cos(a) + 0.7 * (f - 0.5)); vec3 v = vor3(p * 2.4);
   t.c = mix(t.c, mix(vec3(0.52, 0.20, 0.12), vec3(0.80, 0.60, 0.34), smoothstep(0.0, 0.22, v.y)), fat * 0.85);
   t.h += fat * 0.14 * smoothstep(0.0, 0.4, v.y);
-  float bl = fbm3(p * 0.55 + 21.0) * 0.75 + 0.25 * fbm3(p * 2.6); t.c = mix(t.c, vec3(0.34, 0.012, 0.020), (0.22 + 0.78 * smoothstep(0.2, -0.8, ring)) * smoothstep(0.40, 0.72, bl) * 0.80); t.h += 0.010 * smoothstep(0.46, 0.66, bl);
+  float bl = fbm3(p * 0.55 + 21.0) * 0.75 + 0.25 * fbm3(p * 2.6); t.c = mix(t.c, vec3(0.34, 0.012, 0.020), (0.62 + 0.38 * smoothstep(0.2, -0.8, ring)) * smoothstep(0.42, 0.70, bl) * 0.80); t.h += 0.010 * smoothstep(0.46, 0.66, bl);
 }`,
 
   // Loose chunks. Pale, because each chunk is tinted as meat, skin, bone or brain; blood sits in the creases.
@@ -1006,6 +1006,7 @@ export const rawBoneMat = wet(picture('rawbone', 128, 256, 6, 12, 0, 4));
 export const organMats = Object.fromEntries(['liver', 'stomach', 'kidney', 'heart', 'lung'].map((k, i) => [k, wet(picture('organ', 512, 256, 31, 15.5, i, i), { color: 0x8c5a58, emissiveIntensity: 0.02 })]));
 export const coreMat = wet(picture('organ', 512, 256, 62, 31, 5, 3));
 export const gutMat = wet(picture('gut', 128, 1024, 17, 100), { color: 0xc49a94, emissiveIntensity: 0.04 });
+for (const k of ['map', 'bumpMap', 'emissiveMap', 'specularMap']) if (gutMat[k]) { gutMat[k].wrapT = THREE.MirroredRepeatWrapping; gutMat[k].needsUpdate = true; }   // [gore2]
 export const chunkMat = wet(picture('chunk', 256, 128, 20, 10), { emissiveIntensity: 0 });
 
 // burned: dry and dull
@@ -1054,12 +1055,14 @@ export const organGeos = {
 
 // The raw end of a limb: a torn dome, picture laid flat over it, broken bone
 // sticking out. +y points out of the body.
-function stumpShape(bones) {
+// flat: [gore2] hardly domed, for under a limbRag (the meat's on top of it), with a sleeve going back into the limb
+function stumpShape(bones, flat = false) {
   const pos = [], uv = [], idx = [], RINGS = 10, SEG = 22;
   const lump = (x, z) => 0.05 * Math.sin(x * 9 + z * 5) + 0.04 * Math.sin(z * 13 - x * 7);
   for (let j = 0; j <= RINGS; j++) for (let i = 0; i <= SEG; i++) {
     const th = j / RINGS * 2.3, ph = (i % SEG) / SEG * Math.PI * 2, r = Math.sin(th);
     const x = Math.cos(ph) * r, z = Math.sin(ph) * r, y = Math.cos(th), out = 1 + lump(x, z) * Math.max(0, y);
+    if (flat) { const q = Math.min(1, j / 7), rr = j > 7 ? 0.89 - 0.20 * (j - 7) : 0.89 * q; pos.push(Math.cos(ph) * rr, j > 7 ? -0.16 * (j - 7) - 0.05 : -0.02 - 0.03 * q + lump(x, z) * 0.5 * (1 - q), Math.sin(ph) * rr); uv.push(0.5 + Math.cos(ph) * q * 0.355, 0.5 + Math.sin(ph) * q * 0.355); continue; }
     pos.push(x * out, y * out, z * out);
     const k = th < Math.PI / 2 ? r : 1 + (1 - r) * 0.02;
     uv.push(0.5 + Math.cos(ph) * k * 0.49, 0.5 + Math.sin(ph) * k * 0.49);
@@ -1071,11 +1074,11 @@ function stumpShape(bones) {
   for (const [bx, bz, r, top] of bones) {
     const N = 11, base = pos.length / 3;
     // rings: foot, jagged rim, then down into the marrow
-    for (const [k, y] of [[1, 0.55], [1, top], [0.6, top - 0.03], [0.02, top - 0.14]]) for (let i = 0; i <= N; i++) {
-      const a = (i % N) / N * Math.PI * 2, jag = y > 0.6 && k > 0.5 ? 0.12 * Math.abs(Math.sin(i % N * 2.7)) : 0;
+    for (const [k, y] of [[1, flat ? -0.1 : 0.55], [1, top], [0.6, top - 0.03], [0.02, top - 0.14]]) for (let i = 0; i <= N; i++) {
+      const a = (i % N) / N * Math.PI * 2, jag = flat && y > 0.3 && k > 0.5 ? 0.30 * Math.abs(Math.sin(i % N * 1.9 + bx * 9)) * Math.abs(Math.cos(a * 0.5)) : y > 0.6 && k > 0.5 ? 0.12 * Math.abs(Math.sin(i % N * 2.7)) : 0;
       const x = bx + Math.cos(a) * r * k, z = bz + Math.sin(a) * r * k;
       pos.push(x, y + jag, z);
-      const pull = k === 1 ? (y > 0.6 ? 0.86 : 0.97) : k;   // keep the sides on the hard bone in the picture
+      const pull = k === 1 ? (y > 0.3 ? 0.86 : 0.97) : k;   // keep the sides on the hard bone in the picture
       uv.push(0.5 + (bx + Math.cos(a) * r * pull) * 0.49, 0.5 + (bz + Math.sin(a) * r * pull) * 0.49);
     }
     for (let j = 0; j < 3; j++) for (let i = 0; i < N; i++) { const a = base + j * (N + 1) + i, b = a + N + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
@@ -1091,6 +1094,7 @@ export const stumpGeos = [
   stumpShape([[-0.27, 0, 0.19, 1.28], [0.29, 0.06, 0.16, 1.2]]),
   stumpShape([[0, -0.18, 0.2, 1.12]]),
 ];
+export const rawEnds = [stumpShape([[0.04, 0, 0.27, 0.62]], true), stumpShape([[-0.29, 0, 0.19, 0.66], [0.31, 0.06, 0.16, 0.40]], true), null, stumpShape([], true)];   // (3: at the joint, the ball of it comes with the rag)
 
 // a ragged lump of meat
 export const chunkGeo = sculpt(v => {
@@ -1142,7 +1146,12 @@ export const gibGeos = [
 // the light. metres: how big one unit of the shape is. red: how much of it is covered.
 function torn(m, metres, red, shine) {
   m.onBeforeCompile = sh => {
-    sh.vertexShader = 'varying vec3 vTorn;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvTorn = position * ${metres};`);
+    sh.vertexShader = 'varying vec3 vTorn;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n
+#ifdef USE_INSTANCING
+vTorn = position * ${metres.startsWith('length') ? 'length(instanceMatrix[0].xyz)' : metres};
+#else
+vTorn = position * ${metres};
+#endif`);   // (many drawn together: each one's size is in its own matrix)
     sh.fragmentShader = 'varying vec3 vTorn;\n' + NOISE_GLSL + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { vec3 tq = vTorn + 50.0; float a = sN(tq * vec3(210.0, 60.0, 210.0)), b = sN(tq * vec3(800.0, 150.0, 800.0)), d = sN(tq * 75.0);
   diffuseColor.rgb *= 0.45 + 0.75 * a + 0.5 * b; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.0009, 0.0018), smoothstep(0.42, 0.62, d) * ${red.toFixed(2)}); tornW = 0.04 + ${shine.toFixed(2)} * smoothstep(0.45, 0.7, 0.5 * a + 0.5 * d); }`)
@@ -1207,56 +1216,72 @@ export const vertebraGeos = [
 ];
 
 // One smooth, unbroken length of gut running through a chain of particles.
-const SIDES = 10, STEPS = 5;
 const A = new THREE.Vector3(), B = new THREE.Vector3(), N1 = new THREE.Vector3(), N2 = new THREE.Vector3(), TAN = new THREE.Vector3();
 const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 export class GutTube {
-  constructor(chain, r = 0.0215) {
-    this.chain = chain; this.r = r;
-    this.rings = (chain.length - 1) * STEPS + 1;
-    const total = this.rings + 2, uv = [], idx = [];   // one extra ring at each end, pinched shut
-    for (let j = 0; j < total; j++) for (let i = 0; i <= SIDES; i++) uv.push(i / SIDES, Math.max(0, Math.min(this.rings - 1, j - 1)) / STEPS * 0.075);
-    for (let j = 0; j < total - 1; j++) for (let i = 0; i < SIDES; i++) { const a = j * (SIDES + 1) + i, b = a + SIDES + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
-    const g = new THREE.BufferGeometry();
-    this.pos = new THREE.BufferAttribute(new Float32Array(total * (SIDES + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.nor = new THREE.BufferAttribute(new Float32Array(total * (SIDES + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  // across: what it's lying against (its folds go from side to side of that, not into it)
+  constructor(chain, r = 0.0215, across = null) {
+    this.chain = chain; this.r = r; this.across = across; this.bend = Math.random() * 6; const fat = this.fat = r > 0.013, S = this.sides = fat ? 14 : r > 0.005 ? 7 : 5, K = this.steps = fat ? 14 : 5;
+    this.rings = (chain.length - 1) * K + 1;
+    const R = this.rings, W = S + 1, total = R + 2, uv = [], idx = [];   // one extra ring at each end, pinched shut
+    for (let j = 0; j < total; j++) for (let i = 0; i <= S; i++) uv.push(i / S, Math.max(0, Math.min(R - 1, j - 1)) / K * (fat ? 0.125 : 0.075));
+    const skin = (dj, di) => { const l = []; for (let j = 0; j < total - 1; j = Math.min(total - 1, j + (j === 0 || j >= total - 2 ? 1 : dj))) { const n = Math.min(total - 1, j + (j === 0 || j >= total - 2 ? 1 : Math.min(dj, total - 2 - j))), q = Math.max(n, j + 1); for (let i = 0; i < S; i += di) { const e = Math.min(S, i + di), a = j * W + i, b = j * W + e, c = q * W + i, d = q * W + e; l.push(a, b, c, c, b, d); } } return l; };
+    const base = total * W, web = dj => { const l = []; if (fat) for (let j = 1; j < R - 2; j += dj) { const n = Math.min(R - 2, j + dj), a = base + j * 4, c = base + n * 4; l.push(a, c, a + 1, a + 1, c, c + 1, a + 2, a + 3, c + 2, c + 2, a + 3, c + 3); } return l; };   // the thin stuff that holds the folds together, both faces of it
+    if (fat) for (let j = 0; j < R; j++) for (let q = 0; q < 4; q++) uv.push(q & 1 ? 0.62 : 0.40, j / K * 0.05 + 0.3);
+    const g = new THREE.BufferGeometry(), V = base + (fat ? R * 4 : 0); for (const v of [...skin(1, 1), ...web(1)]) idx.push(v);
+    this.pos = new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.nor = new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.pos); g.setAttribute('normal', this.nor);
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    if (fat) { const l = new THREE.BufferGeometry(); for (const k in g.attributes) l.setAttribute(k, g.attributes[k]); l.setIndex([...skin(2, 2), ...web(2)]); l.boundingSphere = new THREE.Sphere(); g.userData.lite = l; }   // (see shown.js)
     this.mesh = new THREE.Mesh(g, gutMat); this.mesh.frustumCulled = false;
     this.last = new Float32Array(chain.length * 3).fill(1e9);
+    if (fat) { this.mid = new Float32Array(R * 3); this.fold = new Float32Array(R * 8); }
   }
+  // Where the middle of it runs. It doesn't go through every joint, it's led along by them, so there's never a corner.
   _point(s, out) {
-    const c = this.chain, n = c.length - 1, i = Math.min(n - 1, Math.floor(s)), t = s - i;
-    const a = c[Math.max(0, i - 1)].pos, b = c[i].pos, d = c[i + 1].pos, e = c[Math.min(n, i + 2)].pos;
-    const k = 0.70 * this.r * Math.min(1, s, n - s); this.bend ??= Math.random() * 6; return out.set(cr(a.x, b.x, d.x, e.x, t) + k * Math.sin(s * 2.9 + this.bend), cr(a.y, b.y, d.y, e.y, t) + 0.5 * k * Math.sin(s * 4.1), cr(a.z, b.z, d.z, e.z, t) + k * Math.cos(s * 2.3 + this.bend));   // [gore2] it kinks on itself
+    const c = this.chain, n = c.length - 1, i = Math.max(0, Math.min(n - 1, Math.floor(s))), t = s - i, u = 1 - t, b = c[i].pos, d = c[i + 1].pos, a = c[i - 1]?.pos, e = c[i + 2]?.pos;
+    const w0 = u * u * u / 6, w1 = (3 * t * t * t - 6 * t * t + 4) / 6, w2 = (3 * u * u * u - 6 * u * u + 4) / 6, w3 = t * t * t / 6;
+    const ax = a ? a.x : 2 * b.x - d.x, ay = a ? a.y : 2 * b.y - d.y, az = a ? a.z : 2 * b.z - d.z, ex = e ? e.x : 2 * d.x - b.x, ey = e ? e.y : 2 * d.y - b.y, ez = e ? e.z : 2 * d.z - b.z;
+    return out.set(w0 * ax + w1 * b.x + w2 * d.x + w3 * ex, w0 * ay + w1 * b.y + w2 * d.y + w3 * ey, w0 * az + w1 * b.z + w2 * d.z + w3 * ez);
   }
   update() {
     // lying still: nothing to do
-    let moved = false;
-    for (let i = 0; i < this.chain.length; i++) {
-      const p = this.chain[i].pos, k = i * 3, L = this.last;
+    let moved = false; const C = this.chain, n = C.length - 1;
+    for (let i = 0; i <= n; i++) {
+      const p = C[i].pos, k = i * 3, L = this.last;
       if (Math.abs(p.x - L[k]) + Math.abs(p.y - L[k + 1]) + Math.abs(p.z - L[k + 2]) > 5e-4) { moved = true; break; }
     }
     if (!moved) return;
-    for (let i = 0; i < this.chain.length; i++) this.chain[i].pos.toArray(this.last, i * 3);
-    const P = this.pos.array, N = this.nor.array, W = SIDES + 1;
-    N1.set(0, 0, 0);
-    for (let j = 0; j < this.rings; j++) {
-      const s = j / STEPS;
-      this._point(s, A); this._point(Math.min(this.chain.length - 1, s + 0.05), TAN); this._point(Math.max(0, s - 0.05), B);
-      TAN.sub(B);
+    for (let i = 0; i <= n; i++) C[i].pos.toArray(this.last, i * 3);
+    const P = this.pos.array, N = this.nor.array, S = this.sides, W = S + 1, K = this.steps, R = this.rings, M = this.mid, b = this.bend;
+    const turn = j => { N1.addScaledVector(TAN, -N1.dot(TAN)); if (N1.lengthSq() < 1e-6) N1.set(TAN.z, TAN.x, TAN.y).addScaledVector(TAN, -(TAN.z * TAN.x + TAN.x * TAN.y + TAN.y * TAN.z)); N1.normalize(); N2.crossVectors(TAN, N1); };   // carry the same sideways direction along, so the tube never twists
+    if (M) {
+      let ph = b; const hash = i => { const v = Math.sin(i * 127.1 + b * 311.7) * 43758.5; return v - Math.floor(v); }, wave = x => { const i = Math.floor(x), t = x - i, u = t * t * (3 - 2 * t); return hash(i) * (1 - u) + hash(i + 1) * u; }, odd = b > 3 ? 1 : 0, turns = x => { const i = Math.floor(x), t = x - i, u = t * t * (3 - 2 * t), h = k => (k + odd) & 1 ? 0.60 + 0.40 * hash(k) : 0.34 * hash(k); return h(i) * (1 - u) + h(i + 1) * u; };   // (turns: straight, folded, straight, folded, never the same length of each)
+      // Some of it nearly straight, some of it still folded up on itself the way it was packed in there. Pull it and the folds come out.
+      for (let j = 0; j < R; j++) {
+        const s = j / K, i = Math.min(n - 1, Math.floor(s)); this._point(s, A); this._point(Math.min(n, s + 0.1), TAN); this._point(Math.max(0, s - 0.1), B); TAN.sub(B); if (TAN.lengthSq() < 1e-10) TAN.set(0, 1, 0); else TAN.normalize();
+        if (j === 0) { if (this.across) N1.set(1, 0, 0).applyQuaternion(this.across.quaternion); else N1.set(Math.abs(TAN.y) < 0.9 ? 0 : 1, Math.abs(TAN.y) < 0.9 ? 1 : 0, 0); } turn();
+        const tight = C[i].pos.distanceTo(C[i + 1].pos) / 0.075, loose = Math.max(0.12, Math.min(1, 2.6 - 1.6 * tight)), e = Math.min(1, s * 0.8, (n - s) * 0.8), k0 = turns(s * 0.36 + 0.9 * wave(s * 0.3 + 60)), pack = Math.max(0, Math.min(1, (k0 - 0.30) / 0.34)), w = this.r * loose * e * (0.16 + (0.95 + 1.35 * wave(s * 1.7 + 40)) * pack), r1 = 2.6 * (wave(s * 0.8 + 80) - 0.5), c = Math.cos(r1), q = Math.sin(r1);
+        const x = N1.x * c + N2.x * q, y = N1.y * c + N2.y * q, z = N1.z * c + N2.z * q, m = w * Math.sin(ph += (1.2 + 4.2 * pack * (0.35 + 1.3 * wave(s * 1.9 + 120))) / K), o = w * 0.5 * Math.cos(ph * 0.5 + b), k = j * 3;
+        this.fold.set([x, y, z, m, TAN.x, TAN.y, TAN.z, s], j * 8); M[k] = A.x + x * m + (N2.x * c - N1.x * q) * o; M[k + 1] = A.y + y * m + (N2.y * c - N1.y * q) * o; M[k + 2] = A.z + z * m + (N2.z * c - N1.z * q) * o;
+      }
+    }
+    if (M) for (let pass = 0; pass < 2; pass++) for (let k = 0; k < 3; k++) { let p1 = M[k], p2 = p1; for (let j = 1; j < R - 1; j++) { const i = j * 3 + k, v = M[i], g = Math.min(2, j, R - 1 - j), was = g === 2 ? p2 : p1; p2 = p1; p1 = v; M[i] = was * 0.25 + v * 0.5 + M[i + g * 3] * 0.25; } }   // no bend tighter than it's thick
+    if (M) for (let j = 0; j < R; j++) { const k = j * 3, f8 = j * 8, F = this.fold, x = F[f8], y = F[f8 + 1], z = F[f8 + 2], m = F[f8 + 3], tx = F[f8 + 4], ty = F[f8 + 5], tz = F[f8 + 6], v = (((R + 2) * W) + j * 4) * 3, nx = y * tz - z * ty, ny = z * tx - x * tz, nz = x * ty - y * tx; for (let h = 0; h < 4; h++) { const f = h < 2 ? 1 : -1, l = v + h * 3, g = m * (0.80 + 0.12 * Math.sin(F[f8 + 7] * 23.0)); if (h & 1) { P[l] = M[k]; P[l + 1] = M[k + 1]; P[l + 2] = M[k + 2]; } else { P[l] = M[k] - x * g; P[l + 1] = M[k + 1] - y * g; P[l + 2] = M[k + 2] - z * g; } N[l] = nx * f; N[l + 1] = ny * f; N[l + 2] = nz * f; } }
+    for (let j = 0; j < R; j++) {
+      const s = j / K;
+      if (M) { const k = j * 3, u = Math.max(0, j - 1) * 3, v = Math.min(R - 1, j + 1) * 3; A.set(M[k], M[k + 1], M[k + 2]); TAN.set(M[v] - M[u], M[v + 1] - M[u + 1], M[v + 2] - M[u + 2]); }
+      else { const w = 0.70 * this.r * Math.min(1, s, n - s); this._point(s, A); A.x += w * Math.sin(s * 2.9 + b); A.y += 0.5 * w * Math.sin(s * 4.1); A.z += w * Math.cos(s * 2.3 + b); this._point(Math.min(n, s + 0.05), TAN); this._point(Math.max(0, s - 0.05), B); TAN.sub(B); }
       if (TAN.lengthSq() < 1e-10) TAN.set(0, 1, 0); else TAN.normalize();
-      // carry the same sideways direction along, so the tube never twists
       if (j === 0) N1.set(Math.abs(TAN.y) < 0.9 ? 0 : 1, Math.abs(TAN.y) < 0.9 ? 1 : 0, 0);
-      N1.addScaledVector(TAN, -N1.dot(TAN));
-      if (N1.lengthSq() < 1e-6) N1.set(TAN.z, TAN.x, TAN.y).addScaledVector(TAN, -(TAN.z * TAN.x + TAN.x * TAN.y + TAN.y * TAN.z));
-      N1.normalize(); N2.crossVectors(TAN, N1);
-      const r = this.r * (1 + 0.10 * Math.sin(j * 1.7) + 0.06 * Math.sin(j * 0.6 + 2));
-      for (let i = 0; i <= SIDES; i++) {
-        const a = i / SIDES * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), k = ((j + 1) * W + i) * 3;
+      turn();
+      const r = this.r * (this.fat ? 0.97 + 0.11 * Math.sin(s * 3.1 + b) + 0.07 * Math.sin(s * 8.3 + b * 3) + 0.035 * Math.sin(s * 19.0) : 1 + 0.10 * Math.sin(j * 1.7) + 0.06 * Math.sin(j * 0.6 + 2));
+      for (let i = 0; i <= S; i++) {
+        const a = i / S * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), k = ((j + 1) * W + i) * 3;
         const x = N1.x * c + N2.x * sn, y = N1.y * c + N2.y * sn, z = N1.z * c + N2.z * sn;
         P[k] = A.x + x * r; P[k + 1] = A.y + y * r; P[k + 2] = A.z + z * r; N[k] = x; N[k + 1] = y; N[k + 2] = z;
-        const end = j === 0 ? 0 : j === this.rings - 1 ? this.rings + 1 : -1;
+        const end = j === 0 ? 0 : j === R - 1 ? R + 1 : -1;
         if (end >= 0) {
           const e = (end * W + i) * 3, out = (j === 0 ? -1 : 1);
           P[e] = A.x + TAN.x * out * r * 0.7; P[e + 1] = A.y + TAN.y * out * r * 0.7; P[e + 2] = A.z + TAN.z * out * r * 0.7;
@@ -1266,7 +1291,7 @@ export class GutTube {
     }
     this.pos.needsUpdate = true; this.nor.needsUpdate = true;
   }
-  dispose() { this.mesh.geometry.dispose(); }
+  dispose() { this.mesh.geometry.userData.lite?.dispose(); this.mesh.geometry.dispose(); }
 }
 
 // ---------------------------------------------------------------- blood soaking into a body part
@@ -1276,7 +1301,7 @@ export class GutTube {
 const HOLES = 6;
 export const HOLE_GLSL = /* glsl */`
 uniform vec4 uHoleA[${HOLES}];
-uniform vec3 uHoleB[${HOLES}];
+uniform vec4 uHoleB[${HOLES}];   // (w: 1 if it goes right through the body)
 float holeR = 0.0;
 // how far p is from the nearest hole's edge (below 0 inside it)
 float holeAt(vec3 p, float size) {
@@ -1284,7 +1309,20 @@ float holeAt(vec3 p, float size) {
   for (int i = 0; i < ${HOLES}; i++) {
     float r = uHoleA[i].w;
     if (r > 0.0) {
-      vec3 q = p - uHoleA[i].xyz, e = uHoleB[i] - uHoleA[i].xyz; float l = dot(e, e);
+      vec3 q = p - uHoleA[i].xyz, e = uHoleB[i].xyz - uHoleA[i].xyz; float l = dot(e, e);
+      float k = length(q - e * (l > 1e-7 ? clamp(dot(q, e) / l, 0.0, 1.0) : 0.0)) - r * size;
+      if (k < d) { d = k; holeR = r; }
+    }
+  }
+  return d;
+}
+// the same, but only counting the ones that go right through
+float holeThru(vec3 p, float size) {
+  float d = 1.0;
+  for (int i = 0; i < ${HOLES}; i++) {
+    float r = uHoleA[i].w;
+    if (r > 0.0 && uHoleB[i].w > 0.5) {
+      vec3 q = p - uHoleA[i].xyz, e = uHoleB[i].xyz - uHoleA[i].xyz; float l = dot(e, e);
       float k = length(q - e * (l > 1e-7 ? clamp(dot(q, e) / l, 0.0, 1.0) : 0.0)) - r * size;
       if (k < d) { d = k; holeR = r; }
     }
@@ -1313,29 +1351,31 @@ export class Soak {
     this.spots = Array.from({ length: SPOTS }, () => new THREE.Vector4(0, 0, 0, 0));
     this.peelA = Array.from({ length: PEELS }, () => new THREE.Vector4(0, 0, 0, 0)); this.peelB = Array.from({ length: PEELS }, () => new THREE.Vector4(0, 0, 0, 0)); this.peeled = { value: 0 }; this.peelN = 0;
     this.marks = Array.from({ length: MARKS }, () => new THREE.Vector4(0, 0, 0, 0)); this.ages = new Array(MARKS).fill(0); this.hits = []; this.bruised = { value: 0 };
-    this.inv = new THREE.Matrix4(); this.on = { value: 0 };
+    this.inv = new THREE.Matrix4(); this.on = { value: 0 }; this.kerfK = { value: new THREE.Vector4(0, 0, 9, 0) }; this.kerfN = { value: new THREE.Vector2() };
+    this.flush = { value: new THREE.Vector3(0, -9, -8) };   // [gore2] blood trapped in the head: how much, and where up the part it starts and is full
     if (mesh.material) this.attach(mesh.material, kind);
   }
   // colour this material too (hair, neck: anything that moves with the part)
   attach(mat, kind = 0) {
     this.mats.push(mat);
     mat.onBeforeCompile = sh => {
-      if (kind === 1) { sh.uniforms.uBruise = { value: this.marks }; sh.uniforms.uBruiseAge = { value: this.ages }; sh.uniforms.uBruised = this.bruised; }
+      if (kind === 1) { sh.uniforms.uBruise = { value: this.marks }; sh.uniforms.uBruiseAge = { value: this.ages }; sh.uniforms.uBruised = this.bruised; sh.uniforms.uFlush = this.flush; }
       sh.uniforms.uPeelA = { value: this.peelA }; sh.uniforms.uPeelB = { value: this.peelB }; sh.uniforms.uPeeled = this.peeled;
       sh.uniforms.uRuns = { value: this.runs }; sh.uniforms.uDry = this.dry; sh.uniforms.uBurn = this.burn; sh.uniforms.uGlow = this.glow;
       sh.uniforms.uSpots = { value: this.spots }; sh.uniforms.uSoakInv = { value: this.inv }; sh.uniforms.uSoakOn = this.on;
-      if (this.kerf) { sh.uniforms.uKerf = { value: this.kerf.k }; sh.uniforms.uKerfN = { value: this.kerf.n }; }
+      sh.uniforms.uKerf = this.kerfK; sh.uniforms.uKerfN = this.kerfN;
       if (this.face) { sh.uniforms.uEyes = { value: this.face.eyes }; sh.uniforms.uMouth = { value: this.face.mouth }; }   // [gore2] a beaten face (see face.js)
       if (this.cut) { sh.uniforms.uHoleA = { value: this.cut.a }; sh.uniforms.uHoleB = { value: this.cut.b }; }
       const FG = this.face ? Soak.faceGlsl : null, FL = this.flesh ? Soak.fleshGlsl : null; if (FL) Object.assign(sh.uniforms, this.flesh.uniforms);   // [gore2] beaten anywhere else (see flesh.js)
-      const IT = this.flesh?.inside; sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + (IT ? 'uniform mat4 uTrunkInv;\nvarying vec3 vTrunk;\n' : '') + (FG ? FG.vert : '') + sh.vertexShader.replace('#include <project_vertex>',
+      const IT = !!this.flesh; sh.vertexShader = 'uniform mat4 uSoakInv;\nvarying vec3 vSoak;\n' + (IT ? 'uniform mat4 uTrunkInv;\nvarying vec3 vTrunk;\n' : '') + (FG ? FG.vert : '') + sh.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvSoak = (uSoakInv * modelMatrix * vec4(position, 1.0)).xyz;' + (IT ? ' vTrunk = (uTrunkInv * modelMatrix * vec4(position, 1.0)).xyz;' : '') + (FG ? FG.main : ''));
       if (FG && kind === 1) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', FG.map);
-      sh.fragmentShader = (FG ? FG.frag : '') + (FL ? FL.frag : '') + (IT ? 'varying vec3 vTrunk;\nuniform vec2 uTrunkR[12];\n' : '') + `uniform vec4 uSpots[${SPOTS}];
+      sh.fragmentShader = (FG ? FG.frag : '') + (FL ? FL.frag : '') + (IT ? 'varying vec3 vTrunk;\nuniform vec2 uTrunkR[12];\nuniform float uInTrunk;\n' : '') + `uniform vec4 uSpots[${SPOTS}];
 #if BURN_KIND == 1
 uniform vec4 uBruise[${MARKS}];
 uniform float uBruiseAge[${MARKS}];
 uniform float uBruised;
+uniform vec3 uFlush;
 #endif
 uniform vec4 uRuns[${SPOTS}];
 uniform float uSoakOn, uDry, uBurn, uGlow, uPeeled;
@@ -1375,6 +1415,9 @@ if (uBurn > 0.001 || uPeeled > 0.5) {
 totalEmissiveRadiance += vec3(1.0, 0.13, 0.012) * burnGlow;
 // bare muscle is wet
 if (peelM > 0.01) { float gl = max(dot(normalize(normal), normalize(vViewPosition + vec3(0.25, 0.5, 0.0) * length(vViewPosition))), 0.0); totalEmissiveRadiance += vec3(0.95, 0.86, 0.84) * (0.30 * pow(gl, 42.0) + 0.05 * pow(gl, 8.0)) * peelM; }`).replace('#include <color_fragment>', `#include <color_fragment>
+#if BURN_KIND == 1
+if (uFlush.x > 0.003) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70, 0.36, 0.48), uFlush.x * smoothstep(uFlush.y, uFlush.z, vSoak.y + 0.012 * sin(vSoak.x * 90.0 + vSoak.z * 60.0)));
+#endif
 float burnH = 0.0, burnGlow = 0.0, peelM = 0.0, soakM = 0.0, soakWet = 0.0;
 if (uBurn > 0.001) {
   vec3 bp = vSoak + 50.0;
@@ -1527,7 +1570,7 @@ if (uPeeled > 0.5) {
 }
 #endif
 #ifdef KERF
-{
+if (uKerf.y > 0.0) {
   // a saw cut: a slot right through the skin, ragged and bloody along its edges
   float kn = sN((vSoak + 50.0) * 170.0) - 0.5;   // (its edges only ever hang over the slot, never open it wider)
   float kd = max(abs(vSoak.y - uKerf.x) - uKerf.y + (kn + 0.5) * 0.0022, uKerf.z - dot(vSoak.xz, uKerfN));
@@ -1537,8 +1580,8 @@ if (uPeeled > 0.5) {
 #endif
 ` + (FG ? (kind === 1 ? FG.skin : FG.hair) : '') + (FL ? FL.skin : ''));
     };
-    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}), ...(this.kerf ? { KERF: 1 } : {}), ...(this.flesh?.inside ? { INTRUNK: 1 } : {}) };
-    const key = 'soak' + kind + (this.cut ? 'h' : '') + (this.kerf ? 'k' : '') + (this.face ? 'f' : '') + (this.flesh ? this.flesh.inside ? 'di' : 'd' : '');
+    mat.defines = { BURN_KIND: kind, ...(this.cut ? { HOLES: 1 } : {}), ...(this.kerf || this.flesh ? { KERF: 1 } : {}), ...(this.flesh ? { INTRUNK: 1 } : {}) };
+    const key = 'soak' + kind + (this.cut ? 'h' : '') + (this.kerf && !this.flesh ? 'k' : '') + (this.face ? 'f' : '') + (this.flesh ? 'd' : '');
     mat.customProgramCacheKey = () => key;
     mat.needsUpdate = true;
   }
@@ -1891,7 +1934,7 @@ const LAYER = [
   c = mix(vec3(0.21, 0.030, 0.026), c, smoothstep(0.0, 0.0020, hd));
   c = mix(c, vec3(0.055, 0.0006, 0.0013), smoothstep(0.34, 0.56, 0.7 * sN(hq * 26.0) + 0.3 * n) * 0.94);`,
   /* lining */ `
-  if (holeAt(vSoak, 0.78) + (n - 0.5) * min(0.045, holeR * 1.0) < 0.0) discard;
+  if (holeThru(vSoak, 0.78) + (n - 0.5) * min(0.045, holeR * 1.0) < 0.0) discard;
   c = mix(vec3(0.020, 0.0007, 0.001), vec3(0.085, 0.007, 0.007), sN(hq * 26.0));
   c = mix(c, vec3(0.13, 0.022, 0.018), smoothstep(0.35, 0.9, sin(vSoak.y * 155.0 + 9.0 * abs(vSoak.x))) * step(-0.08, vSoak.y) * 0.6);
   c = mix(c, vec3(0.11, 0.004, 0.006), smoothstep(0.04, 0.0, abs(sN(hq * 17.0) - 0.5)) * 0.6);`,
@@ -1943,9 +1986,9 @@ const oA = new THREE.Vector3(), oB = new THREE.Vector3(), oC = new THREE.Vector3
 // The holes in one body, and everything you can see through them.
 export class Opening {
   constructor(torso, soak, bones) {
-    this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector3());
+    this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0));
     this.n = 0; this.max = [];
-    soak.cut = this; soak.attach(torso.material, torso.material.defines?.BURN_KIND ?? 0); soak.mats = [...new Set(soak.mats)];
+    soak.cut = this; for (const m of new Set(soak.mats)) soak.attach(m, m.defines?.BURN_KIND ?? 0); soak.mats = [...new Set(soak.mats)];
     this.mats = [0, 1, 2].map(k => layerMat(k, soak));
     this.group = new THREE.Group(); torso.add(this.group);
     const wall = this.wall = new THREE.Mesh(torso.geometry, this.mats[0]), lining = this.lining = new THREE.Mesh(torso.geometry, this.mats[1]), cage = this.cage = new THREE.Mesh(bones, this.mats[2]);
@@ -1953,9 +1996,10 @@ export class Opening {
     this.group.add(wall, lining, cage);
   }
   // a new hole, or one that's already there torn wider
-  add(a, b, r, most = 0.085) {
+  // thru: it goes right through the body (you can see daylight)
+  add(a, b, r, most = 0.085, thru = false) {
     for (let i = 0; i < this.n; i++) {
-      if (this.dist(i, a) < 0.35 * r && this.dist(i, b) < 0.35 * r) { this.a[i].w = Math.min(Math.max(this.max[i], most), Math.max(this.a[i].w, r) + 0.005); return i; }
+      if (this.dist(i, a) < 0.35 * r && this.dist(i, b) < 0.35 * r) { this.a[i].w = Math.min(Math.max(this.max[i], most), Math.max(this.a[i].w, r) + 0.005); if (thru) this.b[i].w = 1; return i; }
     }
     // out of room: the closest one grows to take it in
     if (this.n === HOLES) {
@@ -1964,7 +2008,7 @@ export class Opening {
       return best;
     }
     const i = this.n++;
-    this.a[i].set(a.x, a.y, a.z, r); this.b[i].copy(b); this.max[i] = most;
+    this.a[i].set(a.x, a.y, a.z, r); this.b[i].set(b.x, b.y, b.z, thru ? 1 : 0); this.max[i] = most;
     return i;
   }
   // from p (in the torso's space) to the edge of hole i
@@ -1981,7 +2025,7 @@ export class Opening {
 export const brainLump = sculpt(v => { v.x *= 0.076; v.z *= 0.088; v.y *= 0.066; v.y -= 0.010 * Math.exp(-((v.x / 0.010) ** 2)) * (v.y > 0 ? 1 : 0); v.y += 0.018; }, 24, 18);
 export class HeadOpening {
   constructor(head, soak) {
-    this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector3());
+    this.a = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0)); this.b = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, 0));
     this.n = 0; this.max = []; this.gone = 0;
     soak.cut = this; for (const m of new Set(soak.mats)) soak.attach(m, m.defines?.BURN_KIND ?? 0); soak.mats = [...new Set(soak.mats)];
     this.mats = [3, 4, 5].map(k => layerMat(k, soak));
@@ -1993,6 +2037,7 @@ export class HeadOpening {
 }
 for (const k of ['add', 'dist', 'edge']) HeadOpening.prototype[k] = Opening.prototype[k];
 
+export const ragMat = torn(new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, specular: 0x2a1c1c, shininess: 60 }), 'length(modelMatrix[0].xyz)', 0.50, 0.75);
 export const tornMat = torn(new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, specular: 0x140e0e, shininess: 40 }), 'length(modelMatrix[0].xyz)', 0.85, 0.40);
 // rounded off: corners that meet share one normal
 function smooth(g) {
@@ -2061,10 +2106,118 @@ function tornTube(r, foot, tall, S, outer, strings) {
   return smooth(g);
 }
 // What's left standing on a neck when the head's gone. y up, z forward.
-export function neckRag(r, skin) { tC.setHex(skin); return tornTube(r, -0.045, 0.062, 40, [tC.r * 0.5, tC.g * 0.16, tC.b * 0.14], 9); }
+const neckRags = new Map();   // (a couple for each colour of skin, shared: never thrown away)
+export function neckRag(r, skin) { const k = r + '/' + skin, L = neckRags.get(k) ?? []; if (!L.length) { if (neckRags.size > 24) neckRags.delete(neckRags.keys().next().value); neckRags.set(k, L); } if (L.length < 2) L.push(neckRagOf(r, skin)); return L[Math.floor(Math.random() * L.length)]; }
+function neckRagOf(r, skin) { tC.setHex(skin); return tornTube(r, -0.045, 0.062, 40, [tC.r * 0.5, tC.g * 0.16, tC.b * 0.14], 9); }
 // Where an arm or a leg came off: a few to pick from, made for a limb one across.
-const rags = [];
-export const limbRag = () => { if (!rags.length) for (let i = 0; i < 5; i++) rags.push(tornTube(1.03, -0.22, 1.05, 26, [0.060, 0.0014, 0.0022], 7)); return rags[Math.floor(Math.random() * 5)]; };
+// skin, cloth: what colour was round it (cloth null: bare). Nothing goes all the way round: separate strips, each torn
+// its own way with gaps between, and they start from inside the limb, so there's never a ring.
+// The shapes are made once, while the game loads; a new colour of skin or cloth only colours one in.
+const rags = new Map(); let tears = null;
+const near_ = h => { tC.setHex(h ?? 0); return [tC.r, tC.g, tC.b].map(x => Math.round(x * 3) / 3 * 0.9 + 0.03); };
+// the shape only: whose skin and whose sleeve it is goes with each one that's drawn (ragTint), so every one of them in the
+// place is the same few shapes
+export function limbRag(cloth = false, joint = false) { tears ??= [0, 0, 1, 1, 2, 2, 3, 3].map(k => limbTear(!!(k & 1), !!(k & 2))); return tears[(joint ? 4 : 0) + (cloth ? 2 : 0) + Math.floor(Math.random() * 2)]; }
+export const ragTint = (skin = 0xc08a6a, cloth = null) => [skin ?? 0xc08a6a, cloth ?? 0].flatMap(h => { tC.setHex(h); return [tC.r, tC.g, tC.b]; });
+// gore.js draws them in pools: room for that in one
+export function tintPool(g, most) { const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); if (g.index) o.setIndex(g.index); o.boundingSphere = g.boundingSphere; for (const k of ['iSkin', 'iCloth']) o.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3).setUsage(THREE.DynamicDrawUsage)); return o; }
+// Everything loose hangs: which way is down is worked out as it's drawn, so a strip drops over the outside of a limb that's
+// standing on end, dangles off one that's pointing down, and falls across the wound or away from it on one that's level.
+// aRoot: where it's fixed (and how far along it this is). aWay: how it leaves the wound, how much it's stuck down across
+// it, how crumpled it is here, and which face of it this is (and how thick).
+const HANG = /* glsl */`
+vec3 hangP = position;
+if (aRoot.w > 0.0) {
+#ifdef USE_INSTANCING
+  mat4 hM = modelMatrix * instanceMatrix;
+#else
+  mat4 hM = modelMatrix;
+#endif
+  vec3 g = -normalize(vec3(hM[0].y, hM[1].y, hM[2].y)), er = normalize(vec3(aRoot.x, 0.0, aRoot.z) + 1e-5), up = vec3(0.0, 1.0, 0.0);
+  vec3 D = cos(aWay.x) * up + sin(aWay.x) * er, G = g - (er + 0.45 * up) * aWay.y; G = normalize(G + er * 0.02);
+  float s0 = 0.05 + 0.05 * aWay.x, f = exp(-aRoot.w / s0), k = s0 * (1.0 - f);
+  vec3 p = aRoot.xyz + D * k + G * (aRoot.w - k);
+  p.y = max(p.y, 0.20 - 3.0 * smoothstep(0.86, 1.04, length(p.xz)));
+  float r = length(p.xz), rm = mix(length(aRoot.xz), 1.085, smoothstep(0.0, 0.13, aRoot.w)) * (1.0 - smoothstep(-0.04, 0.12, p.y)); if (r < rm) p.xz *= rm / max(r, 1e-3);
+  vec3 T = normalize(D * f + G * (1.0 - f) + er * 1e-3), W = cross(up, er), n = normalize(cross(W, T) + W * aWay.z * 4.0);
+  hangP = p + n * (aWay.w + aWay.z);
+  if (aWay.w != 0.0) objectNormal = aWay.w > 0.0 ? n : -n;
+}`;
+{ const was = ragMat.onBeforeCompile; ragMat.onBeforeCompile = sh => { was(sh); sh.vertexShader = 'attribute vec4 aRoot, aWay;\nattribute vec3 cSkin, cCloth;\n#ifdef USE_INSTANCING\nattribute vec3 iSkin, iCloth;\n#else\nconst vec3 iSkin = vec3(0.46, 0.24, 0.14), iCloth = vec3(0.06);\n#endif\n' + sh.vertexShader.replace('#include <color_vertex>', 'vColor = color + cSkin * iSkin + cCloth * iCloth;').replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + HANG).replace('#include <begin_vertex>', 'vec3 transformed = hangP;'); }; ragMat.customProgramCacheKey = () => 'tornhang'; }
+// (a colour here is nine numbers: its own, how much of the skin's goes in, how much of the cloth's)
+// joint: it came off at the shoulder or the hip, so there's the ball of it in the middle
+function limbTear(cloth, joint) {
+  const pos = [], col = [], root = [], way = [], rnd = (a, b) => a + (b - a) * Math.random(), Z4 = [0, 0, 0, 0];
+  const put = (p, c, v, r = Z4, w = Z4) => { pos.push(p[0], p[1], p[2]); for (let i = 0; i < 9; i++) col.push(c[i] * v); root.push(...r); way.push(...w); };
+  const K = (r, g, b, s = [0, 0, 0], w = [0, 0, 0]) => [r, g, b, ...s, ...w], raw = K(0.135, 0.006, 0.008), dark = K(0.045, 0.0010, 0.0017), fat = K(0.24, 0.10, 0.038), deep = K(0.022, 0.0004, 0.0008), mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+  // One loose strip: fixed at the angle a, w wide, L long, every bit of its end a different length, narrowing as it goes.
+  const strip = (a, w, L, tilt, stick, top, under, thick) => {
+    const C = w > 0.22 ? 6 : w > 0.11 ? 4 : 3, N = L > 0.45 ? 6 : 4, ph = rnd(0, 6.3), len = [], V = [], sides = thick > 0 ? [1, -1] : [1], r0 = thick > 0 ? 0.985 : 1.0, narrow = rnd(0.15, 0.6), lean = rnd(-0.12, 0.12);
+    for (let i = 0; i <= C; i++) len.push(L * (i & 1 ? rnd(0.55, 0.80) : rnd(0.72, 1.12)) * (i === 0 || i === C ? rnd(0.55, 0.95) : 1));   // (in and out: torn, not cut)
+    for (let j = 0; j <= N; j++) { V.push([]); for (let i = 0; i <= C; i++) { const t = j / N, u = i / C * 2 - 1, an = a + u * w * (1 - narrow * t * t) + lean * t * t + (j ? rnd(-0.16, 0.16) * w * (i === 0 || i === C ? 1 : 0.5) / (1 + C * 0.25) : 0), d = Math.max(0.002, len[i] * t * (j && j < N ? rnd(0.90, 1.10) : 1)); V[j].push({ r: [Math.cos(an) * r0, thick > 0 ? -0.035 : -0.06, Math.sin(an) * r0, d], c: (0.030 * Math.sin(u * 3.1 + t * 5 + ph) + rnd(-0.010, 0.010)) * Math.min(1, t * 2), t, v: rnd(0.6, 1.3) }); } }
+    const P = (q, s) => [[q.r[0] * (1 + s * thick * 0.5), q.r[1] + q.r[3], q.r[2] * (1 + s * thick * 0.5)], q.r, [tilt, stick, q.c, s * Math.max(0.004, thick * 0.5 * (1 - 0.6 * q.t))]];
+    const one = (q, s, c, v = q.v) => { const [p, r, w2] = P(q, s); put(p, c, v, r, w2); };
+    for (const s of sides) for (let j = 0; j < N; j++) for (let i = 0; i < C; i++) { const A = V[j][i], B = V[j][i + 1], D = V[j + 1][i], E = V[j + 1][i + 1], cc = q => s > 0 ? top(q.t) : under; for (const q of s > 0 ? [A, D, B, B, D, E] : [A, B, D, B, E, D]) one(q, s, cc(q)); }
+    if (thick > 0) { const E = mix(raw, fat, 0.30), edge = (A, B) => { one(A, 1, E, 0.8); one(A, -1, E, 0.8); one(B, 1, E, 0.8); one(B, 1, E, 0.8); one(A, -1, E, 0.8); one(B, -1, E, 0.8); }; for (let j = 0; j < N; j++) { edge(V[j][0], V[j + 1][0]); edge(V[j + 1][C], V[j][C]); } for (let i = 0; i < C; i++) edge(V[N][i], V[N][i + 1]); }
+    // threads of it trailing off the end
+    for (let q = 0, m = w > 0.11 ? 3 : 1; q < m; q++) { const A = V[N][Math.floor(rnd(0, C + 0.99))], a0 = Math.atan2(A.r[2], A.r[0]), e = rnd(0.010, 0.022), l = rnd(0.05, 0.17), at = (an, d) => ({ ...A, t: 1, r: [Math.cos(an) * r0, A.r[1], Math.sin(an) * r0, d] }), a1 = a0 + rnd(-0.05, 0.05), T = [at(a0 - e, A.r[3] * 0.9), at(a0 + e, A.r[3] * 0.9), at(a1 - e * 0.5, A.r[3] + l * 0.5), at(a1 + e * 0.5, A.r[3] + l * 0.5), at(a1 + rnd(-0.04, 0.04), A.r[3] + l)]; for (const k of [0, 2, 1, 1, 2, 3, 2, 4, 3]) one(T[k], 1, thick > 0 ? raw : top(1), 0.8); }
+  };
+  // the meat: torn bundles of it at every height, packed together, with the dark between them. It's darkest in the middle.
+  const bx = rnd(-0.08, 0.08), bz = rnd(-0.08, 0.08), BR = 0.40;
+  {
+    const S = 24, RR = 7, B = [], H = [], cH = []; for (let i = 0; i < 14; i++) { const a = rnd(0, 6.283), r = Math.sqrt(Math.random()) * 0.82; B.push([Math.cos(a) * r, Math.sin(a) * r, rnd(0.02, 0.30), rnd(0.6, 1.3)]); }
+    for (let j = 0; j <= RR; j++) for (let i = 0; i < S; i++) {
+      const r = j / RR * 0.99, a = i / S * 6.283 + j * 0.1, x = Math.cos(a) * r, z = Math.sin(a) * r; let d1 = 9, d2 = 9, h = 0, q = 1; for (const b of B) { const d = Math.hypot(x - b[0], z - b[1]); if (d < d1) { d2 = d1; d1 = d; h = b[2]; q = b[3]; } else if (d < d2) d2 = d; }
+      const gap = Math.min(1, (d2 - d1) / 0.13), e = j === RR ? 0 : 1, in_ = joint ? Math.min(1, Math.max(0, (Math.hypot(x - bx, z - bz) - BR) / 0.16)) : 1; H.push([x, e * (h * gap * (1 - 0.35 * r) * in_ + rnd(-0.03, 0.04) * gap) - (j === RR ? 0.02 : 0.06 + 0.06 * (1 - gap)) - 0.10 * (1 - in_), z]);
+      cH.push(mix(deep, Math.random() > 0.93 ? mix(raw, fat, 0.5) : raw, gap * rnd(0.5, 1) * q * (0.45 + 0.55 * r) * (0.35 + 0.65 * in_)));
+    }
+    for (let j = 0; j < RR; j++) for (let i = 0; i < S; i++) { const g = (i + 1) % S, A = j * S + i, b = j * S + g, C = A + S, D = b + S; for (const k of [A, b, C, b, D, C]) put(H[k], cH[k], 1); }
+    // it runs out over the edge of the skin and back down inside, uneven all the way round, so there's never a gap to see through
+    const M = 44, lip = [], cl = [], p1 = rnd(0, 6.3), p2 = rnd(0, 6.3), p3 = rnd(0, 6.3); for (let i = 0; i < M; i++) {
+      const an = (i + rnd(-0.3, 0.3)) / M * 6.283, big = 0.5 + 0.5 * Math.sin(an * 3 + p1) * Math.sin(an * 2 + p2), n = Math.max(0, Math.min(1, 0.5 + 0.35 * Math.sin(an * 7 + p3) + 0.3 * Math.sin(an * 13 + p1) + rnd(-0.3, 0.3))), drop = 0.05 + 0.16 * big * n + 0.10 * rnd(0, 1) ** 3, c = Math.cos(an), q = Math.sin(an), f = (rr, y) => [c * rr, y, q * rr];
+      lip.push([f(rnd(0.66, 0.84), -0.15), f(0.90 + 0.06 * n, -0.06 + 0.09 * big + 0.04 * n), f(0.995 + 0.03 * n, -0.035 + 0.06 * n * big), f(1.018 + 0.030 * n, -0.05 - drop * 0.45), f(1.008 + 0.012 * n, -0.06 - drop), f(0.93, -0.36)]);
+      const t = Math.max(0, Math.min(1, 0.5 + 0.8 * Math.sin(an * 4 + p2) * Math.sin(an * 9 + p3) + rnd(-0.25, 0.25))), sk = K(0.07, 0.006, 0.006, [0.22, 0.06, 0.05]), v = rnd(0.5, 1.2); cl.push([deep, mix(dark, raw, t), mix(dark, mix(raw, fat, 0.22), t), mix(dark, sk, t), mix(sk, dark, 0.3 + 0.7 * n), deep].map(x => x.map(y => y * v)));
+    }
+    for (let i = 0; i < M; i++) { const g = (i + 1) % M; for (let k = 0; k < 5; k++) for (const [u, m] of (i + k) % 2 ? [[i, k], [g, k], [i, k + 1], [g, k], [g, k + 1], [i, k + 1]] : [[i, k], [g, k], [g, k + 1], [i, k], [g, k + 1], [i, k + 1]]) put(lip[u][m], cl[u][m], 1); }
+    // blunt ends of it, bent over
+    for (let i = 0; i < 8; i++) {
+      const b = B[i]; if (joint && Math.hypot(b[0] - bx, b[1] - bz) < BR + 0.1) continue; const w = rnd(0.04, 0.10), L = rnd(0.05, 0.17), la = rnd(0, 6.283), lk = rnd(0.5, 1.5) * L; let was = null;
+      for (let m = 0; m <= 3; m++) { const t = m / 3, ww = w * [1, 1.05, 0.75, 0.02][m] * rnd(0.85, 1.15), X = b[0] + Math.cos(la) * lk * t * t, Z = b[1] + Math.sin(la) * lk * t * t, yy = b[2] * 0.7 - 0.08 + (L + 0.08) * Math.min(t, 0.80 + 0.1 * t), ring = [0, 1, 2, 3, 4].map(h => [X + Math.cos(h * 1.2566) * ww, yy + rnd(-0.01, 0.01), Z + Math.sin(h * 1.2566) * ww]);
+        if (was) for (let h = 0; h < 5; h++) { const g = (h + 1) % 5, v = h % 2 ? 0.5 : 1; for (const q of [was[h], ring[h], was[g], was[g], ring[h], ring[g]]) put(q, raw, v); } was = ring; }
+    }
+  }
+  if (joint) {
+    // the ball of the joint: smooth and pale, streaked with blood, sitting low in what's left of its capsule
+    const A = 14, B2 = 7, hit = rnd(0, 6.3), Q = []; for (let j = 0; j <= B2; j++) { Q.push([]); for (let i = 0; i < A; i++) { const th = j / B2 * 2.0, an = i / A * 6.283, sx = Math.sin(th) * Math.cos(an), sz = Math.sin(th) * Math.sin(an), cy = Math.cos(th), smear = 0.5 + 0.5 * Math.sin(sx * 5 + hit) * Math.sin(sz * 4.3 + hit * 2) + 0.30 * Math.sin(sx * 13 + sz * 9); Q[j].push([[bx + sx * BR * 0.92, 0.04 + cy * BR * 0.80, bz + sz * BR * 0.92], mix(K(0.36, 0.23, 0.16), K(0.09, 0.003, 0.005), Math.max(0, Math.min(1, smear * 1.1 + (1 - cy) * 0.8 - 0.20)))]); } }
+    for (let j = 0; j < B2; j++) for (let i = 0; i < A; i++) { const g = (i + 1) % A; for (const [p, c] of [Q[j][i], Q[j][g], Q[j + 1][i], Q[j][g], Q[j + 1][g], Q[j + 1][i]]) put(p, c, 1); }
+    for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + rnd(-0.2, 0.2), w = rnd(0.2, 0.42), h = rnd(0.03, 0.2), c = Math.random() < 0.3 ? mix(raw, K(0.34, 0.19, 0.14), 0.3) : raw, at = (an, r, y) => [bx + Math.cos(an) * r, y, bz + Math.sin(an) * r]; for (const p of [at(a - w, BR * 1.12, -0.08), at(a + w, BR * 1.12, -0.08), at(a + rnd(-0.1, 0.1), BR * rnd(0.85, 1.02), h)]) put(p, c, rnd(0.6, 1.1)); }   // (shreds of the capsule round it)
+  }
+  // Skin and the meat under it: separate strips with gaps, short ones and the odd long one, no two the same width. About
+  // a third of them lie stuck across the wound.
+  const bloody = K(0.05, 0.001, 0.002, [0.42, 0.13, 0.12]); let a = rnd(0, 6.3); const end = a + 6.0;
+  while (a < end) {
+    const w = Math.random() < 0.3 ? rnd(0.24, 0.46) : rnd(0.06, 0.20), long = Math.random() < 0.30, stuck = Math.random() < 0.34, red = rnd(0.4, 1.0); a += w;
+    if (Math.random() > 0.12) strip(a, w, (long ? rnd(0.45, 0.80) : rnd(0.16, 0.42)) * (stuck ? 0.9 : 1), rnd(0.05, 0.8), stuck ? rnd(1.3, 2.4) : rnd(-0.1, 0.35), t => mix(bloody, dark, Math.min(1, 0.15 + t * red)), mix(raw, dark, rnd(0, 0.6)), rnd(0.030, 0.065));
+    a += w + (Math.random() < 0.3 ? rnd(0.12, 0.45) : rnd(0, 0.07));
+  }
+  // the edge itself isn't a clean line: torn down the outside in places, wet and dark where the skin's gone
+  if (!joint) for (let an = rnd(0, 0.5); an < 6.2; an += rnd(0.22, 0.75)) {
+    const w = rnd(0.07, 0.26), N = 5, rim = [], low = [], edge = mix(K(0.10, 0.02, 0.012, [0.10, 0.03, 0.03]), dark, 0.3); let h = rnd(0.10, 0.42); for (let i = 0; i <= N; i++) { const u = i / N * 2 - 1, q = an + u * w; rim.push([Math.cos(q) * 1.0, 0.03, Math.sin(q) * 1.0]); const y = -0.02 - h * (1 - Math.abs(u) ** 1.4) * rnd(0.6, 1.1), qq = an + u * w * 0.95; low.push([Math.cos(qq) * 1.045, y, Math.sin(qq) * 1.045]); }
+    for (let i = 0; i < N; i++) { const mid = k => [rim[k][0] * 1.045, -0.01, rim[k][2] * 1.045], c1 = mix(raw, dark, rnd(0, 0.7)); for (const [p, c] of [[rim[i], raw], [rim[i + 1], raw], [mid(i), c1], [rim[i + 1], raw], [mid(i + 1), c1], [mid(i), c1], [mid(i), c1], [mid(i + 1), c1], [low[i], edge], [mid(i + 1), c1], [low[i + 1], edge], [low[i], edge]]) put(p, c, rnd(0.8, 1.15)); }
+  }
+  // strings of tendon, hanging out of the middle of it
+  for (let q = 0; q < 5; q++) {
+    const an = rnd(0, 6.283), r = rnd(joint ? 0.5 : 0.25, 0.82), L = rnd(0.2, 0.75), w = rnd(0.012, 0.030), c = Math.random() < 0.45 ? K(0.30, 0.15, 0.11) : raw, tilt = rnd(0, 0.5), cx = Math.cos(an) * r, cz = Math.sin(an) * r; let was = null;
+    for (let m = 0; m <= 5; m++) { const t = m / 5, ww = w * (1 - 0.7 * t), d = 0.002 + L * t, ring = [0, 1, 2].map(h => [cx + Math.cos(h * 2.09) * ww, 0.06 + (h === 1 ? ww : 0), cz + Math.sin(h * 2.09) * ww, d]); if (was) for (let h = 0; h < 3; h++) { const g = (h + 1) % 3, v = h === 1 ? 0.6 : 1; for (const p of [was[h], ring[h], was[g], was[g], ring[h], ring[g]]) put([p[0], p[1] + p[3], p[2]], c, v, p, [tilt, 0, 0, 0]); } was = ring; }
+  }
+  // what's left of a sleeve or a trouser leg: soaked tatters, thin as they are, outside all that
+  if (cloth) {
+    const wet = K(0.020, 0.0005, 0.0009, undefined, [0.28, 0.14, 0.14]), dry = K(0, 0, 0, undefined, [0.60, 0.60, 0.60]); let b = rnd(0, 6.3); const e2 = b + 5.9;
+    while (b < e2) { const w = rnd(0.10, 0.42); b += w; if (Math.random() > 0.25) strip(b, w, rnd(0.14, 0.75), rnd(0.2, 1.0), rnd(-0.3, 0.1), t => mix(dry, wet, Math.min(1, 0.55 + t)), wet, 0); b += w + rnd(0, 0.3); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); const n3 = h => { const c = new Float32Array(col.length / 3); for (let i = 0; i < c.length / 3; i++) for (let q = 0; q < 3; q++) c[i * 3 + q] = col[i * 9 + h + q]; return new THREE.BufferAttribute(c, 3); }; g.setAttribute('color', n3(0)); g.setAttribute('cSkin', n3(3)); g.setAttribute('cCloth', n3(6)); g.setAttribute('aRoot', new THREE.Float32BufferAttribute(root, 4)); g.setAttribute('aWay', new THREE.Float32BufferAttribute(way, 4));
+  return smooth(g);
+}
 
 // ---------------------------------------------------------------- things being forced out of shape
 const pD = new THREE.Vector3(), pK = new THREE.Vector3();
@@ -2125,7 +2278,7 @@ export class Kerf {
   constructor(mesh, soak, kind, y, nx, nz, r, bone, look) {
     this.mesh = mesh; this.soak = soak; this.kind = kind; this.r = r; this.bone = bone;
     this.k = new THREE.Vector4(y, 0.003, r, 0); this.n = new THREE.Vector2(nx, nz);
-    soak.kerf = this; this._wire();
+    soak.kerf = this; soak.kerfK.value = this.k; soak.kerfN.value = this.n; this._wire();
     const disc = new THREE.CircleGeometry(r * 0.978, 28);
     this.faces = [1, -1].map(s => { const m = new THREE.Mesh(disc, stumpMats[look]); m.rotation.x = s * Math.PI / 2; mesh.add(m); return m; });
     const g = this.strip = new THREE.BufferGeometry();
@@ -2134,7 +2287,7 @@ export class Kerf {
     this.floor = new THREE.Mesh(g, stripMat); this.floor.frustumCulled = false; mesh.add(this.floor);
     this.set(0);
   }
-  _wire() { this.soak.attach(this.mesh.material, this.kind); this.soak.mats = [...new Set(this.soak.mats)]; }
+  _wire() { if (this.soak.flesh) return; this.soak.attach(this.mesh.material, this.kind); this.soak.mats = [...new Set(this.soak.mats)]; }
   inBone(depth) { return Math.abs(1 - 2 * depth) < this.bone / this.r; }
   set(depth) {
     const r = this.r, off = r * (1 - 2 * depth), hw = 0.0034 + 0.0030 * depth, y = this.k.x, half = Math.sqrt(Math.max(0, r * r * 0.9 - off * off));
@@ -2151,6 +2304,6 @@ export class Kerf {
   dispose() {
     for (const f of this.faces) f.removeFromParent();
     this.faces[0].geometry.dispose(); this.floor.removeFromParent(); this.strip.dispose();
-    this.soak.kerf = null; this._wire();
+    this.soak.kerf = null; this.soak.kerfK.value = new THREE.Vector4(0, 0, 9, 0); this._wire();
   }
 }

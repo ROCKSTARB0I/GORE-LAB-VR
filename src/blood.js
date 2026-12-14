@@ -3,9 +3,14 @@
 //  - BloodFloor: the floor remembers how thick the blood is everywhere, so pools grow, join, smear and dry
 //  - the spatter pictures' material (splashes on floors and walls, that run and dry)
 import * as THREE from '../vendor/three.module.js';
-import { spatterPic, sheetPic } from './insides.js?v=62';
+import { spatterPic, sheetPic } from './insides.js?v=63';
 
 export const clock = { value: 0 };   // game seconds: what wet blood dries by
+// Work that can wait for the next picture or two: what a blow does to the parts next door, mostly. A little is done
+// each frame, so one shot that breaks a bone and opens three parts never stops the game.
+const LATER = [];
+export const later = f => { LATER.push(f); };
+export function catchUp(ms = 1.2) { const t = performance.now(); while (LATER.length) { const f = LATER.shift(); try { f(); } catch (e) { console.error(e); } if (performance.now() - t > ms) break; } }
 const NOISE2 = /* glsl */`
 float bH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float bN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(bH(i), bH(i + vec2(1, 0)), f.x), mix(bH(i + vec2(0, 1)), bH(i + vec2(1, 1)), f.x), f.y); }
@@ -76,7 +81,7 @@ export function sheetMesh() {
   g.setAttribute('aB', B);   // which way and how far it reaches, and its age 0..1
   g.setAttribute('aC', C);   // cell x, cell y, mirrored, strength
   g.instanceCount = 0;
-  const m = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x9a8c8c, shininess: 70, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x9a8c8c, shininess: 70, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   m.onBeforeCompile = sh => {
     sh.uniforms.uPic = { value: sheetPic.map }; sh.uniforms.uBump = { value: sheetPic.normalMap };
     sh.vertexShader = 'attribute vec4 aA, aB, aC;\nvarying vec2 vPic, vLocal;\nvarying vec4 vC;\nvarying vec3 vS, vD, vW;\n' + sh.vertexShader.replace('#include <project_vertex>', /* glsl */`
@@ -173,7 +178,11 @@ void main() {
     d = min(d, cap(p, vec2(0.36 * vS.w, -0.30), vec2(0.74 * vS.w, 0.05), 0.10));
     float m = smoothstep(0.03, -0.04, d) * smoothstep(0.2, 0.5, n + 0.25 * vS.y); o = vec3(0.0, m * 0.5, m * vS.y);
   } else {
-    float a = atan(vP.y, vP.x), e = 0.52 + 0.34 * bN(vec2(a * 3.5 + vS.w * 13.0, vS.w)) * bN(vec2(a * 9.0, vS.w * 5.0)), k = smoothstep(e, e - 0.22, l);
+    vec2 dr = vP / max(l, 0.001); float e = 0.46 + 0.13 * bN(dr * 1.4 + vS.w * 13.0) + 0.03 * bN(dr * 5.0 + vS.w * 7.0), k = smoothstep(e, e - 0.20, l);
+    for (int i = 0; i < 9; i++) {
+      float f = float(i), ha = fract(sin(f * 12.9 + vS.w * 78.2) * 43758.5), hb = fract(sin(f * 39.3 + vS.w * 11.1) * 24634.6), an = (f + ha) * 0.698, far = 0.56 + 0.36 * hb, rr = (0.085 - 0.070 * hb) * (0.6 + 0.7 * ha);
+      k = max(k, smoothstep(rr, rr * 0.45, length(vP - far * vec2(cos(an), sin(an)))));
+    }
     o = vec3(k * vS.y, step(0.1, k) * 0.6, 0.0);
   }
   gl_FragColor = vec4(o, 0.0);
@@ -186,7 +195,7 @@ const tileGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 function tileMat(rt) {
   const at = { value: new THREE.Vector2() };
-  const m = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x3c3434, shininess: 160, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const m = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x3c3434, shininess: 160, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -60 });
   m.userData.at = at;
   m.onBeforeCompile = sh => {
     sh.uniforms.uField = { value: rt.texture }; sh.uniforms.uTile = at;

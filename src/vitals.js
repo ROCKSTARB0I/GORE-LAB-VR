@@ -1,8 +1,9 @@
 // What keeps a body going, and what a wound does to it: organs that can be hit,
 // a limited amount of blood, breath, and pain that doesn't just go away.
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=62';
-import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn, tornMat } from './insides.js?v=62';
+import { segSeg } from './physics.js?v=63';
+import { liteOf, setLite } from './shown.js?v=63';   // [gore2]
+import { ANATOMY, organShape, organMat, Opening, GutTube, wrapWound, woundMats, pressIn, tornMat } from './insides.js?v=63';
 
 const V3 = THREE.Vector3;
 const a = new V3(), b = new V3(), c = new V3(), dir = new V3(), out = new V3(), q = new THREE.Quaternion(), Z = new V3(0, 0, 1);
@@ -10,7 +11,7 @@ const SPINE = [new V3(0, -0.27, -0.062), new V3(0, 0.30, -0.062)], AORTA = [new 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const sstep = (x, lo, hi) => { const t = clamp((x - lo) / (hi - lo)); return t * t * (3 - 2 * t); };
 const FAINT = 0.3, EMPTY = 0.13;
-const PALE_SKIN = new THREE.Color(0xb4babd), PALE_FACE = new THREE.Color(0xb9c8d4);
+const PALE_SKIN = new THREE.Color(0x9aa09f), PALE_FACE = new THREE.Color(0xa3acb0);
 
 export class Vitals {
   constructor(d) {
@@ -89,10 +90,10 @@ export class Vitals {
     // enough damage in one place and there's a hole right through to the inside
     const s = d.s;
     if (kind === 'bullet') {
-      if (cluster >= 3) this.open(pos, pos, 0.016 + 0.0065 * Math.min(cluster, 8));
+      if (cluster >= 3) this.open(pos, pos, 0.016 + 0.0065 * Math.min(cluster, 8), 0.085, cluster >= 6);   // (a whole shotgun load in one place goes right through)
       else if (hits >= (big ? 2 : 4)) this.open(pos, pos, big ? 0.03 : 0.02, 0.075);
       const far = cluster >= 6 ? 0.045 : big && cluster === 1 ? 0.024 : 0;
-      if (far) { const p = this.exit(from, to); if (p) this.open(p, p, far); }
+      if (far) { const p = this.exit(from, to); if (p) this.open(p, p, far, 0.085, cluster >= 6); }
     } else if (kind === 'slash' && hits >= (big ? 2 : 3)) {
       c.copy(up).multiplyScalar(0.045 + (big ? 0.03 : 0));
       this.open(b.copy(pos).sub(c).clone(), pos.clone().add(c), 0.010 + (big ? 0.006 : 0), 0.04);
@@ -129,7 +130,8 @@ export class Vitals {
       const l = Math.hypot(dir.x, dir.z);
       hit = l > 0.1 && Math.abs((x0 - a.x) * dir.z - (z0 - a.z) * dir.x) / l < bone.r * 0.3;
     }
-    if (hit) this.leak(mesh, pos, n, 1, big ? 0.042 : 0.022, true);
+    // an arm takes minutes; the big one in the thigh doesn't
+    if (hit) this.leak(mesh, pos, n, 1, bone.leg ? (big ? 0.042 : 0.022) : big ? 0.0028 : 0.0018, true);
   }
   // size: how much you see. loss: blood lost a second, on top of ordinary bleeding. pump: spurts with the heart.
   leak(mesh, pos, n, size, loss = 0, pump = false) {
@@ -207,11 +209,11 @@ export class Vitals {
 
   // ---- holes ---------------------------------------------------------------
   // Tear the trunk open from A to B (both in the torso's space).
-  open(A, B, r, most = 0.085) {
+  open(A, B, r, most = 0.085, thru = false) {
     const d = this.d;
     if (!d.constructor.gore.guts || d.split || d.skeleton || !d.torsoMesh.visible || d.burnT > 5) return false;
     this.openUp();
-    this.cut.add(A, B, r, most); this.look_(); const fl = d.fleshes?.get(d.torsoMesh); if (fl && !fl.cutIn) { fl.cutIn = true; fl.rewire(); }
+    this.cut.add(A, B, r, most, thru); this.look_(); const fl = d.fleshes?.get(d.torsoMesh); if (fl && !fl.cutIn) { fl.cutIn = true; fl.rewire(); }
     // wounds that were there have gone with the skin
     d.wounds = d.wounds.filter(w => w.decal.parent !== d.torsoMesh || this.cut.edge(w.decal.position) > 0.006 || d._dropWound(w));
     a.addVectors(A, B).multiplyScalar(0.5);
@@ -240,7 +242,7 @@ export class Vitals {
       const C = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < C.length; i += 3) { const v = 0.7 + 0.6 * Math.abs(Math.sin(i * 0.37)); C[i] = 0.26 * v; C[i + 1] = 0.022 * v; C[i + 2] = 0.020 * v; } g.setAttribute('color', new THREE.BufferAttribute(C, 3));
       this.root = new THREE.Mesh(g, tornMat); this.cut.group.add(this.root);
     }
-    for (const n of ['lUpperArm', 'rUpperArm', 'lThigh', 'rThigh']) { const b = d.bone[n]; if (b?.mesh && !b.severed && !b.lost) d._flesh(b.mesh, 'limb', b)?.inTrunk(); }   // [gore2]
+    for (const n of ['lUpperArm', 'rUpperArm', 'lThigh', 'rThigh']) { const b = d.bone[n]; if (b?.mesh && !b.severed && !b.lost) d.fx.later(() => { if (!d.gone && b.mesh && !b.severed && !b.lost) d._flesh(b.mesh, 'limb', b)?.inTrunk(); }); }   // [gore2]
     this.look_(); const fl = d.fleshes?.get(d.torsoMesh); if (fl && !fl.cutIn) { fl.cutIn = true; fl.rewire(); }
   }
   // An explosion at c tears out the side that faced it.
@@ -272,9 +274,9 @@ export class Vitals {
   // a caved-in chest has a caved-in ribcage behind it
   bendCage() {
     if (!this.cut || !this.d.dents?.length) return;
-    if (!this.cage) { this.cage = this.cut.cage.geometry.clone(); this.cut.cage.geometry = this.cage; this.bent = 0; }
-    for (; this.bent < this.d.dents.length; this.bent++) { const k = this.d.dents[this.bent]; pressIn(this.cage, k.at, a.copy(k.at).setY(0).normalize().negate(), k.depth * 1.15, 0.055); }
-    this.cage.computeVertexNormals();
+    if (!this.cage) { const was = this.cut.cage.geometry; this.cage = was.clone(); this.cut.cage.geometry = this.cage; this.bent = 0; const l = liteOf(was); if (l) setLite(this.cage, this.cage2 = l.clone()); }
+    for (; this.bent < this.d.dents.length; this.bent++) { const k = this.d.dents[this.bent]; pressIn(this.cage, k.at, a.copy(k.at).setY(0).normalize().negate(), k.depth * 1.15, 0.055); if (this.cage2) pressIn(this.cage2, k.at, a.copy(k.at).setY(0).normalize().negate(), k.depth * 1.15, 0.055); }
+    this.cage.computeVertexNormals(); this.cage2?.computeVertexNormals();
   }
   // is this spot (in the world) at one of the holes, close enough to reach in?
   atHole(p, room = 0.05) { return !!this.cut && this.d.torsoMesh.visible && this.cut.edge(this.toTorso(p, c)) < room / this.d.s; }
@@ -298,7 +300,10 @@ export class Vitals {
     this.gone.add(name); delete this.organs[name]; this.drop(m);
     d.fx.spray(at, dir.set(0, 0.2, 1).applyQuaternion(d.torsoMesh.quaternion), 26, 3, 0.8);
     this.feel(0.7); d.bleeding += 1.2;
-    if (kind === 'guts') { d.gutted = true; if (d.alive) d.constructor.say(d, 'gutted'); return d._rope(at, 11, d.p.pelvis); }
+    if (kind === 'guts') { d.gutted = true; if (d.alive) d.constructor.say(d, 'gutted'); 
+      let lip = null, bd = 9; if (this.cut) for (let i = 0; i < this.cut.n; i++) { const k = this.cut.dist(i, c.fromArray(ANATOMY.guts.at)); if (k < bd) { bd = k; lip = this.cut.a[i]; } }   // [gore2] out over the edge of the hole it came from
+      return d._rope(at, 11, d.p.pelvis, lip);
+    }
     const p = d._organ(kind, at);
     // the vessels it hangs from
     const root = kind === 'heart' || kind === 'lung' ? d.p.chest : d.p.pelvis, chain = [root], sticks = [];
@@ -354,6 +359,7 @@ export class Vitals {
   update(h) {
     const d = this.d, alive = d.alive;
     if (this.loose?.length && (this.loose[0].t -= h) <= 0) { const { tube } = this.loose.shift(); tube.mesh.removeFromParent(); tube.dispose(); d.guts = d.guts.filter(g => g !== tube); }
+    if (d.feeds && (this.feedT = (this.feedT ?? 0) - h) <= 0) { this.feedT = 0.03; for (const f of d.feeds) if (d.guts.includes(f.tube)) d._payOut(f); }   // [gore2] hand over hand
     for (let i = this.tethers.length - 1; i >= 0; i--) {
       const t = this.tethers[i];
       if (t.p.gone || t.stick.dead) this.tethers.splice(i, 1);
@@ -366,6 +372,7 @@ export class Vitals {
     const ph = this.beat % 1, squeeze = beating && ph < 0.4 ? Math.sin(ph / 0.4 * Math.PI) : 0;
     this.squeeze = squeeze;
     this.bleed(h, squeeze, alive);
+    this.flush(h, alive);
     if ((this.lookT -= h) <= 0) { this.lookT = 0.25; this.look(); }
     if (!alive) return;
     if (d.bleedOut) { this.blood = Math.min(this.blood, Math.max(0.1, d.hp / d.maxHp)); return; }
@@ -478,7 +485,7 @@ export class Vitals {
     const press = alive ? clamp((this.blood - 0.1) / 0.6) : 0;
     for (let i = this.leaks.length - 1; i >= 0; i--) {
       const k = this.leaks[i];
-      k.t += h;
+      const down = a.copy(k.pos).applyQuaternion(k.mesh.quaternion).add(k.mesh.position).y < 0.42 && this.d.p.pelvis.pos.y < 0.5, trunk = k.mesh === this.d.torsoMesh; k.t += !alive && down ? h * (trunk ? 0.28 : 0.5) : h;   // [gore2]
       const run = k.pump ? (alive ? 1 : Math.max(0, 1 - k.t / 25)) : Math.max(0, 1 - k.t / (alive ? 45 : 14));
       if (run <= 0 || !k.mesh.parent) { this.leaks.splice(i, 1); continue; }
       if (!k.mesh.visible) continue;
@@ -496,7 +503,7 @@ export class Vitals {
       // Down on the floor (or close to it) it doesn't fly anywhere: it wells up, runs round the body and pools.
       const low = a.y < 0.42 && this.d.p.pelvis.pos.y < 0.5;
       if (low) {
-        const left = Math.max(0.15, (this.blood - 0.05) / 0.95);
+        const left = Math.max(alive ? 0.15 : 0.45, (this.blood - 0.05) / 0.95) * (trunk ? 2.4 : 1.3);
         this.d.fx.pool(k, a.x + out.x * 0.05, a.y, a.z + out.z * 0.05, h * (k.pump ? 0.16 : 0.035 + 0.075 * k.size) * Math.max(run, 0.25) * (alive ? 0.5 + 0.5 * press : 0.8) * left);
         // dragged, or crawling: a wide wet trail
         if (k.sx === undefined) { k.sx = a.x; k.sz = a.z; }
@@ -507,12 +514,18 @@ export class Vitals {
       if (Math.random() < rate * h) { dir.copy(out).multiplyScalar(0.4); dir.y -= 0.6; this.d.fx.jet(a, dir, 1, 0.35, 0.4); }
     }
   }
+  // Held by the throat: the face, the ears and the top of the neck go dark and come back when they're let go.
+  flush(h, alive) {
+    const d = this.d, c = d.bleedOut || d.headGone || d.skeleton ? 0 : d.mus ? d.mus.choking ?? 0 : Math.min(1, (d.chokeT ?? 0) / 4), now = this.red ?? 0; if (!now && c < 0.02) return;
+    const to = sstep(c, 0.04, 0.85), v = alive ? now + (to - now) * Math.min(1, h * (to > now ? 2.5 : 1.1)) : Math.max(0, now - h * 0.02);
+    this.red = v < 0.004 && to === 0 ? 0 : v; const H = d.soaks.get(d.headMesh), N = d.soaks.get(d.neckMesh) ?? this.neckSoak; if (H) H.flush.value.x = this.red; if (N) N.flush.value.set(this.red, -0.050 * d.s, 0.030 * d.s);
+  }
   // the colour drains out of them, and their insides move
   look() {
     const d = this.d, pale = d.skeleton ? 0 : sstep(this.blood, 0.9, 0.3);
     if (Math.abs(pale - this.paleAt) < 0.02) return;
     this.paleAt = pale;
-    for (const [m, base] of d.skins) m.color.copy(base).lerp(m === d.headMesh.material ? PALE_FACE : PALE_SKIN, pale * (m === d.headMesh.material ? 0.85 : 0.62));
+    for (const [m, base] of d.skins) m.color.copy(base).lerp(m === d.headMesh.material ? PALE_FACE : PALE_SKIN, pale * (m === d.headMesh.material ? 0.42 : 0.40));
   }
   sync() {
     const heart = this.organs.heart;

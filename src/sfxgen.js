@@ -579,23 +579,37 @@ const LOOPS = {
 };
 
 const VARIANTS = { minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, snap: 5, rip: 6, wrench: 4, hammer: 4, sawFlesh: 5, sawBone: 5, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
-const cache = {};
-// all variations of one sound as AudioBuffers (built on first use)
-export function buffers(ac, name) {
-  if (cache[name]) return cache[name];
-  SR = ac.sampleRate;
-  const recipe = RECIPES[name] || LOOPS[name];
-  if (!recipe) return null;
-  const n = LOOPS[name] ? 1 : VARIANTS[name] ?? 3, list = [];
-  for (let v = 0; v < n; v++) {
-    const data = recipe(rng(name.length * 977 + v * 7919 + name.charCodeAt(0)));
-    const b = ac.createBuffer(1, data.length, SR); b.copyToChannel(data, 0); list.push(b);
-  }
-  return cache[name] = list;
+const cache = {}, asked = new Set();
+// [gore2] every take is made from its name and number alone, so it's the same wherever it's made: normally on another thread (this
+// same file), started while the game loads. A sound that's needed before it has come gets one take made here, not all of them.
+const takesOf = name => LOOPS[name] ? 1 : VARIANTS[name] ?? 3;
+function makeTake(name, v, rate) { SR = rate; return (RECIPES[name] || LOOPS[name])(rng(name.length * 977 + v * 7919 + name.charCodeAt(0))); }
+function put(ac, name, v, data) { const l = cache[name] ??= []; if (l.length !== v) return; const b = ac.createBuffer(1, data.length, ac.sampleRate); b.copyToChannel(data, 0); l.push(b); }
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) self.onmessage = e => { const { name, v, rate } = e.data, d = makeTake(name, v, rate); self.postMessage({ name, v, d }, [d.buffer]); };
+let maker = null, noMaker = false, due = 0; const queue = []; let pumping = false;
+function ask(ac, name) {
+  if (asked.has(name)) return; asked.add(name); const jobs = []; for (let v = cache[name]?.length ?? 0; v < takesOf(name); v++) jobs.push([name, v]);
+  if (!maker && !noMaker) try {
+    maker = new Worker(new URL(import.meta.url), { type: 'module' });
+    maker.onmessage = e => { put(ac, e.data.name, e.data.v, e.data.d); if (--due <= 0) { maker.terminate(); maker = null; } };
+    maker.onerror = () => { noMaker = true; maker = null; due = 0; for (const n of asked) for (let v = cache[n]?.length ?? 0; v < takesOf(n); v++) queue.push([n, v]); pump(ac); };
+  } catch { noMaker = true; maker = null; }
+  if (maker) for (const [name, v] of jobs) { due++; maker.postMessage({ name, v, rate: ac.sampleRate }); } else { queue.push(...jobs); pump(ac); }
 }
-// build everything a little at a time so the first shot doesn't stutter
-export function warm(ac) {
-  const names = [...Object.keys(LOOPS), ...Object.keys(RECIPES)];
-  const next = () => { const n = names.shift(); if (!n) return; buffers(ac, n); setTimeout(next, 15); };
+// no other thread to be had: one take every few frames
+function pump(ac) {
+  if (pumping) return; pumping = true;
+  const next = () => { const j = queue.shift(); if (!j) { pumping = false; return; } if ((cache[j[0]]?.length ?? 0) === j[1]) put(ac, j[0], j[1], makeTake(j[0], j[1], ac.sampleRate)); setTimeout(next, 15); };
   setTimeout(next, 50);
 }
+// the takes of one sound there are so far (always at least one)
+export function buffers(ac, name) {
+  if (!RECIPES[name] && !LOOPS[name]) return null;
+  if (!cache[name]?.length) put(ac, name, 0, makeTake(name, 0, ac.sampleRate));
+  if (cache[name].length < takesOf(name)) ask(ac, name);
+  return cache[name];
+}
+// get everything made in the background: what a fight needs first. The guns and bangs in here aren't asked for: those come from gunfx.js now
+const FIRST = ['flesh', 'splat', 'squish', 'snap', 'punchBody', 'punchFace', 'punchCrunch', 'bodyfall', 'rip', 'wall', 'metalHit', 'ricochet', 'hurt', 'bash', 'cut', 'stab'];
+const OLD = new Set(['pistol', 'explosion', 'handcannon', 'sniper', 'rocket', 'sawnoff', 'lever', 'magnum', 'shotgun', 'service', 'launcher', 'revolver', 'rifle', 'snub', 'pocket', 'smg', 'mpistol', 'minigun']);
+export function warm(ac) { for (const n of new Set([...FIRST, ...Object.keys(RECIPES), ...Object.keys(LOOPS)])) if (!OLD.has(n) && (RECIPES[n] || LOOPS[n])) ask(ac, n); }

@@ -1,31 +1,32 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=62';
-import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=62';   // [club2] HOLD
-import { Gore } from './gore.js?v=62';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=62';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=62';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=62';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=62';
-import { setCutRenderer, warmCuts } from './cut.js?v=62';
-import { Front } from './front.js?v=62';
-import { MapKit, setItemTransform } from './mapkit.js?v=62';
-import { Items } from './items.js?v=62';
-import * as AV from './avatar.js?v=62';
-import * as GR from './grip.js?v=62';
-import * as MU from './muscle.js?v=62';   // [body2] people you can get hold of
-import * as RL from './reload.js?v=62';
-import * as TZ from './taser.js?v=62';
-import * as TVM from './tv.js?v=62';
-import { sfx, music, club } from './audio.js?v=62';
-import { score } from './score.js?v=62';
-import * as NB from './grenade.js?v=62';
-import { Explosions } from './explode.js?v=62';
-import { Muzzle } from './muzzle.js?v=62';
-import { Life } from './life.js?v=62';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=62';
-import * as DR from './drinks.js?v=62';   // [club2] drinks, money and getting drunk
-import * as TUT from './tutorial.js?v=62';
-import { Doors, doorwaySpecs } from './doors.js?v=62';
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=63';
+import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=63';   // [club2] HOLD
+import { Gore } from './gore.js?v=63';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=63';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=63';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=63';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=63';
+import { setCutRenderer, warmCuts } from './cut.js?v=63';
+import { Front } from './front.js?v=63';
+import { MapKit, setItemTransform } from './mapkit.js?v=63';
+import { Items } from './items.js?v=63';
+import * as AV from './avatar.js?v=63';
+import * as GR from './grip.js?v=63';
+import * as MU from './muscle.js?v=63';   // [body2] people you can get hold of
+import * as RL from './reload.js?v=63';
+import * as TZ from './taser.js?v=63';
+import * as TVM from './tv.js?v=63';
+import { sfx, music, club } from './audio.js?v=63';
+import { score } from './score.js?v=63';
+import * as NB from './grenade.js?v=63';
+import { Explosions } from './explode.js?v=63';
+import { Muzzle } from './muzzle.js?v=63';
+import { Life } from './life.js?v=63';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=63';
+import * as DR from './drinks.js?v=63';   // [club2] drinks, money and getting drunk
+import * as TUT from './tutorial.js?v=63';
+import { Doors, doorwaySpecs } from './doors.js?v=63';
+import * as MEM from './mem.js?v=63';   // [mem] giving the graphics card its memory back
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -375,15 +376,19 @@ let mapGroup = null;
 // A wall mirror: each frame the scene is drawn from the camera reflected in the
 // mirror's plane into a texture, which the mirror shows. Layer 5 holds things only
 // the mirror sees (your own head); layer 6 things only your eyes see (screen overlays).
+// Mirrors and security screens are drawn exactly as the eye's own picture is (ready for the screen), so they use the same
+// materials instead of needing their own copy of each. Whatever shows the picture turns it back with fromScreen()
+const likeScreen = rt => { rt.isXRRenderTarget = true; rt.texture.colorSpace = THREE.SRGBColorSpace; return rt; };
+const FROM_SCREEN = 'vec3 fromScreen(vec3 c) { return mix(pow(c * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), c * 0.0773993808, vec3(lessThanEqual(c, vec3(0.04045)))); }\n';
 const MIRROR_ONLY = 5, EYES_ONLY = 6;
 let mirror = null;
 function addMirror(g, x, y, z, w, h) {
-  const rt = new THREE.WebGLRenderTarget(768, 576);
+  const rt = likeScreen(new THREE.WebGLRenderTarget(768, 576));
   const mat = new THREE.ShaderMaterial({
     uniforms: { tDiffuse: { value: rt.texture }, textureMatrix: { value: new THREE.Matrix4() }, tint: { value: new THREE.Color(0xe8eef4) } },
     vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv; void main() { vUv = textureMatrix * modelMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     // (#include has to sit on its own line)
-    fragmentShader: 'uniform sampler2D tDiffuse; uniform vec3 tint; varying vec4 vUv;\nvoid main() {\n  vec4 c = texture2DProj(tDiffuse, vUv);\n  gl_FragColor = vec4(c.rgb * tint, 1.0);\n  #include <colorspace_fragment>\n}',
+    fragmentShader: FROM_SCREEN + 'uniform sampler2D tDiffuse; uniform vec3 tint; varying vec4 vUv;\nvoid main() {\n  vec4 c = texture2DProj(tDiffuse, vUv);\n  gl_FragColor = vec4(fromScreen(c.rgb) * tint, 1.0);\n  #include <colorspace_fragment>\n}',
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   mesh.position.set(x, y, z); mesh.rotation.y = Math.PI / 2; g.add(mesh);
@@ -439,11 +444,11 @@ function renderMirror() {
 // Only while you're near a monitor, one camera per frame in turn (fewer in the headset).
 const CCTV = { cams: [], screens: [], i: 0, skip: 0, clock: -1, near: false };
 const CCTV_W = 640, CCTV_H = 360;
-const cctvFrag = `uniform sampler2D tFeed, tInfo; uniform float uTime, uLive; varying vec2 vUv;
+const cctvFrag = FROM_SCREEN + `uniform sampler2D tFeed, tInfo; uniform float uTime, uLive; varying vec2 vUv;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec2 uv = vUv;
-  vec3 c = texture2D(tFeed, uv).rgb;
+  vec3 c = fromScreen(texture2D(tFeed, uv).rgb);
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   c = pow(mix(vec3(l), c, 0.82), vec3(0.8)) * 1.9;                           // a security camera: flat colour, gain turned right up in the dark
   c += (h21(uv * 517.0 + fract(uTime * 7.3)) - 0.5) * 0.035;                  // sensor noise
@@ -462,7 +467,7 @@ function setupCCTV(def) {
   for (const c of cc.cams) {
     const cam = new THREE.PerspectiveCamera(c.fov ?? 70, CCTV_W / CCTV_H, 0.08, 70);
     cam.position.set(...c.pos); cam.lookAt(new V3(...c.look)); cam.layers.enable(MIRROR_ONLY); cam.layers.disable(EYES_ONLY); cam.updateMatrixWorld();
-    const rt = new THREE.WebGLRenderTarget(CCTV_W, CCTV_H, { generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0 });
+    const rt = likeScreen(new THREE.WebGLRenderTarget(CCTV_W, CCTV_H, { generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0 }));
     CCTV.cams.push({ name: c.name, cam, rt, done: false });
   }
   for (const s of cc.screens) {
@@ -524,6 +529,25 @@ mirrorOnly(selfHead); scene.add(selfHead);
 const selfNeck = new THREE.Object3D();   // (the new head has its own neck)
 camera.layers.enable(EYES_ONLY);
 let huntOK = false;   // [pelt]
+// [gore2] every wound, blast and muzzle flash made ready before anyone needs it. All of it's done once, on the loading screen; maps only
+// add what's new to them (so keep every map's lights and fog the same KIND: one without fog gets one too far off to see)
+const NO_FOG = new THREE.Fog(0x000000, 1e5, 2e5);
+const rehearse = () => Dummy.rehearse(world, scene, gore, renderer, camera, () => { const q = new THREE.Vector3(0, -30, 0); booms.spawn(q, 1, -31); muzzles.at(q, new THREE.Vector3(0, -30, -1), 'pistol'); const fly = life.herd('fly').mesh, n0 = fly.count, v0 = fly.visible; fly.count = Math.max(1, n0); fly.visible = true; return () => { fly.count = n0; fly.visible = v0; const e = booms.list.pop(), was = boomKept; boomKept = [...e.sprites.map(x => x.s), e.ring?.m, e.embers, e.debris, ...booms.scorches.splice(0)].filter(Boolean); scene.remove(...boomKept); for (const x of was) [].concat(x.material).forEach(m => m.dispose()); booms.clear(); muzzles.clear(); return boomKept; }; });
+// Every light in the scene is worked into every material, so one light more (or less) means building them all again: seconds of
+// nothing. So there are only ever four: the sky, the sun, the blast's and the muzzle flash's. Any other lamp (the club's, the
+// taser's) is only a wish: it borrows one of the last two while nobody's using it, the brightest first
+const LAMPS = [], lend = l => { l.isLight = false; LAMPS.push(l); }, wp = new V3();
+let lendable = null;
+function lendLights() {
+  lendable ??= [booms, muzzles].map(o => ({ o, l: o.light, color: o.light.color.clone(), distance: o.light.distance, decay: o.light.decay, lent: false }));
+  for (let i = LAMPS.length - 1; i >= 0; i--) { let t = LAMPS[i]; while (t.parent) t = t.parent; if (t !== scene) LAMPS.splice(i, 1); }   // (its map's gone)
+  LAMPS.sort((a, b) => b.intensity - a.intensity); let k = 0;
+  for (const { o, l, color, distance, decay } of lendable) {
+    const w = (o === booms ? o.flash : o.popI) > 0 ? null : LAMPS[k]?.intensity > 0 ? LAMPS[k++] : undefined;
+    if (w) { l.position.copy(w.getWorldPosition(wp)); l.color.copy(w.color); l.distance = w.distance; l.decay = w.decay; l.intensity = w.intensity; }
+    else { l.color.copy(color); l.distance = distance; l.decay = decay; if (w === undefined) l.intensity = 0; }
+  }
+}
 function setMap(key, fromNet = false) {
   if (!MAPS[key]) key = 'lab';
   // in a multiplayer game the host picks the map for everyone
@@ -542,14 +566,16 @@ function setMap(key, fromNet = false) {
   sfx.ambience?.(S.follow ? null : def.amb);
   music.setMapSong?.(def.song ?? null);   // (a map with its own song plays it in place of the picked track)
   sfx.reverb(def.verb ?? null);
-  scene.fog = def.fog ? new THREE.Fog(def.fog[0], def.fog[1], def.fog[2]) : null;
+  scene.fog = def.fog ? new THREE.Fog(def.fog[0], def.fog[1], def.fog[2]) : NO_FOG;
   if (mapGroup) {
+    try { MAPS[S.map]?.clean?.(); } catch (e) { console.error(e); }   // [mem] (a map that has things of its own to put away)
+    mirror?.rt.dispose();   // [mem]
     scene.remove(mapGroup);
     // (the map kit's materials, textures and prop shapes are shared between maps: keep them)
     mapGroup.traverse(o => {
       if (o.name?.startsWith('items:')) { o.dispose?.(); return; }
-      o.geometry?.dispose();
-      if (o.material && !o.name?.startsWith('kit:')) for (const m of [o.material].flat()) { m.map?.dispose?.(); m.dispose?.(); }   // (some meshes carry a list of materials)
+      o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.skeleton?.dispose();   // [mem] its copies' places, its bones
+      if (o.material && !o.name?.startsWith('kit:')) for (const m of [o.material].flat()) MEM.freeMaterial(m);   // (some meshes carry a list of materials)   // [mem] all its pictures
     });
   }
   items.clear(); mapKit = null;
@@ -586,7 +612,8 @@ function setMap(key, fromNet = false) {
   gore.clear(); booms.clear(); gore.wallH = def.wallH ?? def.ceil ?? WALL_H;
   S.map = key; saveSettings(); drawMenu(); drawPanel(); drawMainMenu();
   CL.spk = null;
-  if (started) { fullReset(); syncClub(); Dummy.rehearse(world, scene, gore, renderer, camera); }   // [gore2] every wound's materials made ready for this map's lights
+  mapGroup?.traverse(o => { if (o.isPointLight) lend(o); });   // [gore2]
+  if (started) { fullReset(); syncClub(); rehearse(); sweepMem(); }   // [mem] sweepMem   // [gore2] every wound's materials made ready for this map's lights
 }
 // Back to a clean slate: bodies, props, blood, debris and weapons all go; kills stay.
 function fullReset() {
@@ -597,8 +624,8 @@ function fullReset() {
   for (const s of tvSets) { const it = s.it, f = tv3.set(0, 0, 1).applyQuaternion(it.quat).setY(0).normalize(); makeTool('remote', it.pos.x + f.x * 1.3, 0.6, it.pos.z + f.z * 1.3); }   // a remote for each TV
   const sp = START.spots;
   if (BARE.has(S.map) || S.map === 'club' || MAPS[S.map]?.peaceful) { /* people live here: no test dummies */ }
-  else if (sp?.length >= 3) { spawnDummy(sp[0][0], sp[0][1]); spawnDummy(sp[1][0], sp[1][1]); spawnDummy(sp[2][0], sp[2][1]); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
-  else { spawnBarrel(3.5, -5.5); spawnDummy(-2, -4.5); spawnDummy(0.5, -5.5); spawnDummy(2.5, -4); }
+  else if (sp?.length >= 3) { spawnSeveral(3, i => spawnDummy(sp[i][0], sp[i][1])); if (sp[3]) spawnBarrel(sp[3][0], sp[3][1]); }
+  else { spawnBarrel(3.5, -5.5); spawnSeveral(3, i => spawnDummy(...[[-2, -4.5], [0.5, -5.5], [2.5, -4]][i])); }
   spawnFolk();
   MAPS[S.map]?.herd?.reset();
   P.hp = 100;
@@ -607,6 +634,7 @@ function fullReset() {
   const slot = net.on ? net.color : 0, r = tv.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw)), back = tv2.set(Math.sin(START.yaw), 0, Math.cos(START.yaw));
   rig.position.set(START.x, S.height + P.y, START.z).addScaledVector(r, net.on ? (slot % 4 - 1.5) * 1.1 : 0).addScaledVector(back, net.on ? Math.floor(slot / 4) * 1.1 : 0);
   if (inVR) rig.rotation.y = START.yaw; else { rig.rotation.y = 0; yaw = START.yaw; pitch = 0; }
+  sweepMem();   // [mem]
 }
 function addKill() { S.kills++; saveKills(); drawPanel(); }
 const fmtKills = () => S.kills === Infinity ? '∞' : S.kills;
@@ -628,12 +656,13 @@ world.boxes.push(TABLE);
 // baked light), with hundreds of loose things to pick up (items.js).
 const KIT_MAPS = ['basement', 'camp', 'city', 'alley', 'club', 'lab', 'warehouse', 'rooftop', 'rooftopDay', 'backyard', 'backyardNight', 'town', 'yard', 'prison', 'range', 'hunt'];   // (the OG maps' remasters; if a file's missing the old build below is kept)
 KIT_MAPS.push('manor');   // MANOR (the storm manor: delete this line to ship without it)
+KIT_MAPS.push('bar');   // [bar] (the roadhouse: delete this line to ship without it)
 const items = new Items(world, setItemTransform);
 // real doors, hinged, shut until something opens them (doors.js)
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=62').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=63').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -706,6 +735,17 @@ function buildNav() {
 }
 const navCell = (x, z) => { const n = NAV.n, i = Math.floor((x + HALF) / NAV.cell), k = Math.floor((z + HALF) / NAV.cell); return i < 0 || k < 0 || i >= n || k >= n ? -1 : k * n + i; };
 const NAV_Q = [];
+// [body2] is there something solid between a body and the middle of a cell? (a thin wall's far side is next door on the grid)
+function navWall(p, q) {
+  const x = (q % NAV.n + 0.5) * NAV.cell - HALF, z = (Math.floor(q / NAV.n) + 0.5) * NAV.cell - HALF, dx = x - p.x, dz = z - p.z, y = p.y;
+  for (const b of world.boxes) {
+    if (b.max.y < y - 0.5 || b.min.y > y + 0.5 || Math.max(p.x, x) < b.min.x || Math.min(p.x, x) > b.max.x || Math.max(p.z, z) < b.min.z || Math.min(p.z, z) > b.max.z) continue;
+    let a = 0, e = 1; if (dx) { const u = (b.min.x - p.x) / dx, v = (b.max.x - p.x) / dx; a = Math.max(a, Math.min(u, v)); e = Math.min(e, Math.max(u, v)); }
+    if (dz) { const u = (b.min.z - p.z) / dz, v = (b.max.z - p.z) / dz; a = Math.max(a, Math.min(u, v)); e = Math.min(e, Math.max(u, v)); }
+    if (a < e) return true;
+  }
+  return false;
+}
 function updateNav(dt) {
   if (!NAV.on || (NAV.t -= dt) > 0) return;
   NAV.t = 0.3;
@@ -724,15 +764,17 @@ function updateNav(dt) {
   for (const d of dummies) {
     if (!d.alive) { d.steer = null; continue; }
     const p = d.p.pelvis.pos, c = navCell(p.x, p.z);
-    if (c < 0 || D[c] < 0 || D[c] <= 6) { d.steer = null; continue; }
-    let best = -1, bd = D[c];
+    const off = c >= 0 && B[c] && c !== s;   // [body2] shoved up against something, into a blocked cell: back to the nearest way round, not straight at the wall
+    if (c < 0 || !off && (D[c] < 0 || D[c] <= 6)) { d.steer = null; continue; }
+    let best = -1, bd = off ? 1e9 : D[c];
     const i = c % n;
     for (const o of [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1]) {
       const q = c + o, qi = q % n;
       if (q < 0 || q >= n * n || Math.abs(qi - i) > 1 || B[q] || D[q] < 0) continue;
-      if (D[q] < bd) { bd = D[q]; best = q; }
+      if (D[q] < bd && !(off && navWall(p, q))) { bd = D[q]; best = q; }
     }
     if (best < 0) { d.steer = null; continue; }
+    if (off) { (d.steer ??= new V3()).set((best % n + 0.5) * NAV.cell - HALF, 0, (Math.floor(best / n) + 0.5) * NAV.cell - HALF); continue; }   // [body2] (clear of it first, then round)
     // two cells on, so they cut corners like people do
     let nxt = best;
     for (const o of [-1, 1, -n, n]) { const q = best + o; if (q >= 0 && q < n * n && !B[q] && D[q] >= 0 && D[q] < D[nxt]) nxt = q; }
@@ -1555,7 +1597,7 @@ const tvBtnGeo = new THREE.CylinderGeometry(0.011, 0.012, 0.008, 20).rotateX(Mat
 const tvBtnMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.45, metalness: 0.2 });
 const tvLedGeo = new THREE.SphereGeometry(0.0035, 10, 8);
 function setupTVs() {
-  for (const s of tvSets) { s.holder.removeFromParent(); s.emit?.node.disconnect(); }
+  for (const s of tvSets) { s.holder.removeFromParent(); s.emit?.node.disconnect(); s.led.material.dispose(); s.holder.children[0].geometry.dispose(); s.holder.children[0].material.dispose(); }   // [mem] + the tube's own shape
   tvSets = items.list.filter(it => it.kind === 'tv').map(it => {
     const holder = new THREE.Group(); holder.add(TVM.screenMesh(theTV ??= new TVM.TV())); scene.add(holder);
     const btn = new THREE.Mesh(tvBtnGeo, tvBtnMat); btn.position.copy(TV_BTN); holder.add(btn);
@@ -1633,7 +1675,7 @@ function scoreTick(dt) {
   const o = Dummy.prototype.hit;
   Dummy.prototype.hit = function (...a) { if (this.asleep) folkSleep(this, false); const r = o.apply(this, a); if (this.folk && this.alive) { this.folk.fear = 1.3; this.folk.struck = true; this.folk.src = null; } return r; };
   const od = Dummy.prototype.die;
-  Dummy.prototype.die = function (...a) { const was = this.alive, r = od.apply(this, a); if (was && !this.alive) this.diedAt = lifeClock; if (was && !this.alive && !this.mute) folkAlarm(this.p.chest.pos, 0.5, 10, this); return r; };
+  Dummy.prototype.die = function (...a) { const was = this.alive, r = od.apply(this, a); if (was && !this.alive) this.diedAt = lifeClock; if (was && !this.alive && dummies.includes(this)) folkAlarm(this.p.chest.pos, 0.5, 10, this); return r; };   // [club2] (in dummies: the stand-ins Dummy.rehearse kills out of sight were frightening the real crowd)
 }
 let tvOcclT = 0;
 function updateTVs(dt, time) {
@@ -1813,8 +1855,13 @@ function syncItems() {
     it.mesh.quaternion.setFromUnitVectors(NEG_Z, tv);
   }
 }
-function disposeDummy(d) { dropWeapon(d); if (d.item) scene.remove(d.item.mesh); d.dispose(); }
+function disposeDummy(d) { dropWeapon(d); if (d.item) scene.remove(d.item.mesh); MEM.leaving(d.group); d.dispose(); if (MEM.waiting() > 1500) sweepMem(); }   // [mem]
+// [mem] whatever nobody's wearing any more leaves the graphics card (the stand-ins from the last rehearsal count as people)
+function sweepMem() { MEM.sweep([scene, gore.warmPool, ...(gore.warmList ?? []), ...(gore.warmAll ?? []), ...dummies.map(d => d.group), ...(Dummy.kept ?? []).map(d => d.group)]); }
 const FEM_OK = new Set(['dummy', 'zombie', 'runner', 'gunman']), FEM_HAIR_COL = [0x2a1b10, 0x5a3a1a, 0xc9a24a, 0x1a1a1a, 0x8a3b1e, 0xe0c27a, 0x3a2418, 0x7a1f2a];
+// [gore2] several people at once: one now and one each frame after that, so the game never stops to make them all.
+// (CLEAR ALL, a reset or another map in between: the rest don't come)
+function spawnSeveral(n, f) { const turn = clearAll.turn, map = S.map; f(0); for (let i = 1; i < n; i++) gore.later(() => { if (S.map === map && clearAll.turn === turn) f(i); }); }
 function spawnDummy(x, z, type = 'dummy') {
   if (dummies.length >= MAX_DUMMIES + (S.map === 'club' ? FOLK.club?.length ?? 0 : MAPS[S.map]?.folkN ?? 0)) {   // (the club's crowd doesn't count)
     const i = Math.max(0, dummies.findIndex(d => !d.alive));
@@ -1870,6 +1917,7 @@ function spawnBall(x, y, z, color) {
   scene.add(b.mesh); balls.push(b);
 }
 
+let boomKept = [];   // [gore2] one blast kept out of sight: its materials stay ready on the chip
 const booms = new Explosions(scene);
 const muzzles = new Muzzle(scene, { world, sfx, camera });   // muzzle flashes, gun smoke, ejected brass (muzzle.js)
 const tv = new V3(), tv2 = new V3(), tv3 = new V3(), tq = new THREE.Quaternion();
@@ -1935,10 +1983,12 @@ function blast(c, R = 5, rocket = false, enemy = false) {
     tv.subVectors(p.pos, c).normalize().multiplyScalar(13 * (1 - d / R)); tv.y += 4 * (1 - d / R);
     p.push(tv, h);
   }
-  for (const d of dummies) {
-    const dist = d.p.pelvis.pos.distanceTo(c), kill = R * 0.9;
-    if (dist > kill) continue;
-    d.hp -= 220 * (1 - dist / kill); d.knockdown(3.5);
+  // [gore2] nearest first, and only that one in this same frame: what it does to the rest follows over the next few
+  const near = dummies.map(d => [d, d.p.pelvis.pos.distanceTo(c)]).filter(x => x[1] <= R * 0.9).sort((x, y) => x[1] - y[1]);
+  near.forEach(([d, dist], i) => {
+    d.hp -= 220 * (1 - dist / (R * 0.9)); d.knockdown(3.5);
+    const at = c.clone(), harm = () => {
+    if (d.gone) return;
     if (dist < R * 0.64) {
       const limbs = d.bones.filter(b => !b.severed && b.name !== 'head');
       for (let n = dist < R * 0.36 ? 4 : 2; n > 0 && limbs.length; n--) d.sever(limbs.splice(Math.floor(Math.random() * limbs.length), 1)[0]);
@@ -1947,9 +1997,11 @@ function blast(c, R = 5, rocket = false, enemy = false) {
       gore.gibs(d.p.chest.pos, 5, [0x8a0f0f, 0x7a1414, 0xa01818, d.skin, 0xe8dcc0]);
     }
     for (let n = dist < R * 0.7 ? 2 : 1; n > 0; n--) { const limbs = d.bones.filter(b => b.mesh && !b.broken && !b.severed); if (limbs.length && Math.random() < 0.7) d.breakBone(limbs[Math.floor(Math.random() * limbs.length)], 0.3 + Math.random() * 0.4, Math.random() < 0.5); }
-    if (dist < R * 0.8) d.vit.blown(c); else d.vit.feel(0.5, { name: 'head' });
+    if (dist < R * 0.8) d.vit.blown(at); else d.vit.feel(0.5, { name: 'head' });
     if (d.hp <= 0) d.die();
-  }
+    };
+    if (i) gore.later(harm); else harm();
+  });
 }
 
 const grenades = [], mines = [], rockets = [];
@@ -2109,7 +2161,7 @@ const GRIPS = {
 };
 for (const [k, v] of Object.entries(NEW_WEAPONS)) GRIPS[k] = v.grip;
 GR.init({ GRIPS, NEW_WEAPONS, THREE });
-TZ.init({ THREE, scene, sfx, hitscan: (o, d) => hitscan(o, d), dummies: () => dummies, pulse: (h, i, ms) => pulse(h, i, ms), reloadOn: () => S.reload !== false,
+TZ.init({ THREE, scene, lend, sfx, hitscan: (o, d) => hitscan(o, d), dummies: () => dummies, pulse: (h, i, ms) => pulse(h, i, ms), reloadOn: () => S.reload !== false,
   // someone's had the current through them (sec 0: one barb, it only stung): they drop what they hold
   onTased: (d, sec) => { if (sec > 0) { if (d.weapon) dropWeapon(d); d.tase(sec > 1 ? 0.2 : 0.35); } score.event?.('hit'); } });
 RL.init({ THREE, scene, sfx, S, hands: () => hands(), inVR: () => inVR, pulse: (h, i, ms) => pulse(h, i, ms), onEject: t => TZ.eject(t),
@@ -2146,12 +2198,13 @@ function guard(g, z, y = -0.02, w = 0.006) {
   box(g, M.black, 0.006, 0.012, 0.006, 0, y - 0.004, z + 0.002);   // trigger
 }
 // every tool is modelled with its grip at the origin, pointing down -Z
+const spawnScreen = {};   // [mem]
 function buildToolMesh(kind) {
   if (kind === 'remote') return TVM.buildRemote();
   if (hasWeapon(kind)) {   // (modelled in weapons.js)
     const w = buildWeapon(kind);
     if (kind === 'spawngun') {
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), new THREE.MeshBasicMaterial({ map: menuTex }));
+      const screen = new THREE.Mesh(spawnScreen.g ??= new THREE.PlaneGeometry(0.26, 0.26), spawnScreen.m ??= new THREE.MeshBasicMaterial({ map: menuTex }));   // [mem] one for every spawn gun
       screen.position.set(0, 0.24, -0.06); screen.rotation.x = -0.3; w.add(screen);
     }
     return w;
@@ -2182,20 +2235,21 @@ function makeTool(kind, x, y, z) {
   world.rods.push({ a: t.a, b: t.b, r: 0.03, body: t, skip: () => !!(t.stuck || t.holster || t.npc || t.npcHol || t.npcHand || (t.held && def.melee)) });
   if (def.muzzle) {
     t.muzzle = new THREE.Object3D(); t.muzzle.position.fromArray(def.muzzle); t.mesh.add(t.muzzle);
-    t.flash = new THREE.Mesh(new THREE.SphereGeometry(kind === 'shotgun' || kind === 'rocket' ? 0.07 : 0.045, 8, 6), def.spawner ? M.cyan : M.flash);
+    t.flash = new THREE.Mesh(kind === 'shotgun' || kind === 'rocket' ? flashGeos[1] : flashGeos[0], def.spawner ? M.cyan : M.flash);
     t.flash.visible = false; t.muzzle.add(t.flash);
   }
   scene.add(t.mesh); tools.push(t);
   if (tools.length > 30) { const old = tools.find(o => !o.held && !o.stuck && !o.npc && !o.npcHol && !o.npcHand && o !== t); if (old) removeTool(old); }
   return t;
 }
+const flashGeos = [0.045, 0.07].map(r => new THREE.SphereGeometry(r, 8, 6));   // [mem] (one of each for every gun)
 function removeTool(t) {
   if (t.npc) { t.npc.weapon = null; t.npc = null; }
   if (t.npcHol || t.npcHand) { const d = t.npcHand; releaseNpcTool(t); if (d?.ga) endGA(d); }
   if (t.held) { t.held.held = null; t.held = null; }
   if (t.support) { t.support.held = null; t.support = null; }
   if (t.holster) { t.holster.tool = null; t.holster = null; }
-  world.removeBody(t); scene.remove(t.mesh);
+  world.removeBody(t); scene.remove(t.mesh); if (t.kind === 'remote' || t.kind === 'arm') MEM.leaving(t.mesh);   // [mem] (made one at a time; the guns share theirs)
   tools.splice(tools.indexOf(t), 1);
 }
 function resetItems() {
@@ -2237,8 +2291,8 @@ const MENU = [
     ['Townsperson', p => makeShopper(p.x, p.z)],
     ['Street fighter', p => spawnDummy(p.x, p.z, fighterKind())],
     ['Boss: The Brick', p => spawnDummy(p.x, p.z, 'brick')],
-    ['Crowd x5', p => { for (let i = 0; i < 5; i++) spawnDummy(p.x + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3); }],
-    ['Zombie horde x5', p => { for (let i = 0; i < 5; i++) spawnDummy(p.x + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3, 'zombie'); }],
+    ['Crowd x5', p => { const { x, z } = p; spawnSeveral(5, () => spawnDummy(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3)); }],
+    ['Zombie horde x5', p => { const { x, z } = p; spawnSeveral(5, () => spawnDummy(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 'zombie')); }],
   ] },
   { name: 'PROPS', items: [
     ['Explosive barrel', p => spawnBarrel(p.x, p.z)],
@@ -2337,7 +2391,7 @@ function tracer(from, to) {
 // ------------------------------------------------------------ control panel (right wall)
 const PANEL = { x: 4.5, y: 1.55, z: -1, w: 2.6, h: 2.2, head: 0.22 };
 const BUTTONS = [
-  ['SPAWN DUMMY', () => spawnDummy()], ['SPAWN x5', () => { for (let i = 0; i < 5; i++) spawnDummy(); }],
+  ['SPAWN DUMMY', () => spawnDummy()], ['SPAWN x5', () => spawnSeveral(5, () => spawnDummy())],
   ['SPAWN BARREL', () => spawnBarrel()], ['CLEAR ALL', () => clearAll()],
   [() => 'HOSTILE: ' + (S.hostile ? 'ON' : 'OFF'), () => { S.hostile = !S.hostile; }],
   [() => 'SLOW-MO: ' + (S.slowmo ? 'ON' : 'OFF'), () => { S.slowmo = !S.slowmo; world.setScale(S.slowmo ? 0.2 : 1); }],
@@ -2401,6 +2455,7 @@ function press(i) {
   setTimeout(() => { panelFlash = -1; drawPanel(); }, 150);
 }
 function clearAll() {
+  clearAll.turn = (clearAll.turn ?? 0) + 1;   // [gore2]
   if (SV.on) endSurvival();
   if (BR.on && !BR.busy) endBrawl();
   clearBags(); DR.clear();   // [club2]
@@ -2686,6 +2741,7 @@ function updateSkin(dt) {
     h.glove.updateMatrixWorld(true);
     brO.set(0, -0.03, 0.12).applyMatrix4(h.glove.matrixWorld); brD.set(0, -0.03, 0).applyMatrix4(h.glove.matrixWorld);
     skinCap(brO, brD, 0.065, h.glove, h);
+    h.elbow = avatar.g.visible ? avatar.elbows[h.side === 'left' ? 0 : 1] : null;   // [body2] (which way the arm runs: muscle.js keeps heads out of it)
     // the bare forearm is part of the hand now: wrist to elbow
     if (avatar.g.visible && h.glove.userData.wristPoint) { brO.copy(h.glove.userData.wristPoint).applyMatrix4(h.glove.matrixWorld); skinCap(brO, avatar.elbows[h.side === 'left' ? 0 : 1], 0.042, h.glove, h); }
     const t = h.held?.type === 'tool' ? h.held.tool : null;
@@ -3281,7 +3337,7 @@ function updateHand(h, dt) {
   else if (h.held) h.glove.userData.pose(0.8, 0.8, k);
   else if (h.magHeld) h.glove.userData.pose(0.72, 0.78, k);   // a fresh magazine (reloading)
   else restPose(h, k);
-  tv.subVectors(h.pos, h.prevPos).divideScalar(Math.max(dt, 1e-4));
+  tv.subVectors(h.pos, h.prevPos).divideScalar(Math.max(h.ctrl ? handDt : dt, 1e-4));   // [body2] handDt
   if (teleported || tv.length() > 40) { tv.set(0, 0, 0); h.vel.set(0, 0, 0); h.hasTip = false; }   // snap turn isn't a punch
   h.vel.lerp(tv, 0.5);
   h.punchCd -= dt;
@@ -4199,7 +4255,7 @@ function touchPeople(h, speed) {
   const n0 = speed > 2 ? 3 : 1;
   for (const dm of dummies) {
     if (dm.asleep || dm.gone || dm.p.chest.pos.distanceToSquared(h.pos) > 3.5 && dm.p.pelvis.pos.distanceToSquared(h.pos) > 3.5) continue;
-    if (speed < 2.2 && dm.vit.cut && dm.vit.atHole(h.pos)) continue;   // reaching in, not pushing
+    if (speed < 2.2 && dm.vit.cut && dm.vit.atHole(h.pos)) { const o = dm.vit.organAt(h.pos); if (o !== h.feels) { h.feels = o; if (o) pulse(h, 0.35, 30); } continue; }   // reaching in, not pushing   [gore2] (a tick when there's something to close your hand on)
     let n = null; for (let i = 1; i <= n0 && !n; i++) n = MU.touch(dm, touchP.copy(h.prevPos).lerp(h.pos, i / n0), 0.055);
     if (!n) continue;
     MU.press(n, Math.min(0.05, 0.055 - n.dist));
@@ -4228,7 +4284,7 @@ function touchPeople(h, speed) {
 // what it sounds like when they're put into a wall, the floor, or each other
 MU.MU_HIT.on = (d, bone, at, dir, speed, how) => { if (how === 'wall' || how === 'floor' || how === 'body') sfx.punch(Math.min(9, speed), bone?.name === 'head', at); };
 // A knee into somebody you've got by the head, and boots on somebody who's down.
-let wasAir = 0, kneeCd = 0;
+let wasAir = 0, kneeCd = 0, bootX = 0, bootZ = 0, bootV = 0;
 function kneeAndBoot(dt) {
   if (!MU.BODY2.on || P.dead) return; kneeCd -= dt; const head = headPos();
   if (P.onGround && wasAir > 0.12) {
@@ -4237,6 +4293,12 @@ function kneeAndBoot(dt) {
       const n = MU.touch(d, touchP.set(head.x, P.y + 0.14, head.z), 0.24); if (!n || n.at.y > P.y + 0.5) continue;
       const v = Math.min(8, 2.5 + wasAir * 6), at = n.at.clone(); MU.strike(d, n.bone, at, new V3(0, -1, 0), v, 'stomp'); sfx.punch(v, n.kind === 'head', at); if (d.alive && d.state !== 'out') Dummy.say(d, 'punched'); if (d.hp <= 0 && d.alive) d.die(); break;
     }
+  }
+  // [gore2] walking on what's been dropped: it bursts under your boot (standing still next to it does nothing)
+  bootV = bootV * 0.8 + 0.2 * Math.hypot(head.x - bootX, head.z - bootZ) / Math.max(dt, 0.001); bootX = head.x; bootZ = head.z;
+  if (P.onGround && (wasAir > 0.12 || bootV > 0.5 && bootV < 12)) for (const d of dummies) if (!d.gone && d.organs.length) for (const o of d.organs) {
+    const q = o.p.pos; if (o.p.name !== 'organ' || o.p.pinned || q.y > P.y + 0.12 || q.y < P.y - 0.1 || (q.x - head.x) ** 2 + (q.z - head.z) ** 2 > 0.0225) continue;
+    const at = q.clone(); if (d.crushOrgan(o.p)) { sfx.squish(at); sfx.splat(at); } break;
   }
   wasAir = P.onGround ? 0 : wasAir + dt;
   if (kneeCd > 0) return;
@@ -5423,6 +5485,15 @@ const HELP = [
     'right shoulder to stow it. Grip there to draw it again.',
     'Desktop: E grab, click shoot, B holster or draw.',
   ]],
+  ['GRABBING PEOPLE', [   // [body2]
+    'Grip on anybody: face, throat, shirt, arm or leg.',
+    'Hold their face and crouch: they go down with you.',
+    'Throat: hold on and they weaken, then pass out.',
+    'Two hands on the shirt: pick them up. Swing and let go',
+    'to throw them. Push or punch with an empty hand.',
+    'Desktop: hold X to crouch. Tap E to let go, or hold E',
+    'and let go to throw.',
+  ]],
   ['GRENADES', [
     'Hold a grenade in one hand. With your other hand, grip the',
     'ring and pull it away: the pin comes out.',
@@ -5534,6 +5605,16 @@ const HELP = [
     'Clear a round and the gate ahead opens. THE BRICK waits in the Cage.',
     'The club: the DJ, the bar, a full floor. Everyone dances on the beat.',
     'Spawn gun: GUNS and MELEE pages have the new pistols and street weapons.',
+  ]],
+  ['DRINKS AND MONEY', [   // [club2]
+    'Stand at a bar, point at the menu and pull the trigger (desktop: click).',
+    'Your wallet is in your back right pocket: grip to take it out (U).',
+    'Trigger opens it. Pull notes out with your other hand (6 7 8 9).',
+    'Put the money on the bar and let go (E). Wait for your change.',
+    'Tip a glass at your mouth to drink (hold K), or pour it out (hold L).',
+    'Catch an eye, then wave, raise your glass or hand them a drink (O).',
+    'Not everyone is interested. No means no, or the bouncer comes over.',
+    'Too much makes you drunk, then sick. Water and time sober you up.',
   ]],
 ];
 const HELP_ROWS = [
@@ -6741,7 +6822,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=62').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=63').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -6779,14 +6860,17 @@ function frame(time) {
   try { frameBody(time); }
   catch (e) { if (frameErrs++ < 5) console.error(e); last = time; }
 }
+let handDt = 0.016;   // [body2] how long the last frame really took: a tracked hand went on moving through a stutter, so its speed is over all of it
 function frameBody(time) {
-  const dt = Math.min(0.05, (time - last) / 1000 || 0.016); last = time;
+  const dt = Math.max(0, Math.min(0.05, (time - last) / 1000 || 0.016)); handDt = Math.min(0.25, Math.max(dt, (time - last) / 1000 || 0)); last = time;   // [body2] handDt
   if (!front?.active && handsInFront) { handsInFront = false; for (const h of vrHands) scene.add(h.glove); }
   if (front?.active) {
     rig.updateMatrixWorld(true);
     if (!handsInFront) { handsInFront = true; for (const h of vrHands) front.scene.add(h.glove); }
     front.update(dt, frontInput());
     if (score.on) score.update(dt, null);
+    gore.warmMenu(renderer, scene, camera, front);   // [gore2] materials the loading screen had no time for
+    gore.warmGlass(renderer, scene, front);   // [gore2] and the same for mirrors and security screens
     renderer.render(front.scene, camera);
     return;
   }
@@ -6883,6 +6967,7 @@ function frameBody(time) {
     for (const tr of tracers) if (tr.m.visible) { tr.t -= dt; tr.m.material.opacity = Math.max(0, tr.t / 0.07); if (tr.t <= 0) tr.m.visible = false; }
     booms.update(dt * world.scale);
   }
+  lendLights();   // [gore2]
   if (mirror && started && mirror.mesh.visible) renderMirror();   // (a map can hide its mirror: the tutorial's only shows in its last room)
   if (started) try { updateCCTV(dt); } catch (e) { console.error(e); CCTV.cams.length = 0; }
   eyesLayer();
@@ -6912,6 +6997,7 @@ await step(0.75, 'Warming up the shaders');
   gore.emitters.length = 0; gore.life.fill(0); Dummy.gore.guts = was;
   window.warmed = d;
 }
+scene.fog ??= NO_FOG; rehearse(); await gore.warmUp(renderer, scene, camera, k => step(0.76 + 0.2 * k, 'Warming up the shaders'), BOOT);   // [gore2]
 await step(0.97, 'Ready');
 renderer.setAnimationLoop(frame);
 // in VR already (boot.js started it on your tap), or on the flatscreen: either way, the intro

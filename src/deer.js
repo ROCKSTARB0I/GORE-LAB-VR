@@ -14,7 +14,7 @@
 //   herd.tick(dt)                      (the map's frame hook)
 //   herd.ray(o, d, L, take) / herd.hit(r, p, dir, def) / herd.noise(p, loud) / herd.reset()
 import * as THREE from '../vendor/three.module.js';
-import { segSeg } from './physics.js?v=62';
+import { segSeg } from './physics.js?v=63';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -430,6 +430,7 @@ export class Herd {
   }
 
   attach(ctx) { this.ctx = { ...this.ctx, ...ctx }; }
+  clean() { for (const d of this.deer) { d.full.dispose(); d.far.dispose(); } }   // [mem] (near and far: the map only knows about the one it's showing)
 
   reset() {
     this.kills = 0; this.bucks = 0; this.does = 0; this.log = []; this.nervous = 0; this.lastHead = null; this.pSpeed = 0; this.clock = 0;

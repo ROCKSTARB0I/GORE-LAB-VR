@@ -2,9 +2,10 @@
 // In the air blood is a liquid: drops that left together are tied into ropes that stretch, thin and
 // snap into beads (see blood.js for how they're drawn). Only what's alive is ever sent to the headset.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=62';
-import { gibGeos, gibMats } from './insides.js?v=62';
-import { airMesh, sheetMesh, splatGeo, spatterMat, BloodFloor, clock, N_SEG, N_CARD, N_SHEET, SMEAR, SHOE, HAND, SPLASH } from './blood.js?v=62';
+import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=63';
+import { gibGeos, gibMats, tintPool } from './insides.js?v=63';
+import { Shown, VIEW, liteOf, tinyOf } from './shown.js?v=63';   // [gore2]
+import { later, catchUp, airMesh, sheetMesh, splatGeo, spatterMat, BloodFloor, clock, N_SEG, N_CARD, N_SHEET, SMEAR, SHOE, HAND, SPLASH } from './blood.js?v=63';
 
 const N_DROPS = N_SEG, N_DECALS = 1100, N_GIBS = 26, N_FIRE = 360;
 const fireCol = new THREE.Color();
@@ -56,7 +57,7 @@ export class Gore {
       for (let i = 0; i < N_GIBS; i++) { m.setMatrixAt(i, ZERO); m.setColorAt(i, gibCol.setHex(0xffffff)); }
       scene.add(m); return { mesh: m, parts: new Array(N_GIBS).fill(null), next: 0 };
     });
-    this.gibBody = {}; this.scene = scene; this.shared = []; this.pools = new Map();
+    this.gibBody = {}; this.scene = scene; this.shared = []; this.pools = new Map(); this.shown = new Shown(scene);
 
     this.floor = new BloodFloor(scene);   // (the game gives it the renderer)
     this.emitters = []; this.jets = [];
@@ -455,7 +456,7 @@ export class Gore {
 
   // Bodies come apart into a lot of small pieces that look the same from one body to the next: organs, raw ends, torn
   // skin. Hand one over here and it stays where it is, moving with whatever it's on, but all of them are drawn together.
-  share(o) { if (o.material !== GHOST) { this.shared.push({ o, g: o.geometry, m: o.material }); o.material = GHOST; } return o; }
+  share(o) { o.pooled = true; if (o.material !== GHOST) { this.shared.push({ o, g: o.geometry, m: o.material }); o.material = GHOST; } return o; }
   _shared() {
     if (!this.shared.length && !this.pooled) return;
     for (const P of this.pools.values()) P.n = 0;
@@ -464,20 +465,26 @@ export class Gore {
       const o = r.o;
       if (o.material !== GHOST) continue;   // it's been given a look of its own
       if (o.geometry !== r.g) { o.material = r.m; continue; }   // or a shape
-      let top = o, seen = true; for (; top.parent; top = top.parent) if (!top.visible) seen = false;
+      let top = o, seen = true; for (; top.parent; top = top.parent) if (!top.visible || top.userData.unseen) seen = false;   // [gore2] (unseen: shown.js)
       if (top !== this.scene) { o.material = r.m; continue; }   // gone
       this.shared[keep++] = r;
       if (!seen) continue;
-      let P = this.pools.get(r.g);
-      if (!P) { const i = new THREE.InstancedMesh(r.g, r.m, 64); i.frustumCulled = false; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(i); this.pools.set(r.g, P = { i, n: 0 }); }
+      o.updateWorldMatrix(true, false); let g = r.g; const E = o.matrixWorld.elements, I = this.shown.eye;
+      const D2 = VIEW.on ? (E[12] - I.x) ** 2 + (E[13] - I.y) ** 2 + (E[14] - I.z) ** 2 : 0; if (D2 > VIEW.organ ** 2) g = (D2 > VIEW.tiny ** 2 ? tinyOf(g) : null) ?? liteOf(g) ?? g;   // [gore2] fewer corners from further off
+      let P = this.pools.get(g);
+      if (!P) { const i = new THREE.InstancedMesh(o.userData.tint ? tintPool(g, 64) : g, r.m, 64); i.frustumCulled = false; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(i); this.pools.set(g, P = { i, n: 0 }); }
       if (P.i.material !== r.m || P.n >= 64) { o.material = r.m; keep--; continue; }
-      o.updateWorldMatrix(true, false); P.i.setMatrixAt(P.n++, o.matrixWorld);
+      const q = o.userData.tint; if (q) { const A = P.i.geometry.attributes, k = P.n * 3; if (A.iSkin.array[k] !== Math.fround(q[0]) || A.iSkin.array[k + 1] !== Math.fround(q[1]) || A.iCloth.array[k] !== Math.fround(q[3]) || A.iCloth.array[k + 1] !== Math.fround(q[4])) { A.iSkin.setXYZ(P.n, q[0], q[1], q[2]); A.iCloth.setXYZ(P.n, q[3], q[4], q[5]); A.iSkin.needsUpdate = A.iCloth.needsUpdate = true; } }
+      P.i.setMatrixAt(P.n++, o.matrixWorld);
     }
     this.shared.length = keep; this.pooled = keep > 0;
     for (const P of this.pools.values()) { P.i.count = P.n; P.i.visible = P.n > 0; if (P.n) touch(P.i.instanceMatrix, 0, P.n); }
   }
 
+  // something that can wait a frame or two (see blood.js)
+  later(f) { later(f); }
   sync() {
+    catchUp(); this.warming?.();
     this._shared();
     // fire
     let n = 0;
@@ -558,16 +565,97 @@ export class Gore {
   }
 
   // Once, while the game loads: make everything the first drop of blood will need.
-  warm(renderer, scene, camera) {
+  // a bit of every kind of blood, out of sight
+  _spill() {
     const at = new V3(0, -30, 0), up = new V3(0, 1, 0), was = this.blood; this.blood = 1;
     this.rope(at, up, 1, 0.1, 4, 0.004); this.sheet(at, up, 0.1); this.mist(at, up, 0.1); this.decal(0, -30, 0, 4, 0.05);
     for (const c of [BONE, BRAIN, MEAT[0], 0xdcb58f]) this.gib(at, c);
-    this.floor.pour(0, 0, 0.05, 0.3); this.floor.turn = 0; this.floor.update(0.1); this.floor.dryT = 99; this.floor.update(0.1); this.floor.dryT = 99; this.floor.update(0.1);   // (blood landing, then drying)
-    this.sync(); renderer.compile(scene, camera);
-    // and again the way mirrors and security screens draw it: into a picture, which needs its own version of everything
-    const rt = new THREE.WebGLRenderTarget(4, 4), old = renderer.getRenderTarget();
-    renderer.setRenderTarget(rt); renderer.compile(scene, camera); renderer.setRenderTarget(old); rt.dispose();
-    this.blood = was; this.clear();
+    this.sync(); this.blood = was;
+  }
+  // one of everything that needs drawing a first time: the same material on the same kind of thing only counts once
+  _firsts(renderer, groups) {
+    const had = this.warmHad ??= new Set(), out = [];
+    for (const g of groups) g.traverse(o => {
+      if (!o.material || !o.geometry) return;
+      for (const m of [].concat(o.material)) { const p = renderer.properties.get(m).currentProgram; if (!p) continue; const k = [p.id, m.blending, m.side, m.depthWrite, m.depthTest, m.colorWrite, m.transparent, o.type, ...Object.entries(o.geometry.attributes).map(([n, a]) => n + (a.isInterleavedBufferAttribute ? 'i' + a.offset : '') + a.itemSize + a.normalized + a.array.BYTES_PER_ELEMENT)].join(); if (had.has(k)) continue; had.add(k); out.push(o); }
+    });
+    return out;
+  }
+  _stand(o) { const u = o.userData; o.userData = {}; const c = o.clone(false); o.userData = u; if (o.isBatchedMesh) for (const k of ['isBatchedMesh', '_matricesTexture', '_multiDrawStarts', '_multiDrawCounts', '_multiDrawCount']) c[k] = o[k]; c.visible = true; c.frustumCulled = false; c.matrixAutoUpdate = false; c.matrix.makeTranslation(0, -60, 0); return c; }
+  // On the loading screen: do as much of that as there's time for, with the bar moving. tick(0..1) draws a frame of it
+  // They're drawn in the loading screen's own frames (boot calls boot.warm), then covered by it: what the chip makes is only
+  // good for the very screen or headset it was drawn to
+  async warmUp(renderer, scene, camera, tick, boot, most = 10000) {
+    const t0 = performance.now(), left = () => performance.now() - t0 < most, list = this.warmList, all = list.length, hid = scene.children.filter(o => !o.isLight && o.visible); let first = true, ran = false, n = 1;
+    const fit = o => [].concat(o.material).every(m => renderer.properties.get(m).currentProgram?.isReady());   // (what's ready can be drawn while the chip's still building the rest)
+    boot.warm = () => {
+      ran = true; const t = performance.now();
+      if (n <= 0 && first) { first = false; this._spill(); renderer.render(scene, camera); this.clear(); return; }
+      const bg = scene.background; if (n > 0) scene.background = null; for (const o of hid) o.visible = false;
+      while (list.length && performance.now() - t < 10) { const i = n > 0 ? list.findIndex(fit) : 0; if (i < 0) break; const c = this._stand(list.splice(i, 1)[0]); scene.add(c); try { renderer.render(scene, camera); } catch (e) { console.error(e); } c.removeFromParent(); }
+      for (const o of hid) o.visible = true; scene.background = bg;
+    };
+    while ((n > 0 || list.length || first) && left()) { ran = false; n = this.warmLeft(); await tick(0.5 * (1 - n) + 0.5 * (1 - list.length / Math.max(1, all))); if (!ran && !renderer.xr.isPresenting) boot.warm(); }   // (a slow chip, the first time ever: the rest gets done while you play)
+    boot.warm = null; this.warmTook = performance.now() - t0;
+  }
+  // [gore2] what the loading screen had no time for, a slow chip's first time: one of them every third of a second while the menu's up, and as
+  // many as are ready behind the picture that covers a map being built (which waits for them a few seconds longer if it has to)
+  warmMenu(renderer, scene, camera, front) {
+    const list = this.warmList, t = performance.now(); if (!list?.length || front.mode === 'intro') return; const load = front.mode === 'loading';
+    if (load && this.warmHeld !== front.loadMap) { this.warmHeld = front.loadMap; this.warmMost = front.loadMin + 6; } if (load && front.built) front.loadMin = Math.max(front.loadMin, Math.min(this.warmMost, front.loadT + 0.4));
+    if (!load && t - (this.warmAt ?? 0) < 340) return; const fit = o => [].concat(o.material).every(m => renderer.properties.get(m).currentProgram?.isReady()); let hid = null;
+    for (let n = 0; n < (load ? 8 : 1) && performance.now() - t < 12; n++) { for (let j = list.length - 1; j >= 0; j--) if ([].concat(list[j].material).some(m => !renderer.properties.get(m).currentProgram)) list.splice(j, 1);   // (thrown away since)
+      const i = list.findIndex(fit); if (i < 0) break; hid ??= scene.children.filter(o => !o.isLight && o.visible); for (const o of hid) o.visible = false; const c = this._stand(list.splice(i, 1)[0]); scene.add(c); try { renderer.render(scene, camera); } catch (e) { console.error(e); } c.removeFromParent(); this.warmAt = performance.now(); }
+    if (hid) for (const o of hid) o.visible = true;
+  }
+  // [gore2] a mirror's or a security screen's picture isn't the same kind as the eye's, and a chip may have to get everything ready again for it
+  // (that was the lab's first fight). So behind the first map's loading picture each thing that's drawn wherever it is (blood in the air, the pools of
+  // stumps and organs) is drawn once to a tiny one, one a frame
+  warmGlass(renderer, scene, front) {
+    if (this.glass === null || front.mode !== 'loading' || !this.warmAll) return;
+    const G = this.glass ??= { list: [this.drops, this.sheets, this.decals, ...this.gibKinds.map(K => K.mesh), ...this.warmAll.filter(o => o.isInstancedMesh || o.isBatchedMesh || !o.frustumCulled)], most: front.loadMin + 2, cam: new THREE.OrthographicCamera(), rt: Object.assign(new THREE.WebGLRenderTarget(16, 16), { isXRRenderTarget: true }) };
+    G.rt.texture.colorSpace = THREE.SRGBColorSpace; if (front.built) front.loadMin = Math.max(front.loadMin, Math.min(G.most, front.loadT + 0.3));
+    let o; while ((o = G.list.shift()) && [].concat(o.material).some(m => renderer.properties.get(m).currentProgram?.isReady() === false)); if (!o) { G.rt.dispose(); this.glass = this.warmAll = null; return; }
+    let c; if (o.isInstancedMesh) { c = new THREE.InstancedMesh(o.geometry, o.material, 1); c.setMatrixAt(0, new THREE.Matrix4()); if (o.instanceColor) c.setColorAt(0, gibCol); c.frustumCulled = false; c.position.y = -60; } else c = this._stand(o);
+    const g = o.geometry, n = g.instanceCount, hid = scene.children.filter(q => !q.isLight && q.visible), bg = scene.background, xr = renderer.xr.enabled, was = renderer.getRenderTarget(); for (const q of hid) q.visible = false; scene.background = null; if (g.isInstancedBufferGeometry) g.instanceCount = Math.max(1, Math.min(n, 4)); scene.add(c);
+    try { renderer.xr.enabled = false; renderer.setRenderTarget(G.rt); renderer.render(scene, G.cam); } catch (e) { console.error(e); }
+    renderer.setRenderTarget(was); renderer.xr.enabled = xr; c.removeFromParent(); if (c.isInstancedMesh) c.dispose(); if (g.isInstancedBufferGeometry) g.instanceCount = n; scene.background = bg; for (const q of hid) q.visible = true;
+  }
+  // groups: people who've had everything done to them (Dummy.rehearse), out of sight. Their materials are only asked for
+  // here, so the map never waits: the chip builds them while you're already playing, and a little each frame makes sure
+  // every one's been used once before the first fight needs it.
+  warm(renderer, scene, camera, groups = []) {
+    this.warming?.(true);
+    // stumps, organs and rags are drawn all together (share): so that's how they have to be made ready, not one by one
+    if (groups.length && !this.warmPool) {
+      const had = new Map(this.shared.map(r => [r.o, r.m])), kinds = new Set(), mine = new Set(), G = this.warmPool = new THREE.Group();
+      for (const g of groups) g.traverse(o => {
+        if (!o.pooled) return; mine.add(o); const m = had.get(o) ?? o.material, k = o.geometry.uuid + m.uuid; o.material = GHOST;
+        if (kinds.has(k) || m === GHOST) return; kinds.add(k); const i = new THREE.InstancedMesh(o.geometry, m, 1); i.setMatrixAt(0, new THREE.Matrix4()); i.frustumCulled = false; G.add(i);
+      });
+      this.shared = this.shared.filter(r => !mine.has(r.o));
+    }
+    // [gore2] in the order a fight needs them: wounds, guts and stumps, then people being shot, cut and beaten, then what only a few of them wear
+    if (groups.length) groups = [...new Set([this.warmShown, this.warmPool, ...groups])].filter(Boolean);
+    this._spill();
+    if (!this.floorReady) { this.floorReady = true; this.floor.pour(0, 0, 0.05, 0.3); this.floor.turn = 0; this.floor.update(0.1); this.floor.dryT = 99; this.floor.update(0.1); this.floor.dryT = 99; this.floor.update(0.1); }   // (blood landing, then drying)
+    renderer.compile(scene, camera);   // the map's own first
+    const P = renderer.info.programs; for (const g of groups) renderer.compile(g, camera, scene);
+    const list = this.warmList = [...(this.warmList ?? []), ...this._firsts(renderer, groups)]; if (this.glass !== null) this.warmAll = [...new Set([...(this.warmAll ?? []), ...list])];
+    this.clear();
+    // (kept from map to map: they all share the same lights and the same kind of fog, so usually there's nothing new)
+    const seen = this.warmSeen ??= new WeakSet(), t0 = performance.now(); let step = 0, wait = 2, last = null;
+    const away = () => { if (last) { last.removeFromParent(); last = null; } };
+    // only once the chip's finished them all: ask about one too soon and it waits for everything in front of it
+    const ready = () => { for (const p of P) if (!seen.has(p) && !p.isReady()) return performance.now() - t0 > 60000; const t = performance.now(); for (const p of P) if (!seen.has(p)) { p.getUniforms(); p.getAttributes(); seen.add(p); if (performance.now() - t > 1.5) return false; } return true; };
+    this.warmLeft = () => { let n = 0, all = 0; for (const p of P) { all++; if (!seen.has(p) && !p.isReady()) n++; } return n / Math.max(1, all); };
+    this.warming = stop => {
+      away(); if (stop) { this.warming = null; return; }
+      if (wait-- > 0) return;
+      if (step === 0) { if (ready()) step = 1; }
+      else if (list.length) { scene.add(last = this._stand(list.shift())); wait = 1;   // each of them really drawn, for one frame, far under the floor
+      } else if (ready()) { this.warming = null; this.warmTook = performance.now() - t0; }
+    };
   }
 
   clear() {

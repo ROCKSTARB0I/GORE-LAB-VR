@@ -33,7 +33,7 @@ const plateT = new THREE.CanvasTexture(plateC); plateT.colorSpace = THREE.SRGBCo
 const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), new THREE.MeshBasicMaterial({ map: plateT, transparent: true, toneMapped: false }));
 plate.position.set(0, 1.6, B.mode === 'vr' ? -2.6 : -1.45); scene.add(plate);   // (on a monitor it can sit closer)
 let logo = null, k = 0, what = 'Loading', tip = Math.floor(Math.random() * TIPS.length), tipT = 0;
-import('./logos.js?v=62').then(L => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; L.drawGoreLab(c, { layer: 'all' }); logo = c; draw(); }).catch(() => {});
+import('./logos.js?v=63').then(L => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; L.drawGoreLab(c, { layer: 'all' }); logo = c; draw(); }).catch(() => {});
 function draw() {
   const g = plateC.getContext('2d'), W = plateC.width, H = plateC.height;
   g.clearRect(0, 0, W, H);
@@ -61,7 +61,7 @@ const loop = () => {
       plate.position.copy(p).addScaledVector(d, 2.6); plate.position.y = Math.max(1.2, p.y - 0.05); plate.lookAt(p.x, plate.position.y, p.z); placed = true;
     }
   }
-  try { renderer.render(scene, cam); } catch (e) { console.error(e); }
+  try { B.warm?.(); renderer.render(scene, cam); } catch (e) { console.error(e); }   // [gore2] (warm: things drawn once behind the loading screen, so they're ready later)
   while (waiting.length) waiting.shift()();
 };
 renderer.setAnimationLoop(loop);
@@ -94,7 +94,7 @@ B.step = (amount, label) => { k = amount; what = label; draw(); return new Promi
   }
   document.getElementById('screen').hidden = true;
   await B.step(0.02, 'Loading the game');
-  try { await import('./main.js?v=62'); }
+  try { await import('./main.js?v=63'); }
   catch (e) { console.error(e); what = 'Something went wrong loading. Reload the page.'; draw(); }
 })();
 addEventListener('resize', () => { if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); } });

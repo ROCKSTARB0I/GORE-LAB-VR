@@ -3,11 +3,12 @@
 // and they walk off, keep on and a bouncer comes over. It stays at flirting, dancing, drinks and company. Everyone's an adult.
 // A map turns it on with `drinks: { charm: true }`; anyone with one of the roles below can be talked to.
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=62';
+import * as LQ from './liquid.js?v=63';
 
 const V3 = THREE.Vector3, PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v, R = Math.random, pick = a => a[Math.floor(R() * a.length)];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-const ROLES = new Set(['dancer', 'patron', 'chatter', 'rail', 'sitter', 'phoner', 'queue']);
+const ROLES = new Set(['dancer', 'patron', 'chatter', 'rail', 'sitter', 'phoner', 'queue', 'biker', 'local']);   // [bar] + the roadhouse's bikers and locals
+const sits = f => f.role === 'sitter' || !!f.stay;   // [bar] f.stay: in the middle of something, so they answer from where they are; f.partner: here with someone
 let C = null, A = null;
 export function init(ctx, api) { C = ctx; A = api; }
 const on = () => !!A?.conf()?.charm;
@@ -17,13 +18,14 @@ const t1 = new V3(), t2 = new V3(), t3 = new V3();
 const G = { d: null, t: 0, lost: 9 };
 export const stat = { complaints: 0, bouncer: null, acts: 0 };
 // their own nature: how keen on company they are tonight, and how it shows
-const nature = f => f.who ??= { keen: clamp(0.62 * R() + 0.62 * R() - 0.32, -0.3, 0.9), way: pick(['shy', 'bold', 'funny', 'cool']) };
-const ok = d => d.folk && ROLES.has(d.folk.role) && d.alive && d.state === 'stand' && d.folk.state === 'calm' && !d.folk.fighting && !d.heldBy && !d.folk.sick;
+const nature = f => f.who ??= { keen: clamp(0.75 * R() + 0.75 * R() - 0.45, -0.4, 0.95), way: pick(['shy', 'bold', 'funny', 'cool']) };
+const adult = d => (d.s ?? 1) >= 0.9 && !d.folk?.minor;   // (everyone in these places is a grown-up; nobody who isn't can ever be spoken to this way)
+const ok = d => d.folk && adult(d) && ROLES.has(d.folk.role) && d.alive && d.state === 'stand' && d.folk.state === 'calm' && !d.folk.fighting && !d.heldBy && !d.folk.sick;
 // what puts people off you
 export function badness() {
   let b = 0; const k = A.drunk(); if (k > 2.6) b += clamp((k - 2.6) / 2.2, 0, 1.2) * 0.9; let blood = 0, armed = false;
   for (const h of C.hands()) { blood = Math.max(blood, h.bloody ?? 0); if (h.held?.type === 'tool' && !h.held.tool.def.remote) armed = true; }
-  if (blood > 0.15) b += 0.35 + blood * 0.7; if (armed) b += 1.4; const since = C.now() - (C.heat?.() ?? -999); if (since < 120) b += 1.5 * (1 - since / 160); if (A.D.sick || C.now() - A.D.sickAt < 60) b += 0.8; return b;
+  if (blood > 0.15) b += 0.35 + blood * 0.7; if (armed) b += 1.4; const ht = C.heat?.() ?? 0, since = C.now() - ht; if (ht > 0 && since < 120) b += 1.5 * (1 - since / 160); if (A.D.sick || C.now() - A.D.sickAt < 60) b += 0.8; return b;
 }
 const gest = (d, k, dur, o) => { d.gest = { k, t: 0, dur, ...o }; };
 const smile = (d, s = 2) => { d.smileT = s; };
@@ -34,9 +36,10 @@ export function act(d, what, v) {
   if (!ok(d)) return; const f = d.folk, q = chm(d), n = C.now(), soon = n - q.act < 2.2; q.act = n; q.at = n; stat.acts++; if (d.asleep) C.wake(d);
   if (q.lv < 0) { push(d, q); return; }
   if (soon && what !== 'offer' && what !== 'clink') return;   // (one wave is one wave)
-  const bad = badness(), W = nature(f), taken = !!(f.life?.mate || f.life?.act === 'couple'); let s = q.like + v - bad - (taken ? 0.7 : 0) + (R() - 0.5) * 0.24; if (q.lv > 0) s += 0.25;
-  if (s < 0.06) { refuse(d, q, bad); return; }
-  q.like += v * 0.55; smile(d, 2.5 + R());
+  const again = (q.did ??= new Set()).has(what); q.did.add(what); if (again && !q.lv) v *= 0.3;   // (the same thing over and over doesn't win anyone round)
+  const bad = badness(), W = nature(f), taken = !!(f.partner || f.life?.mate || f.life?.act === 'couple'); let s = q.like + v - bad - (taken ? 0.7 : 0) + (R() - 0.5) * 0.24; if (q.lv > 0) s += 0.25;
+  if (f.partner || s < 0.13 || W.keen < 0.04 && !q.lv) { refuse(d, q, bad); return; }
+  q.like += again ? 0 : v * 0.55; smile(d, 2.5 + R());
   if (s > 0.42 || q.lv > 0) { const was = q.lv; q.lv = Math.min(2, q.lv + 1); q.t = 0; if (!was) answer(d, what, W); else { gest(d, W.way === 'funny' || R() < 0.4 ? 'laugh' : W.way === 'shy' && d.female ? 'hair' : 'nod', 1.8); } C.lifeEnd(d); }
   else { q.seen = 2.5; gest(d, 'nod', 0.9); }   // a friendly nod, no more than that yet
 }
@@ -69,7 +72,7 @@ export function key() {
   if (!on()) return false; const h = C.desk(); const d = target();
   if (h.held?.type === 'glass') { C.toast = 1.1; if (d) act(d, 'toast', 0.42); }
   else if (!h.held) { C.waveT = 1.1; if (d && d.folk.role === 'dancer' && dist(d) < 2.6) beatMove(d); else if (d) act(d, 'wave', 0.3); }
-  if (!d) C.hint('LOOK AT SOMEONE FIRST, AND HOLD IT', 2); else if (!G.told) { G.told = 1; C.hint('O AGAIN AFTER A SMILE. A DRINK IN YOUR HAND HELPS. NO MEANS NO', 4); }
+  if (!d) C.hint('LOOK AT SOMEONE FIRST, AND HOLD IT', 2); else if (!G.told) { G.told = 1; C.hint('A DRINK IN YOUR HAND HELPS. NO MEANS NO', 3.5); }
   return true;
 }
 const dist = d => { const h = C.headPos(); return Math.hypot(d.root.x - h.x, d.root.z - h.z); };
@@ -82,7 +85,7 @@ const hist = { y: [], n: -1, up: 0, lo: 9, hi: -9 }, waveH = new WeakMap();
 export function clear() { G.d = null; G.t = 0; stat.bouncer = null; stat.complaints = 0; goodD = null; }
 export function tick(dt) {
   if (!on()) return; const h = C.headPos(); C.look(t1); let best = null, ba = 0.988;
-  for (const d of C.dummies()) { if (!d.folk || !d.alive || !ROLES.has(d.folk.role) || d.state !== 'stand') continue; t2.copy(d.p.head.pos).sub(h); const L = t2.length(); if (L > 6.5 || L < 0.3) continue; const a = t2.dot(t1) / L, lim = L < 1.6 ? 0.93 : 0.984; if (a > lim && a > ba - (L < 1.6 ? 0.05 : 0)) { ba = a; best = d; } }
+  for (const d of C.dummies()) { if (!d.folk || !d.alive || !adult(d) || !ROLES.has(d.folk.role) || d.state !== 'stand') continue; t2.copy(d.p.head.pos).sub(h); const L = t2.length(); if (L > 6.5 || L < 0.3) continue; const a = t2.dot(t1) / L, lim = L < 1.6 ? 0.93 : 0.984; if (a > lim && a > ba - (L < 1.6 ? 0.05 : 0)) { ba = a; best = d; } }
   if (best && best === G.d) { G.t += dt; G.lost = 0; } else if (best && (!G.d || G.lost > 0.5)) { G.d = best; G.t = 0; G.lost = 0; } else G.lost += dt; if (G.lost > 4) G.d = null;
   // held long enough: they notice
   if (G.d && G.lost < 0.1 && G.t > 0.7 && !G.d.folk.chm && ok(G.d) && Math.abs(wrap(Math.atan2(h.x - G.d.root.x, h.z - G.d.root.z) - G.d.yaw)) < 1.9) { const q = chm(G.d); q.seen = 2.2 + R() * 1.5; if (G.d.asleep) C.wake(G.d); if (q.like > 0.18) C.later(0.5 + R() * 0.5, () => smile(G.d ?? best, 1.8)); }
@@ -106,14 +109,14 @@ export function mind(d, f, me, ds, toYou, dt) {
   const q = f.chm; if (!q) return false; q.t += dt; if (q.seen > 0) q.seen -= dt; const n = C.now(), h = C.headPos();
   if (q.lv === 9) return guard(d, f, q, me, ds, toYou, dt);
   if (q.lv < 0) {   // not interested
-    if (q.leave) { q.lt = (q.lt ?? 0) + dt; d.hold = true; if (f.role === 'sitter' || q.lt > 14) { if (q.lt > 14) { q.leave = false; f.home = { x: me.x, z: me.z, yaw: toYou + PI }; } else return false; }
+    if (q.leave) { q.lt = (q.lt ?? 0) + dt; d.hold = true; if (sits(f) || q.lt > 14) { if (q.lt > 14) { q.leave = false; f.home = { x: me.x, z: me.z, yaw: toYou + PI }; } else return false; }
       if (!q.to || q.lt > 5 && ds < 2) { const a = toYou + PI + (R() - 0.5) * 1.2; q.to = { x: me.x + Math.sin(a) * 4.5, z: me.z + Math.cos(a) * 4.5 }; q.L.path = null; }
       if (Math.hypot(q.to.x - me.x, q.to.z - me.z) > 0.5 && !q.L.fail) { C.walk(d, q.L, me, dt, q.to); d.faceYaw = Math.atan2(q.to.x - me.x, q.to.z - me.z); } else { q.leave = false; f.home = { x: me.x, z: me.z, yaw: toYou + PI }; } return true; }
     if (n - q.at > 90) f.chm = null; return false;
   }
   if (q.lv === 0) { if (q.seen <= 0 && n - q.at > 12) f.chm = null; return false; }
   if (badness() > 1.1) { refuse(d, q, 1); return false; }
-  if (f.role === 'sitter') { if (n - q.at > 40) { f.chm = null; return false; } if (ds < 3.2 && (q.gT -= dt) <= 0) { q.gT = 3 + R() * 4; gest(d, pick(['laugh', 'nod', 'lean']), 2.2); smile(d, 2.5); } return false; }
+  if (sits(f)) { if (n - q.at > 40) { f.chm = null; return false; } if (ds < 3.2 && (q.gT -= dt) <= 0) { q.gT = 3 + R() * 4; gest(d, pick(['laugh', 'nod', 'lean']), 2.2); smile(d, 2.5); } return false; }
   // interested: turns to you, talks, laughs; comes closer, and stays with you if you move on
   d.hold = true; d.seated = false; d.faceYaw = toYou; const W = nature(f), dancing = f.role === 'dancer' || !!(A.conf().floor && inside(h, A.conf().floor));
   if (G.d === d && G.lost < 0.5) q.at = n; const idle = n - q.at; if (idle > 30 || ds > 12) { gest(d, 'wave', 1.6); f.home = { x: me.x, z: me.z, yaw: toYou }; if (f.role !== 'dancer') f.role = 'chatter'; f.chm = null; return true; }

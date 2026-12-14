@@ -152,7 +152,7 @@ function arcOn(h, t) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(10 * 3), 3));
     const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xbfe2ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
     line.frustumCulled = false; C.scene.add(line);
-    const glow = new THREE.PointLight(0x7fb8ff, 0, 1.2, 2); C.scene.add(glow);
+    const glow = new THREE.PointLight(0x7fb8ff, 0, 1.2, 2); C.scene.add(glow); C.lend?.(glow);   // [gore2] (a new light in the scene would make every material be built again)
     a = { line, glow, h, stop: null, t: 0 }; arcs.set(t, a);
   }
   a.h = h;

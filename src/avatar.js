@@ -37,8 +37,8 @@
 //    -Z forward, eyes 0.03 m above its origin. The real head's frame carries a `fit`.
 //  - neck frame (body.neckFrame): the middle of the shirt collar, +Y up, -Z forward (chest).
 import * as THREE from '../vendor/three.module.js';
-import { toolMats } from './handtools.js?v=62';
-import { stumpGeos, stumpMats } from './insides.js?v=62';
+import { toolMats } from './handtools.js?v=63';
+import { stumpGeos, stumpMats } from './insides.js?v=63';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -1562,7 +1562,7 @@ export function buildHand(side, opts = {}) {
   ud.attach = id => attachToHand(root, id);
   ud.detach = id => detachFromHand(root, id);
   ud.setGlove = (id, color) => wearGlove(root, id, color);
-  ud.dispose = () => { for (const m of ud.meshes) if (m.material !== skin) m.material.dispose?.(); skin.dispose(); };
+  ud.dispose = () => { for (const m of ud.meshes) if (m.material !== skin) m.material.dispose?.(); skin.dispose(); skel.dispose(); };   // [mem] (and the bones' picture)
   return root;
 }
 const FORE_LEN = 0.265;   // wrist to elbow at rest
@@ -6282,6 +6282,6 @@ export function buildHead(opts = {}) {
     bones[0].getWorldQuaternion(nq).invert(); bones[1].quaternion.copy(nq).multiply(quat);
   };
   if (opts.items) ud.undress = dressPlayer({ head: accFrame }, opts.items);
-  ud.dispose = () => { skin.dispose(); hairMat?.dispose(); ud.undress?.(); };
+  ud.dispose = () => { skin.dispose(); hairMat?.dispose(); ud.undress?.(); mesh.skeleton.dispose(); };   // [mem]
   return root;
 }

@@ -18,10 +18,10 @@
 // the grip. The hand's frame is the canonical left hand's (avatar.js RIG): palm down (-Y), fingers
 // along -Z, thumb toward +X; a right hand is its mirror image.
 import * as THREE from '../vendor/three.module.js';
-import { RIG, GLOVES } from './avatar.js?v=62';
-import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=62';
-import { loft } from './handtools.js?v=62';
-import { NECKS } from './grips.js?v=62';   // [body2]
+import { RIG, GLOVES } from './avatar.js?v=63';
+import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=63';
+import { loft } from './handtools.js?v=63';
+import { NECKS } from './grips.js?v=63';   // [body2]
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t;
