@@ -4,7 +4,7 @@
 // round them comes for free. The light on them is baked with the rest of the map; the polish is a
 // reflection of the garage itself (its lamps, walls and open doors where they really are).
 import * as THREE from '../../vendor/three.module.js';
-import { addWorldTexture } from '../mapkit.js?v=63';
+import { addWorldTexture } from '../mapkit.js?v=64';
 
 const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, pw = (v, e) => Math.pow(Math.max(0, v), e);

@@ -3,12 +3,12 @@
 //   (three along the bar, two throwing darts, two who came for the band), Marlene behind the bar, Tiny on the door
 //   and LUGNUT REVIVAL on the stage (bar_band.js). How they're drawn and moved is in bar_crowd.js.
 import * as THREE from '../../vendor/three.module.js';
-import * as DR from '../drinks.js?v=63';
-import * as SND from '../barsfx.js?v=63';
-import { PB, propMaterial } from '../props.js?v=63';
-import { P as PL } from './bar_plan.js?v=63';
-import * as BAND from './bar_band.js?v=63';
-import { CROWD, Drink, clamp, lerp, ease, wrapPi, dye, plaid, vestGeo, vestCloth, hounds, capGeo, handQuat } from './bar_crowd.js?v=63';
+import * as DR from '../drinks.js?v=64';
+import * as SND from '../barsfx.js?v=64';
+import { PB, propMaterial } from '../props.js?v=64';
+import { P as PL } from './bar_plan.js?v=64';
+import * as BAND from './bar_band.js?v=64';
+import { CROWD, Drink, clamp, lerp, ease, wrapPi, dye, plaid, vestGeo, vestCloth, hounds, capGeo, handQuat } from './bar_crowd.js?v=64';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI, HP = PI / 2, TAU = PI * 2, R = Math.random;
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), q1 = new Q(), m1 = new M4(), ONE = new V3(1, 1, 1), UP = new V3(0, 1, 0);
 const SKIN = { fair: 0xe6bc9c, tan: 0xd0a07c, ruddy: 0xe0a488, olive: 0xb98860, brown: 0x8a5a3c, deep: 0x5c3a28 };

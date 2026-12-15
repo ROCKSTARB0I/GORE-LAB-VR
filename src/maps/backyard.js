@@ -6,7 +6,7 @@
 // back door's open: kitchen and living room. Trees and the neighbours' roofs over the fence.
 // 22 x 22 m, open sky. All built here with the map kit; the night version (backyardNight.js)
 // is the same garden with the moon, the porch light, string lights over the deck and fireflies.
-import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, broadleaf, conifer, shrub, hedge, tuft, rock, owall, frame, roof, deck, doorLeaf, wallLight, surf, skyLamp, sky, motes, panes } from './og_b.js?v=63';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, ground, patch, broadleaf, conifer, shrub, hedge, tuft, rock, owall, frame, roof, deck, doorLeaf, wallLight, surf, skyLamp, sky, motes, panes } from './og_b.js?v=64';
 
 const H = 11;
 const TOOLS = ['hammer', 'wrench', 'screwdriver', 'pliers', 'tapemeasure', 'handsaw', 'mallet', 'utilityknife', 'clamp', 'paintbrush'];

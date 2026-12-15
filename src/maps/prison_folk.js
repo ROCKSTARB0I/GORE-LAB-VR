@@ -4,9 +4,9 @@
 // Poses: each person gets their own copy of the body's rest frame (d.R) and it's moved, so the muscles
 // do the rest; hands are then turned to lie flat on a hip or to close round a bar.
 import * as THREE from '../../vendor/three.module.js';
-import { faceTex } from '../ragdoll.js?v=63';
-import { PB, propAtlas } from '../props.js?v=63';
-import { Life } from './prison_life.js?v=63';
+import { faceTex } from '../ragdoll.js?v=64';
+import { PB, propAtlas } from '../props.js?v=64';
+import { Life } from './prison_life.js?v=64';
 
 const V3 = THREE.Vector3, PI = Math.PI, HP = PI / 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const R = (a = 0, b = 1) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

@@ -6,9 +6,9 @@
 // apple tree the deer love, and on the east edge a shooting house up on legs with a stair.
 // No people here: only the deer (src/deer.js). 60 x 60 m, built with the map kit.
 import * as THREE from '../../vendor/three.module.js';
-import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, trunk, conifer, shrub, tuft, rock, owall, roof, doorLeaf, skyLamp, sky, signs } from './og_b.js?v=63';
-import { Herd } from '../deer.js?v=63';
-import { Pelts } from '../pelt.js?v=63';
+import { PI, TAU, HP, arr, tintMul, inR, revolve, quad, ribbon, patch, ground, trunk, conifer, shrub, tuft, rock, owall, roof, doorLeaf, skyLamp, sky, signs } from './og_b.js?v=64';
+import { Herd } from '../deer.js?v=64';
+import { Pelts } from '../pelt.js?v=64';
 
 const H = 30;
 const START = [-3, 21, 0];

@@ -11,9 +11,9 @@
 // Nobody speaks: LINES is a list for someone to record, and nothing plays it. The whole lot starts again
 // with the map. main.js: the [manor] lines (guardIO, d.sentry).
 import * as THREE from '../../vendor/three.module.js';
-import { PB } from '../props.js?v=63';
-import { Nav } from './manor_nav.js?v=63';
-import { Sew, hw, hd, zf, css, canvas, toTex, grain, wrapTrunk, agedFace, fist, pmat } from './manor_people.js?v=63';
+import { PB } from '../props.js?v=64';
+import { Nav } from './manor_nav.js?v=64';
+import { Sew, hw, hd, zf, css, canvas, toTex, grain, wrapTrunk, agedFace, fist, pmat } from './manor_people.js?v=64';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2, HP = PI / 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

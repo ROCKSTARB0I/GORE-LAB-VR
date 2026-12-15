@@ -5,7 +5,7 @@
 // benches, fume hoods and specimen fridges, a decon room with the emergency shower and lockers
 // running into a cold store, and the mortuary prep room off the back. 20 x 20 m, 3.2 m ceilings.
 // Built with the map kit; signs, screens and posters are painted here in code (og_a.js).
-import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, trefoil, triangleSign, bolt, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=63';
+import { Atlas, FX, glass, slabWall, casing, txt, stripes, grime, safetySign, trefoil, triangleSign, bolt, HEAVY, COND, MONO, SANS, PI, TAU, HP } from './og_a.js?v=64';
 
 // ------------------------------------------------------------------ the sign atlas (2048 x 1024)
 const A = new Atlas(2048, 1024, 11);
