@@ -3,7 +3,7 @@
 // and they walk off, keep on and a bouncer comes over. It stays at flirting, dancing, drinks and company. Everyone's an adult.
 // A map turns it on with `drinks: { charm: true }`; anyone with one of the roles below can be talked to.
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=63';
+import * as LQ from './liquid.js?v=64';
 
 const V3 = THREE.Vector3, PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v, R = Math.random, pick = a => a[Math.floor(R() * a.length)];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

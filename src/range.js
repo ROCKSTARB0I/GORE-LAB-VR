@@ -8,8 +8,8 @@
 // tune. No files, no samples. Targets answer bullets (the map's ray()), blasts, thrown things,
 // swung things and fists.
 import * as THREE from '../vendor/three.module.js';
-import { PB, rng } from './props.js?v=63';
-import { sfx } from './audio.js?v=63';
+import { PB, rng } from './props.js?v=64';
+import { sfx } from './audio.js?v=64';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;

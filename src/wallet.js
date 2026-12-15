@@ -6,7 +6,7 @@
 //          price board on the wall that can be pointed at (rects(i) -> [u0, v0, u1, v1] of line i, from the top left)
 //   cash   [[x, y, z], ...] where notes might have been dropped
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=63';
+import * as LQ from './liquid.js?v=64';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI, UP = new V3(0, 1, 0);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -109,8 +109,8 @@ function buildWallet() {
 // where the notes in it are: fanned like a hand of cards, small ones at the front
 const FAN = [[-0.052, 0.074, 0.0035, 0.20], [-0.018, 0.083, 0.0010, 0.07], [0.018, 0.092, -0.0015, -0.07], [0.052, 0.101, -0.0040, -0.20]];
 const fanAt = (i, out, oq) => { const f = FAN[i]; out.set(f[0] * 0.75, f[1] - 0.012, f[2] - 0.0035); oq?.setFromAxisAngle(t3.set(0, 0, 1), f[3]); return out; };
-// the hip pocket: behind you on the right
-export const POCKET = [0.17, -0.83, 0.16];
+// [v64] the left breast pocket (Atlas: "the wallet should be the left breast pocket"): across your chest on the left, a hand's width down
+export const POCKET = [-0.10, -0.31, -0.07];
 export function pocketPos(out) { const y = C.bodyYaw(), c = Math.cos(y), s = Math.sin(y), h = C.headPos(); return out.set(h.x + POCKET[0] * c + POCKET[2] * s, h.y + POCKET[1], h.z - POCKET[0] * s + POCKET[2] * c); }
 const LG = { glove: null };   // (on a flat screen: the left hand that holds it)
 
@@ -261,7 +261,7 @@ export function choose(i) {
   C.sound('tink', null, 1.2);
   if (D.drunk() >= D.REFUSE && DRINK[kind].alc > 0) { SV.order = null; gest('no', 2.6); SV.free = 1.6; C.note("THEY WON'T SERVE YOU ANY MORE TONIGHT", 3); return; }
   SV.order = { kind, price: priceOf(kind), state: 'pay', t: 0, last: SV.clock, nag: 0 }; gest('nod', 0.9);
-  C.hint(`${nameOf(kind)}: $${priceOf(kind)}.  ` + (C.inVR() ? (W.out ? 'PUT THE MONEY ON THE BAR' : 'YOUR WALLET IS IN YOUR BACK RIGHT POCKET') : W.out ? 'E: PUT THE MONEY ON THE BAR' : 'U: YOUR WALLET'), 5);
+  C.hint(`${nameOf(kind)}: $${priceOf(kind)}.  ` + (C.inVR() ? (W.out ? 'PUT THE MONEY ON THE BAR' : 'YOUR WALLET IS IN YOUR LEFT BREAST POCKET') : W.out ? 'E: PUT THE MONEY ON THE BAR' : 'U: YOUR WALLET'), 5);
 }
 const gest = (k, dur, p) => { if (SV.bt) SV.bt.gest = { k, t: 0, dur, p }; };
 const free = d => d.folk?.role === 'bartender' && d.alive && d.state === 'stand' && d.folk.state === 'calm' && !d.folk.fighting && !d.heldBy;

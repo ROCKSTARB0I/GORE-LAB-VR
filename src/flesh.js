@@ -5,8 +5,8 @@
 // peeled off a tin), and its materials leave the torn places out. So wounds that meet join up, and nothing about the
 // part's own shape changes. What's underneath is one mesh, made the first time that part opens. Nothing runs between blows.
 import * as THREE from '../vendor/three.module.js';
-import { tornMat, SHEEN, NOISE_GLSL, HOLE_GLSL, Soak, longBone, vertebraGeos } from './insides.js?v=63';
-import { later } from './blood.js?v=63';
+import { tornMat, SHEEN, NOISE_GLSL, HOLE_GLSL, Soak, longBone, vertebraGeos } from './insides.js?v=64';
+import { later } from './blood.js?v=64';
 
 const V3 = THREE.Vector3, NU = 64, NV = 64, N = NU * NV, TAU = Math.PI * 2, TOP = 1.6;
 const a = new V3(), b = new V3(), c = new V3(), n0 = new V3(), n1 = new V3(), q0 = new THREE.Quaternion();

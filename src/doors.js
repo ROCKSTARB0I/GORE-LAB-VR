@@ -16,7 +16,7 @@
 // A door is drawn from one shared picture (door faces painted here in code) and one
 // instanced mesh per shape, so a whole house of them costs a couple of draw calls.
 import * as THREE from '../vendor/three.module.js';
-import { noise2, fbm, rng } from './props.js?v=63';
+import { noise2, fbm, rng } from './props.js?v=64';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;

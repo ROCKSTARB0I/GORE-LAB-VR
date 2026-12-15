@@ -7,8 +7,8 @@
 //   the inside of a trunk or a head: only if one of its holes is on your side
 //   shoes, belts, bits of bone, strands, torn skin and wounds: everybody's are drawn together
 import * as THREE from '../vendor/three.module.js';
-import { later } from './blood.js?v=63';
-import { gutMat, rawBoneMat, tornMat, ragMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat } from './insides.js?v=63';
+import { later } from './blood.js?v=64';
+import { gutMat, rawBoneMat, tornMat, ragMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat } from './insides.js?v=64';
 
 const V3 = THREE.Vector3, eye = new V3(), a = new V3(), b = new V3(), m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4();
 // what's drawn together with everybody else's: wounds and torn bits ('wound': too small to make out from five metres), guts and strands, shoes and belts
@@ -49,7 +49,7 @@ export function setLite(g, o) { lites.set(g, o); g.addEventListener('dispose', (
 export function liteOf(g, now = false) {
   if (g.userData.lite) return g.userData.lite;
   const was = lites.get(g); if (was !== undefined) { if (was === 0 && now) lites.set(g, makeLite(g, 0.3)); return lites.get(g) || null; }
-  const n = (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3; if (n < 600 || g.isInstancedBufferGeometry || g.morphAttributes.position) { lites.set(g, null); return null; }
+  const n = (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3; if (n < 600 || g.isInstancedBufferGeometry || g.morphAttributes.position || g.attributes.piece) { lites.set(g, null); return null; }   // [v64] piece: each part moved on its own (the bar's crowd), all made round one spot, so merging corners took legs off
   if (now) { lites.set(g, makeLite(g, 0.3)); return lites.get(g); }
   lites.set(g, 0); later(() => { if (lites.get(g) === 0) try { lites.set(g, makeLite(g, 0.3)); } catch (e) { lites.set(g, null); } }); return null;
 }
@@ -58,6 +58,7 @@ export function liteOf(g, now = false) {
 const tinies = new WeakMap();
 export function tinyOf(g, now = false) {
   if (g.userData.lite) return g.userData.lite;
+  if (g.attributes.piece) return null;   // [v64] (see liteOf)
   let t = tinies.get(g); if (t) return t; if (t === undefined || now && t === 0) { const n = (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3; if (n < 350) { tinies.set(g, null); return null; } const go = () => { if (tinies.get(g)) return; try { t = makeLite(g, 0.10); } catch (e) { t = null; } tinies.set(g, t); if (t) g.addEventListener('dispose', () => tinies.delete(g)); }; if (now) go(); else { tinies.set(g, 0); later(go); } }
   return tinies.get(g) || null;
 }
@@ -113,7 +114,7 @@ function limbsOf(d, L) {
     const r = q.mesh; if (!r || r.parent !== d.group || !r.visible || roots.length >= PARTS) continue; const k = d.soaks.get(r); if (!k || !clean(k) || d.fleshes?.has(r)) continue; let any = false;
     const go = o => {
       if (!o.visible) return; const m = o.material, g = o.geometry;
-      if (m && g && o.layers.mask && !Array.isArray(m) && !o.pooled && !o.isInstancedMesh && !o.isSkinnedMesh && !TOGETHER.has(m) && (g.attributes.position?.count ?? 0) > 3 && bareLambert(m) && (k.mats.includes(m) || !Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile'))) {
+      if (m && g && (o.layers.mask & 1) && !Array.isArray(m) && !o.pooled && !o.isInstancedMesh && !o.isSkinnedMesh && !TOGETHER.has(m) && (g.attributes.position?.count ?? 0) > 3 && bareLambert(m) && (k.mats.includes(m) || !Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile'))) {
         if (m.map && !seen.includes(m.map)) { if (seen.length >= TEX) return; seen.push(m.map); }
         if (!any) { any = true; roots.push(r); } L.push([o, roots.length - 1, 1]); sig = (sig * 31 + o.id * 13 + g.id * 7 + g.attributes.position.version * 3 + m.id) % 1e9;
       }

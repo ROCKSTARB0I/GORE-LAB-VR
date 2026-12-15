@@ -6,7 +6,7 @@
 // Nothing can go black from this: a drawn picture or a shape that turns out to be wanted after all is simply sent to the
 // card again the next time it's drawn. (Pictures painted BY the card can't be: those are never touched here, whoever made
 // them throws them away.)
-import { trimCaches } from './ragdoll.js?v=63';
+import { trimCaches } from './ragdoll.js?v=64';
 
 const gone = new Set();
 const drawn = t => t?.isTexture && !t.isRenderTargetTexture && !!t.image?.getContext;

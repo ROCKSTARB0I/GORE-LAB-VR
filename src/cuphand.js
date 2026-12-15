@@ -4,7 +4,7 @@
 // everybody else the posed hand is baked once into a plain mesh (and a light one for further away), so a patron's hand
 // really is closed on the glass and costs nothing to keep there.
 import * as THREE from '../vendor/three.module.js';
-import * as AV from './avatar.js?v=63';
+import * as AV from './avatar.js?v=64';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, RIG = AV.RIG, CH0 = RIG.CHAINS;
 const UP = new V3(0, 1, 0), ONE = new V3(1, 1, 1);

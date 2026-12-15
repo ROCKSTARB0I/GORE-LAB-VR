@@ -1,32 +1,32 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=63';
-import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=63';   // [club2] HOLD
-import { Gore } from './gore.js?v=63';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=63';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=63';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=63';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=63';
-import { setCutRenderer, warmCuts } from './cut.js?v=63';
-import { Front } from './front.js?v=63';
-import { MapKit, setItemTransform } from './mapkit.js?v=63';
-import { Items } from './items.js?v=63';
-import * as AV from './avatar.js?v=63';
-import * as GR from './grip.js?v=63';
-import * as MU from './muscle.js?v=63';   // [body2] people you can get hold of
-import * as RL from './reload.js?v=63';
-import * as TZ from './taser.js?v=63';
-import * as TVM from './tv.js?v=63';
-import { sfx, music, club } from './audio.js?v=63';
-import { score } from './score.js?v=63';
-import * as NB from './grenade.js?v=63';
-import { Explosions } from './explode.js?v=63';
-import { Muzzle } from './muzzle.js?v=63';
-import { Life } from './life.js?v=63';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=63';
-import * as DR from './drinks.js?v=63';   // [club2] drinks, money and getting drunk
-import * as TUT from './tutorial.js?v=63';
-import { Doors, doorwaySpecs } from './doors.js?v=63';
-import * as MEM from './mem.js?v=63';   // [mem] giving the graphics card its memory back
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=64';
+import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=64';   // [club2] HOLD
+import { Gore } from './gore.js?v=64';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=64';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=64';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=64';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=64';
+import { setCutRenderer, warmCuts } from './cut.js?v=64';
+import { Front } from './front.js?v=64';
+import { MapKit, setItemTransform } from './mapkit.js?v=64';
+import { Items } from './items.js?v=64';
+import * as AV from './avatar.js?v=64';
+import * as GR from './grip.js?v=64';
+import * as MU from './muscle.js?v=64';   // [body2] people you can get hold of
+import * as RL from './reload.js?v=64';
+import * as TZ from './taser.js?v=64';
+import * as TVM from './tv.js?v=64';
+import { sfx, music, club } from './audio.js?v=64';
+import { score } from './score.js?v=64';
+import * as NB from './grenade.js?v=64';
+import { Explosions } from './explode.js?v=64';
+import { Muzzle } from './muzzle.js?v=64';
+import { Life } from './life.js?v=64';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=64';
+import * as DR from './drinks.js?v=64';   // [club2] drinks, money and getting drunk
+import * as TUT from './tutorial.js?v=64';
+import { Doors, doorwaySpecs } from './doors.js?v=64';
+import * as MEM from './mem.js?v=64';   // [mem] giving the graphics card its memory back
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -662,7 +662,7 @@ const items = new Items(world, setItemTransform);
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=63').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=64').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -5608,7 +5608,7 @@ const HELP = [
   ]],
   ['DRINKS AND MONEY', [   // [club2]
     'Stand at a bar, point at the menu and pull the trigger (desktop: click).',
-    'Your wallet is in your back right pocket: grip to take it out (U).',
+    'Your wallet is in your left breast pocket: grip to take it out (U).',
     'Trigger opens it. Pull notes out with your other hand (6 7 8 9).',
     'Put the money on the bar and let go (E). Wait for your change.',
     'Tip a glass at your mouth to drink (hold K), or pour it out (hold L).',
@@ -6822,7 +6822,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=63').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=64').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
