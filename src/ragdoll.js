@@ -2,18 +2,18 @@
 // walking pose while alive ("active ragdoll"), goes limp when dead, and can
 // lose its head and limbs.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, segSeg } from './physics.js?v=65';
-import { Vitals } from './vitals.js?v=65';
-import { Peel } from './skin.js?v=65';
-import * as MU from './muscle.js?v=65';   // [body2]
-import { tipHead, TIP } from './grip.js?v=65';   // [body2]
-import { Flesh } from './flesh.js?v=65';
-import { later, catchUp } from './blood.js?v=65';
-import { Face, limp } from './face.js?v=65';   // [gore2]
-import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, rawEnds, ragMat, ragTint, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, burstRim, HeadOpening, scalpFlaps, neckRag, limbRag, tornMat, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=65';
-import { ANATOMY } from './insides.js?v=65';
-import { TOGETHER, setLite } from './shown.js?v=65';   // [gore2]
-import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=65';
+import { Particle, HALF, segSeg } from './physics.js?v=66';
+import { Vitals } from './vitals.js?v=66';
+import { Peel } from './skin.js?v=66';
+import * as MU from './muscle.js?v=66';   // [body2]
+import { tipHead, TIP } from './grip.js?v=66';   // [body2]
+import { Flesh } from './flesh.js?v=66';
+import { later, catchUp } from './blood.js?v=66';
+import { Face, limp } from './face.js?v=66';   // [gore2]
+import { waistMat, sideMat, sideMatNH, brainMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat, stumpMats, stumpGeos, rawEnds, ragMat, ragTint, organMats, organGeos, coreMat, GutTube, Soak, wrapWound, scorchedFace, skullFace, burnBoneMat, skullGeo, scorchedGeo, longBone, vertebraGeos, throatMat, throatShapes, pressIn, reshade, burstRim, HeadOpening, scalpFlaps, neckRag, limbRag, tornMat, tearMats, gutMat, shardGeo, rawBoneMat, Kerf } from './insides.js?v=66';
+import { ANATOMY } from './insides.js?v=66';
+import { TOGETHER, setLite } from './shown.js?v=66';   // [gore2]
+import { slice, capFor, bakeCap, capMaterial, flipCap } from './cut.js?v=66';
 
 // rest pose, facing +Z
 const REST = {

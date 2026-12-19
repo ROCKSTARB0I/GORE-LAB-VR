@@ -7,8 +7,8 @@
 //          price board on the wall that can be pointed at (rects(i) -> [u0, v0, u1, v1] of line i, from the top left)
 //   cash   [[x, y, z], ...] where notes might have been dropped
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=65';
-import * as PHN from './phone.js?v=65';   // [v65] paying with your phone
+import * as LQ from './liquid.js?v=66';
+import * as PHN from './phone.js?v=66';   // [v65] paying with your phone
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI, UP = new V3(0, 1, 0);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

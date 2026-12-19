@@ -6,8 +6,9 @@
 //   screen it can open the real Google too), WORM and EYEBALL FLAP (games), GORE PAY (pays at a bar's card reader), MODS
 // wallet.js asks it whether it's out and where it is (paying), and tells it about the order (the pay screen).
 import * as THREE from '../vendor/three.module.js';
-import * as SND from './barsfx.js?v=65';
-import * as GRIP from './grip.js?v=65';
+import * as SND from './barsfx.js?v=66';
+import * as GRIP from './grip.js?v=66';
+import * as MD from './mods.js?v=66';   // [v66] the MODS app's mod.io and what's installed
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -26,7 +27,7 @@ const ALL = {
   browser: { name: 'BROWSER', col: '#1d9a6c', about: 'Search the web (results from Wikipedia)' },
   worm: { name: 'WORM', col: '#6a9b2a', about: 'Eat, grow, don\'t bite yourself' },
   flap: { name: 'EYEBALL FLAP', col: '#c74a6b', about: 'Flap an eyeball between the bones' },
-  mods: { name: 'MODS', col: '#7a45c9', about: 'Download mods (coming soon)' },
+  mods: { name: 'MODS', col: '#7a45c9', about: 'Maps, props and music made by other players' },
 };
 const SAVE = { apps: ['shop', 'camera', 'photos', 'pay'], best: { worm: 0, flap: 0 } };
 function load() { try { const o = JSON.parse(localStorage.getItem('goreLabPhone') || 'null'); if (o) { SAVE.apps = (o.apps || SAVE.apps).filter(a => ALL[a]); for (const a of ['shop', 'camera', 'photos', 'pay']) if (!SAVE.apps.includes(a)) SAVE.apps.push(a); Object.assign(SAVE.best, o.best || {}); } } catch { /* a new phone */ } }
@@ -144,9 +145,9 @@ const EXTRA = [];   // other things that want a key first (wallet.js: C for the 
 export const addKey = f => EXTRA.push(f);
 export function key(e) {
   const c = e.code; if (EXTRA.some(f => f(e))) return true;
-  if (c === 'KeyY' && !(P.app === 'browser' && B.typing && P.h)) { if (P.h) away(P.h); else if (!C.desk().held && C.started()) take(C.desk()); else if (C.desk().held) C.note('YOUR HAND IS FULL', 1.5); return true; }
+  if (c === 'KeyY' && !(typingNow() && P.h)) { if (P.h) away(P.h); else if (!C.desk().held && C.started()) take(C.desk()); else if (C.desk().held) C.note('YOUR HAND IS FULL', 1.5); return true; }
   if (!P.h || P.h.ctrl) return false;
-  if (P.app === 'browser' && B.typing) { typeKey(e); return true; }
+  if (typingNow()) { typeKey(e); return true; }
   if (P.app === 'worm' && ARROWS[c]) { wormTurn(ARROWS[c]); return true; }
   if (P.app === 'flap' && (c === 'Space' || c === 'ArrowUp')) { flapTap(); return true; }
   if (P.app === 'camera' && (c === 'Space' || c === 'Enter')) { shoot(); return true; }
@@ -160,10 +161,10 @@ function buzz(i, ms, h = P.h) { h?.src?.gamepad?.hapticActuators?.[0]?.pulse?.(i
 let hits = [];   // [x, y, w, h, fn] this frame's buttons
 const btn = (x, y, w, h, fn) => hits.push([x, y, w, h, fn]);
 function down(x, y) { P.dirty = true; for (let i = hits.length - 1; i >= 0; i--) { const [bx, by, bw, bh, fn] = hits[i]; if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { SND.sound('tap', G.position, 0.25); fn(x - bx, y - by); return; } } }
-function move(t, x, y) { if (P.app === 'browser' && B.page) { B.scroll = clamp(B.scroll - (y - t.y), 0, B.max); P.dirty = true; } if (P.app === 'photos' && !PHO.view) { PHO.scroll = clamp(PHO.scroll - (y - t.y), 0, PHO.max); P.dirty = true; } }
+function move(t, x, y) { if (P.app === 'mods') { const k = M.view ? 'dscroll' : 'scroll', mx = M.view ? M.dmax : M.max; M[k] = clamp(M[k] - (y - t.y), 0, mx); P.dirty = true; } if (P.app === 'browser' && B.page) { B.scroll = clamp(B.scroll - (y - t.y), 0, B.max); P.dirty = true; } if (P.app === 'photos' && !PHO.view) { PHO.scroll = clamp(PHO.scroll - (y - t.y), 0, PHO.max); P.dirty = true; } }
 function up(t) { const dx = t.x - t.x0, dy = t.y - t.y0; if (P.app === 'worm' && Math.hypot(dx, dy) > 30) wormTurn(Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)]); }
-function open(a) { P.app = a; P.dirty = true; if (a === 'photos') PHO.load(); if (a === 'worm') wormNew(); if (a === 'flap') flapNew(); if (a === 'browser') B.typing = !B.page && !B.res; }
-function goHome() { P.app = 'home'; B.typing = false; P.dirty = true; }
+function open(a) { P.app = a; P.dirty = true; if (a === 'photos') PHO.load(); if (a === 'worm') wormNew(); if (a === 'flap') flapNew(); if (a === 'browser') B.typing = !B.page && !B.res; if (a === 'mods') modsOpen(); }
+function goHome() { P.app = 'home'; B.typing = false; M.typing = false; P.dirty = true; }
 
 // ---------------------------------------------------------------- drawing
 const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
@@ -232,11 +233,11 @@ function drawShop() {
     btn(262, y + 6, 92, 44, () => { if (have) open(k); else if (!SHOP.k) { SHOP.k = k; SHOP.t = 0; } });
     g.fillStyle = '#ececf0'; g.fillRect(86, y + 68, LW - 86, 1); y += 82;
   }
-  wrap('Installed apps stay on your phone. Mods will show up here when mod support is ready.', 20, y + 18, LW - 40, 17, '13px Helvetica, Arial, sans-serif', '#999');
+  wrap('Installed apps stay on your phone. Mods made by other players are in the MODS app.', 20, y + 18, LW - 40, 17, '13px Helvetica, Arial, sans-serif', '#999');
   homeBar(true);
 }
 const SHOP = { k: null, t: 0 };
-function drawMods() { g.fillStyle = '#120a1e'; g.fillRect(0, 0, LW, LH); statusBar(false); T('MODS', LW / 2, 90, '800 26px Helvetica, Arial, sans-serif', '#fff', 'center'); icon('mods', LW / 2 - 50, 150, 100); wrap('Mod support is on its way: maps, skins, props and more, downloaded right here.', 40, 300, LW - 80, 22, '16px Helvetica, Arial, sans-serif', '#cbb7ef'); homeBar(false); T('‹ Home', 14, 60, '16px Helvetica, Arial, sans-serif', '#b996ff'); btn(0, 36, 110, 40, () => goHome()); }
+// drawMods: the MODS app, below
 function card(x, y, w) { const h = w * 0.63; rr(x, y, w, h, w * 0.06); const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, '#3a0d12'); gr.addColorStop(1, '#14060a'); g.fillStyle = gr; g.fill(); T('GORE LAB', x + w * 0.07, y + h * 0.2, `900 ${w * 0.075}px "Arial Black", Impact, sans-serif`, '#f2e6e6'); g.fillStyle = '#c9a44a'; rr(x + w * 0.08, y + h * 0.38, w * 0.13, h * 0.17, 4); g.fill(); T('•••• 0013', x + w * 0.07, y + h * 0.86, `600 ${w * 0.06}px Menlo, monospace`, '#d8c9c9'); }
 function drawPay() { g.fillStyle = '#0d0d10'; g.fillRect(0, 0, LW, LH); statusBar(false); T('Gore Pay', 20, 80, '800 26px Helvetica, Arial, sans-serif', '#fff'); card(30, 110, LW - 60); wrap('At a bar, when they ask you to pay: hold the phone on the card reader. No change, no fuss.', 30, 330, LW - 60, 21, '15px Helvetica, Arial, sans-serif', '#aaa'); T('‹ Home', LW - 20, 80, '16px Helvetica, Arial, sans-serif', '#ff6b6b', 'right'); btn(LW - 110, 50, 110, 46, () => goHome()); homeBar(false); }
 function drawPayNow() { g.fillStyle = '#0d0d10'; g.fillRect(0, 0, LW, LH); statusBar(false); card(30, 120, LW - 60); T('$' + P.pay.price + '.00', LW / 2, 380, '200 52px Helvetica, Arial, sans-serif', '#fff', 'center'); const t = performance.now() / 1000; g.strokeStyle = '#fff'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.globalAlpha = 0.3 + 0.7 * ((Math.sin(t * 4 - i) + 1) / 2); g.beginPath(); g.arc(LW / 2 - 16, 470, 14 + i * 12, -0.7, 0.7); g.stroke(); } g.globalAlpha = 1; T('Hold near the reader', LW / 2, 540, '600 18px Helvetica, Arial, sans-serif', '#ddd', 'center'); homeBar(false); P.dirty = true; }
@@ -301,8 +302,9 @@ function saveOut(e) { const c = document.createElement('canvas'); c.width = e.im
 // ---------------------------------------------------------------- the browser (Wikipedia's search, so it works in the headset)
 const B = { q: '', typing: false, res: null, page: null, busy: false, err: '', scroll: 0, max: 0, shift: false };
 const KB = ['qwertyuiop', 'asdfghjkl', '⇧zxcvbnm⌫', ' ⏎'];
-function typeKey(e) { if (e.key === 'Enter') return search(); if (e.key === 'Backspace') { B.q = B.q.slice(0, -1); P.dirty = true; return; } if (e.key === 'Escape') { B.typing = false; P.dirty = true; return; } if (e.key.length === 1 && B.q.length < 60) { B.q += e.key; P.dirty = true; } }
-function kbPress(k) { if (k === '⌫') B.q = B.q.slice(0, -1); else if (k === '⏎') return search(); else if (k === '⇧') B.shift = !B.shift; else if (B.q.length < 60) { B.q += B.shift ? k.toUpperCase() : k; B.shift = false; } P.dirty = true; }
+const KT = () => P.app === 'mods' ? M : B, typingNow = () => (P.app === 'browser' || P.app === 'mods') && KT().typing, go = () => P.app === 'mods' ? modsSearch() : search();
+function typeKey(e) { const t = KT(); if (e.key === 'Enter') return go(); if (e.key === 'Backspace') { t.q = t.q.slice(0, -1); P.dirty = true; return; } if (e.key === 'Escape') { t.typing = false; P.dirty = true; return; } if (e.key.length === 1 && t.q.length < 60) { t.q += e.key; P.dirty = true; } }
+function kbPress(k) { const t = KT(); if (k === '⌫') t.q = t.q.slice(0, -1); else if (k === '⏎') return go(); else if (k === '⇧') t.shift = !t.shift; else if (t.q.length < 60) { t.q += t.shift ? k.toUpperCase() : k; t.shift = false; } P.dirty = true; }
 async function search() {
   const q = B.q.trim(); if (!q || B.busy) return; B.typing = false; B.busy = true; B.err = ''; B.res = null; B.page = null; P.dirty = true;
   try { const r = await fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=10&srsearch=' + encodeURIComponent(q)); const j = await r.json(); B.res = (j.query?.search ?? []).map(s => ({ title: s.title, snip: s.snippet.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#039;/g, "'") })); }
@@ -339,7 +341,7 @@ function drawBrowser() {
 function drawKB() {
   const y0 = LH - 236; g.fillStyle = '#d1d4da'; g.fillRect(0, y0, LW, 236); const kw = (LW - 8) / 10;
   KB.forEach((row, r) => { const keys = [...row], wide = r === 3, off = r === 1 ? kw / 2 : 0; let x = 4 + off; for (const k of keys) { const w = wide ? (k === ' ' ? kw * 7 : kw * 3 - 4) : (k === '⇧' || k === '⌫' ? kw * 1.5 - 4 : kw - 4), x0 = wide && k === ' ' ? 4 : x, y = y0 + 8 + r * 54;
-    g.fillStyle = k.length === 1 && /[a-z ]/.test(k) ? '#fff' : (k === '⇧' && B.shift ? '#fff' : '#aeb3bc'); rr(x0, y, w, 44, 6); g.fill(); T(k === ' ' ? 'space' : k === '⏎' ? 'go' : B.shift && /[a-z]/.test(k) ? k.toUpperCase() : k, x0 + w / 2, y + 28, (k.length === 1 && /[a-z]/.test(k) ? '20px' : '600 15px') + ' Helvetica, Arial, sans-serif', '#111', 'center');
+    const sh = KT().shift; g.fillStyle = k.length === 1 && /[a-z ]/.test(k) ? '#fff' : (k === '⇧' && sh ? '#fff' : '#aeb3bc'); rr(x0, y, w, 44, 6); g.fill(); T(k === ' ' ? 'space' : k === '⏎' ? 'go' : sh && /[a-z]/.test(k) ? k.toUpperCase() : k, x0 + w / 2, y + 28, (k.length === 1 && /[a-z]/.test(k) ? '20px' : '600 15px') + ' Helvetica, Arial, sans-serif', '#111', 'center');
     btn(x0, y, w, 44, () => kbPress(k)); x = wide ? (k === ' ' ? 4 + kw * 7 + 4 : x) : x0 + w + 4; if (wide && k === ' ') x = 8 + kw * 7; } });
 }
 
@@ -386,9 +388,139 @@ function drawFlap() {
   btn(0, 90, LW, LH - 150, () => flapTap()); homeBar(false);
 }
 
+// ---------------------------------------------------------------- MODS [v66] (mods.js does the work: mod.io, the zip, what's installed)
+const M = { tab: 'browse', sort: 'popular', tag: '', q: '', typing: false, shift: false, list: null, total: 0, busy: false, err: '', scroll: 0, max: 0, dscroll: 0, dmax: 0, view: null, tags: [], confirm: null, confirmT: 0, msg: '' };
+const PURPLE = '#7a45c9', MBG = '#120a1e', MCARD = '#1d1330', MDIM = '#b9a6d8';
+function modsOpen() { M.typing = false; if (!M.list && !M.busy) modsLoad(); MD.gameTags().then(t => { M.tags = t.slice(0, 4); P.dirty = true; }); }
+async function modsLoad(more = false) {
+  if (M.busy) return; M.busy = true; M.err = ''; P.dirty = true;
+  try { const r = await MD.browse({ sort: M.sort, q: M.q, tag: M.tag, offset: more ? M.list?.length ?? 0 : 0 }); M.list = more ? [...(M.list ?? []), ...r.list] : r.list; M.total = r.total; if (!more) M.scroll = 0; }
+  catch (e) { M.err = navigator.onLine === false ? 'No connection' : 'Couldn\'t reach mod.io: ' + e.message; }
+  M.busy = false; P.dirty = true;
+}
+function modsSearch() { M.typing = false; M.tab = 'browse'; modsLoad(); }
+const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
+function pic(src, x, y, w, h, r = 8) {
+  const im = MD.picture(src); g.save(); rr(x, y, w, h, r); g.clip(); g.fillStyle = '#2a1d42'; g.fillRect(x, y, w, h);
+  if (im) { const k = Math.max(w / im.width, h / im.height); g.drawImage(im, x + (w - im.width * k) / 2, y + (h - im.height * k) / 2, im.width * k, im.height * k); }
+  else { g.globalAlpha = 0.5; icon('mods', x + w / 2 - h * 0.3, y + h * 0.2, h * 0.6); g.globalAlpha = 1; }
+  g.restore();
+}
+function pill(t, x, y, w, on, fn, col = PURPLE) { g.fillStyle = on ? col : '#2a1d42'; rr(x, y, w, 28, 14); g.fill(); T(t, x + w / 2, y + 19, '600 13px Helvetica, Arial, sans-serif', on ? '#fff' : MDIM, 'center', w - 8); btn(x - 2, y - 6, w + 4, 40, fn); }
+function sw(x, y, on, fn) { g.fillStyle = on ? '#2ec05c' : '#4a4058'; rr(x, y, 50, 28, 14); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(on ? x + 36 : x + 14, y + 14, 11, 0, 7); g.fill(); btn(x - 8, y - 8, 66, 44, fn); }
+function bigBtn(t, x, y, w, col, fn, sub) { g.fillStyle = col; rr(x, y, w, 44, 12); g.fill(); T(t, x + w / 2, y + (sub ? 21 : 28), '700 16px Helvetica, Arial, sans-serif', '#fff', 'center', w - 16); if (sub) T(sub, x + w / 2, y + 37, '11px Helvetica, Arial, sans-serif', 'rgba(255,255,255,.8)', 'center', w - 16); btn(x, y - 4, w, 52, fn); }
+function drawMods() {
+  g.fillStyle = MBG; g.fillRect(0, 0, LW, LH);
+  if (M.view) drawModPage(); else if (M.tab === 'mine') drawModsMine(); else drawModsBrowse();
+  // the top: home, the title, the two tabs (drawn last, over what scrolls under it)
+  if (!M.view) {
+    g.fillStyle = MBG; g.fillRect(0, 0, LW, 124); statusBar(false);
+    T('‹ Home', 14, 64, '16px Helvetica, Arial, sans-serif', '#b996ff'); btn(0, 40, 100, 40, () => goHome());
+    T('MODS', LW / 2, 66, '800 22px Helvetica, Arial, sans-serif', '#fff', 'center');
+    const n = MD.MODS.list.length;
+    pill('Get mods', 16, 84, 160, M.tab === 'browse', () => { M.tab = 'browse'; M.scroll = 0; P.dirty = true; });
+    pill('Installed' + (n ? ' (' + n + ')' : ''), 184, 84, 160, M.tab === 'mine', () => { M.tab = 'mine'; M.scroll = 0; M.typing = false; P.dirty = true; });
+  }
+  if (M.typing) drawKB(); else homeBar(false);
+  if (M.confirmT > 0 || MD.MODS.busy) P.dirty = true;
+}
+function drawModsBrowse() {
+  const top = 124, bottom = M.typing ? LH - 240 : LH - 44;
+  // the search bar and the sorts
+  g.fillStyle = '#241838'; rr(16, top + 4, LW - 32, 36, 10); g.fill(); T(M.q || 'Search mods', 30, top + 28, '15px Helvetica, Arial, sans-serif', M.q ? '#fff' : '#7f6e9c', 'left', LW - 90);
+  if (M.typing && (performance.now() / 500 | 0) % 2) { g.font = '15px Helvetica, Arial, sans-serif'; g.fillStyle = '#b996ff'; g.fillRect(31 + Math.min(g.measureText(M.q).width, LW - 92), top + 12, 2, 20); } if (M.typing) P.dirty = true;
+  if (M.q) { T('✕', LW - 34, top + 28, '15px Helvetica, Arial, sans-serif', MDIM, 'center'); btn(LW - 56, top + 4, 40, 36, () => { M.q = ''; M.typing = false; modsLoad(); }); }
+  btn(16, top + 4, LW - 76, 36, () => { M.typing = true; P.dirty = true; });
+  let x = 16; const chips = [['Popular', () => M.sort === 'popular' && !M.tag, () => { M.sort = 'popular'; M.tag = ''; }], ['New', () => M.sort === 'new' && !M.tag, () => { M.sort = 'new'; M.tag = ''; }], ...M.tags.map(t => [t, () => M.tag === t, () => { M.tag = M.tag === t ? '' : t; }])];
+  for (const [t, on, fn] of chips) { g.font = '600 13px Helvetica, Arial, sans-serif'; const w = Math.min(110, g.measureText(t).width + 26); if (x + w > LW - 8) break; pill(t, x, top + 48, w, on(), () => { fn(); modsLoad(); }); x += w + 8; }
+  // the list
+  const y0 = top + 86; g.save(); g.beginPath(); g.rect(0, y0, LW, bottom - y0); g.clip();
+  let y = y0 - M.scroll;
+  if (M.busy && !M.list?.length) T('Loading…', LW / 2, y0 + 60, '15px Helvetica, Arial, sans-serif', MDIM, 'center');
+  else if (M.err) { wrap(M.err, 30, y0 + 50, LW - 60, 20, '15px Helvetica, Arial, sans-serif', '#ff8a8a'); bigBtn('Try again', 100, y0 + 120, LW - 200, PURPLE, () => modsLoad()); }
+  else if (M.list && !M.list.length) {
+    T(M.q || M.tag ? 'Nothing found' : 'No mods yet', LW / 2, y0 + 50, '700 18px Helvetica, Arial, sans-serif', '#fff', 'center');
+    wrap(M.q || M.tag ? 'Try other words, or Popular.' : 'Be the first to make one: maps, props and music. The Gore Lab mod kit tells you how, at mod.io/g/gore-lab.', 34, y0 + 84, LW - 68, 20, '14px Helvetica, Arial, sans-serif', MDIM);
+  }
+  for (const m of M.list ?? []) {
+    if (y > bottom) break;
+    if (y + 82 > y0) {
+      g.fillStyle = MCARD; rr(12, y + 4, LW - 24, 76, 12); g.fill(); pic(m.logo, 20, y + 12, 104, 60);
+      T(m.name, 134, y + 30, '700 15px Helvetica, Arial, sans-serif', '#fff', 'left', LW - 160); T('by ' + (m.author || 'someone'), 134, y + 49, '12px Helvetica, Arial, sans-serif', MDIM, 'left', LW - 160);
+      const have = MD.installed(m.id), dl = MD.MODS.busy === m.id;
+      T(dl ? 'Downloading ' + Math.round(MD.MODS.progress * 100) + '%' : have ? (have.version !== m.file?.id ? 'UPDATE READY' : 'INSTALLED') : '⬇ ' + fmtN(m.downloads) + (m.file ? '   ·   ' + MD.mb(m.file.size) : ''), 134, y + 68, '600 12px Helvetica, Arial, sans-serif', have || dl ? '#6fe08f' : '#8f7fb0', 'left', LW - 160);
+      btn(12, Math.max(y0, y + 4), LW - 24, 76, () => { M.view = { id: m.id, m }; M.dscroll = 0; M.typing = false; P.dirty = true; });
+    }
+    y += 84;
+  }
+  if (M.list && M.list.length < M.total && !M.err) { if (y < bottom) bigBtn(M.busy ? 'Loading…' : 'More', 100, y + 8, LW - 200, '#3a2a58', () => modsLoad(true)); y += 64; }
+  M.max = Math.max(0, y + M.scroll - bottom + 10);
+  g.restore();
+}
+function drawModsMine() {
+  const top = 124, bottom = LH - 44, list = MD.MODS.list; g.save(); g.beginPath(); g.rect(0, top, LW, bottom - top); g.clip();
+  let y = top + 8 - M.scroll;
+  if (!list.length) { T('Nothing installed', LW / 2, top + 60, '700 18px Helvetica, Arial, sans-serif', '#fff', 'center'); wrap('Get mods from the Get mods tab. They stay on this device, and you can switch each one off.', 34, top + 94, LW - 68, 20, '14px Helvetica, Arial, sans-serif', MDIM); y = top + 170; }
+  for (const r of list) {
+    g.fillStyle = MCARD; rr(12, y + 4, LW - 24, 76, 12); g.fill(); pic(r.thumb, 20, y + 12, 104, 60);
+    T(r.name, 134, y + 30, '700 15px Helvetica, Arial, sans-serif', r.enabled ? '#fff' : '#8f7fb0', 'left', LW - 220);
+    const live = MD.MODS.live.get(r.id), what = live ? [live.maps.length && live.maps.length + ' map' + (live.maps.length > 1 ? 's' : ''), live.props.length && live.props.length + ' prop' + (live.props.length > 1 ? 's' : ''), live.tracks.length && live.tracks.length + ' song' + (live.tracks.length > 1 ? 's' : '')].filter(Boolean).join(' · ') : r.err ? 'Problem: ' + r.err : 'Off';
+    T(what, 134, y + 50, '12px Helvetica, Arial, sans-serif', r.err ? '#ff8a8a' : MDIM, 'left', LW - 220); T((r.local ? 'from this computer' : MD.mb(r.size)), 134, y + 68, '11px Helvetica, Arial, sans-serif', '#7f6e9c', 'left', LW - 220);
+    btn(12, Math.max(top, y + 4), LW - 96, 76, () => { M.view = { id: r.id, m: null }; M.dscroll = 0; P.dirty = true; if (!r.local) MD.getMod(r.id).then(m => { if (M.view?.id === r.id) { M.view.m = m; P.dirty = true; } }).catch(() => {}); });
+    sw(LW - 76, y + 28, r.enabled, () => MD.setEnabled(r.id, !r.enabled).then(() => toast(r.name + (r.enabled ? ' on' : ' off'))));
+    y += 84;
+  }
+  // a modder testing their own: a zip from this computer (a flat screen only)
+  if (!P.h?.ctrl) { bigBtn(MD.MODS.busy === 'local' ? 'Loading…' : 'Load a mod zip from this computer', 24, y + 14, LW - 48, '#3a2a58', () => pickZip(), 'for modders testing a mod'); y += 76; }
+  if (MD.MODS.err && !MD.MODS.busy) { const n = wrap(MD.MODS.err, 24, y + 18, LW - 48, 18, '13px Helvetica, Arial, sans-serif', '#ff8a8a', 4); y += n * 18 + 10; }
+  M.max = Math.max(0, y + M.scroll - bottom + 20); g.restore();
+}
+function pickZip() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.zip,application/zip';
+  inp.onchange = () => { const f = inp.files?.[0]; if (!f) return; MD.sideload(f).then(id => { toast('Loaded ' + (MD.installed(id)?.name ?? 'the mod')); M.tab = 'mine'; }).catch(e => toast('Couldn\'t load it: ' + e.message, 4)); };
+  inp.click();
+}
+function drawModPage() {
+  const id = M.view.id, m = M.view.m, rec = MD.installed(id), live = MD.MODS.live.get(id), busy = MD.MODS.busy === id, top = 84, bottom = LH - 44;
+  statusBar(false); T('‹ Mods', 14, 64, '16px Helvetica, Arial, sans-serif', '#b996ff'); btn(0, 40, 110, 40, () => { M.view = null; P.dirty = true; });
+  g.save(); g.beginPath(); g.rect(0, top, LW, bottom - top); g.clip();
+  let y = top + 6 - M.dscroll;
+  pic(m?.logo ?? rec?.thumb, 16, y, LW - 32, (LW - 32) * 0.5625, 12); y += (LW - 32) * 0.5625 + 34;
+  T(m?.name ?? rec?.name ?? 'Mod', 18, y, '800 21px Helvetica, Arial, sans-serif', '#fff', 'left', LW - 36); y += 22;
+  T('by ' + ((m?.author ?? rec?.author) || 'someone') + (m ? '   ·   ⬇ ' + fmtN(m.downloads) : '') + (m?.file ? '   ·   ' + MD.mb(m.file.size) : rec ? '   ·   ' + MD.mb(rec.size) : ''), 18, y, '13px Helvetica, Arial, sans-serif', MDIM, 'left', LW - 36); y += 22;
+  // get / update / on, off, remove
+  if (busy) { g.fillStyle = '#2a1d42'; rr(18, y, LW - 36, 44, 12); g.fill(); g.fillStyle = PURPLE; rr(18, y, (LW - 36) * Math.max(0.04, MD.MODS.progress), 44, 12); g.fill(); T('Downloading… ' + Math.round(MD.MODS.progress * 100) + '%', LW / 2, y + 28, '700 15px Helvetica, Arial, sans-serif', '#fff', 'center'); y += 58; }
+  else if (!rec) {
+    if (m?.file) bigBtn('GET', 18, y, LW - 36, PURPLE, () => MD.install(m).then(() => toast(m.name + ' installed')).catch(e => toast('Didn\'t install: ' + e.message, 4)), MD.mb(m.file.size));
+    else T(m ? 'This mod has no file to download yet' : 'Loading…', 18, y + 26, '14px Helvetica, Arial, sans-serif', MDIM);
+    y += 58;
+  } else {
+    if (m?.file && rec.version !== m.file.id && !rec.local) { bigBtn('UPDATE', 18, y, LW - 36, PURPLE, () => MD.install(m).then(() => toast('Updated')).catch(e => toast('Didn\'t update: ' + e.message, 4)), MD.mb(m.file.size)); y += 58; }
+    T(rec.enabled ? 'On' : 'Off', 18, y + 26, '700 17px Helvetica, Arial, sans-serif', rec.enabled ? '#6fe08f' : MDIM); sw(70, y + 8, rec.enabled, () => MD.setEnabled(id, !rec.enabled));
+    const sure = M.confirm === id && M.confirmT > 0;
+    g.fillStyle = sure ? '#c0283a' : '#3a2238'; rr(LW - 158, y + 4, 140, 38, 10); g.fill(); T(sure ? 'Tap to remove' : 'Remove', LW - 88, y + 28, '600 14px Helvetica, Arial, sans-serif', '#fff', 'center');
+    btn(LW - 162, y, 148, 46, () => { if (sure) { MD.remove(id).then(() => { toast('Removed'); M.view = null; }); M.confirm = null; } else { M.confirm = id; M.confirmT = 3; } P.dirty = true; });
+    y += 58;
+    if (rec.err) { const n = wrap('Problem: ' + rec.err, 18, y + 4, LW - 36, 18, '13px Helvetica, Arial, sans-serif', '#ff8a8a', 4); y += n * 18 + 8; }
+  }
+  if (MD.MODS.err && !busy && !rec) { const n = wrap(MD.MODS.err, 18, y, LW - 36, 18, '13px Helvetica, Arial, sans-serif', '#ff8a8a', 4); y += n * 18 + 8; }
+  // what's in it, ready to use
+  if (live && rec?.enabled) {
+    T('IN THIS MOD', 18, y + 16, '700 12px Helvetica, Arial, sans-serif', '#8f7fb0'); y += 26;
+    const row = (label, sub, col, fn) => { g.fillStyle = MCARD; rr(14, y, LW - 28, 46, 10); g.fill(); T(label, 28, y + 21, '700 15px Helvetica, Arial, sans-serif', col, 'left', LW - 60); T(sub, 28, y + 38, '12px Helvetica, Arial, sans-serif', MDIM, 'left', LW - 60); btn(14, y, LW - 28, 46, fn); y += 52; };
+    for (const k of live.maps) { const d = C.maps()[k]; if (!d) continue; const here = C.mapNow() === k; row((here ? '● ' : '▶ ') + d.name.replace(/ ★$/, ''), here ? 'You\'re on this map' : 'Map: tap to go there', here ? '#6fe08f' : '#fff', () => { if (!here) { C.playMap(k); toast('Going to ' + d.name); } }); }
+    for (const kind of live.props) { const pp = MD.liveProps().find(q => q.kind === kind); row('+ ' + (pp?.name ?? 'Prop'), 'Prop: tap to put one in front of you', '#fff', () => { if (C.spawnProp(kind)) { toast('Spawned'); buzz(0.3, 20); } }); }
+    for (const t of live.tracks) { const i = C.trackIndex(id, t.name), on = i >= 0 && C.trackNow() === i; row((on ? '■ ' : '♪ ') + t.name, on ? 'Playing: tap to stop' : 'Song: tap to play', on ? '#6fe08f' : '#fff', () => { C.playTrack(on ? -1 : i); P.dirty = true; }); }
+  }
+  const about = m?.desc || m?.summary || rec?.summary || '';
+  if (about) { y += 8; for (const para of about.split('\n')) { if (!para.trim()) continue; const n = wrap(para, 18, y + 16, LW - 36, 19, '14px Helvetica, Arial, sans-serif', '#d8cdea', 60); y += n * 19 + 8; } }
+  if (m && !rec?.local) { y += 8; T('mod.io/g/gore-lab', 18, y + 14, '12px Helvetica, Arial, sans-serif', '#7f6e9c'); y += 20; }
+  M.dmax = Math.max(0, y + M.dscroll - bottom + 20); g.restore();
+}
+
 // ---------------------------------------------------------------- every frame
 export function init(ctx) {
-  C = ctx; load();
+  C = ctx; load(); MD.onChange(() => { P.dirty = true; });
   // ahead of the game's own handlers (window, capture): the phone gets the mouse and keys first when it wants them
   const live = () => C.started() && !C.paused() && !C.inVR();
   addEventListener('keydown', e => { if (!live() || e.repeat && e.code === 'KeyY') return; if (key(e)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
@@ -404,6 +536,7 @@ export function tick(dt) {
   if (SHOP.k) { SHOP.t += dt / 1.6; P.dirty = true; if (SHOP.t >= 1) { if (!SAVE.apps.includes(SHOP.k)) SAVE.apps.push(SHOP.k); save(); toast(ALL[SHOP.k].name + ' installed'); SHOP.k = null; } }
   if (P.paidT > 0 && (P.paidT -= dt) <= 0) P.dirty = true;
   if (P.toastT > 0 && (P.toastT -= dt) <= 0) P.dirty = true;
+  if (M.confirmT > 0 && (M.confirmT -= dt) <= 0) { M.confirm = null; P.dirty = true; }
   if (P.app === 'worm') wormTick(dt); if (P.app === 'flap') flapTick(dt);
   camTick(dt);
   // the clock ticks over; otherwise only redraw when something changed (and not more than 30 times a second)
@@ -411,4 +544,4 @@ export function tick(dt) {
   if (P.dirty && P.app !== 'camera' && (P.lastDraw = (P.lastDraw ?? 0) + dt) > 1 / 30) { P.dirty = false; P.lastDraw = 0; draw(); }
   else if (P.app !== 'camera') P.lastDraw = (P.lastDraw ?? 0) + dt;
 }
-export const _d = { tap: (x, y) => { down(x, y); }, P, B, WG, FG, PHO, SAVE, open, goHome, shoot, search, draw: () => draw(), take, away, get G() { return G; } };
+export const _d = { tap: (x, y) => { down(x, y); }, P, B, M, MD, get can() { return can; }, get hits() { return hits; }, get C() { return C; }, WG, FG, PHO, SAVE, open, goHome, shoot, search, draw: () => draw(), take, away, get G() { return G; } };

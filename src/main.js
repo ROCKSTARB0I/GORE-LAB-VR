@@ -1,33 +1,35 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=65';
-import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=65';   // [club2] HOLD
-import { Gore } from './gore.js?v=65';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=65';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=65';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=65';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=65';
-import { setCutRenderer, warmCuts } from './cut.js?v=65';
-import { Front } from './front.js?v=65';
-import { MapKit, setItemTransform } from './mapkit.js?v=65';
-import { Items } from './items.js?v=65';
-import * as AV from './avatar.js?v=65';
-import * as GR from './grip.js?v=65';
-import * as MU from './muscle.js?v=65';   // [body2] people you can get hold of
-import * as RL from './reload.js?v=65';
-import * as TZ from './taser.js?v=65';
-import * as TVM from './tv.js?v=65';
-import { sfx, music, club } from './audio.js?v=65';
-import { score } from './score.js?v=65';
-import * as NB from './grenade.js?v=65';
-import { Explosions } from './explode.js?v=65';
-import { Muzzle } from './muzzle.js?v=65';
-import { Life } from './life.js?v=65';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=65';
-import * as DR from './drinks.js?v=65';   // [club2] drinks, money and getting drunk
-import * as PH from './phone.js?v=65';   // [v65] your phone (right breast pocket; Y on a flat screen)
-import * as TUT from './tutorial.js?v=65';
-import { Doors, doorwaySpecs } from './doors.js?v=65';
-import * as MEM from './mem.js?v=65';   // [mem] giving the graphics card its memory back
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=66';
+import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=66';   // [club2] HOLD
+import { Gore } from './gore.js?v=66';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=66';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=66';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=66';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=66';
+import { setCutRenderer, warmCuts } from './cut.js?v=66';
+import { Front } from './front.js?v=66';
+import { MapKit, setItemTransform } from './mapkit.js?v=66';
+import { Items } from './items.js?v=66';
+import * as AV from './avatar.js?v=66';
+import * as GR from './grip.js?v=66';
+import * as MU from './muscle.js?v=66';   // [body2] people you can get hold of
+import * as RL from './reload.js?v=66';
+import * as TZ from './taser.js?v=66';
+import * as TVM from './tv.js?v=66';
+import { sfx, music, club } from './audio.js?v=66';
+import { score } from './score.js?v=66';
+import * as NB from './grenade.js?v=66';
+import { Explosions } from './explode.js?v=66';
+import { Muzzle } from './muzzle.js?v=66';
+import { Life } from './life.js?v=66';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=66';
+import * as DR from './drinks.js?v=66';   // [club2] drinks, money and getting drunk
+import * as PH from './phone.js?v=66';   // [v65] your phone (right breast pocket; Y on a flat screen)
+import * as MODS from './mods.js?v=66';   // [v66] mods from mod.io (maps, props, music), got on the phone
+import { addPropKind, dropPropKind, PROP_KINDS, propParts } from './props.js?v=66';
+import * as TUT from './tutorial.js?v=66';
+import { Doors, doorwaySpecs } from './doors.js?v=66';
+import * as MEM from './mem.js?v=66';   // [mem] giving the graphics card its memory back
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -695,7 +697,7 @@ const items = new Items(world, setItemTransform);
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=65').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=66').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -2227,7 +2229,10 @@ DR.init({ scene, world, camera, rig, S, sfx, HOLD, vrHands: () => vrHands, desk:
   map: () => MAPS[S.map], EYES_ONLY, beat: BEAT, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), wake: d => folkSleep(d, false), lifeEnd: d => lifeEnd(d), walk: (d, L, me, dt, g) => { L.dest = g; return lifeWalk(d, L, me, dt); }, heat: () => HEAT.t,
   alarm: (p, a, r) => folkAlarm(p, a, r), hitBy: (d, part) => { pelted(d, d.bone.head, true); if (part === 'head') { d.stun = Math.max(d.stun, 0.6); gore.spurt?.(d.p.head.pos, 6, 1, 0.5); } },
   spareHand: side => { const g = AV.buildHand(side, { glove: wornGlove(), gloveColor: wornGloveColor(), forearm: true }); scene.add(g); return g; } });
-PH.init({ scene, camera, renderer, inVR: () => inVR, headPos: () => headPos(), bodyYaw: () => bodyYaw(), desk: () => desk, vrHands: () => vrHands, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), note: (t, s) => note(t, s), started: () => started, paused: () => paused });   // [v65]
+PH.init({ scene, camera, renderer, inVR: () => inVR, headPos: () => headPos(), bodyYaw: () => bodyYaw(), desk: () => desk, vrHands: () => vrHands, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), note: (t, s) => note(t, s), started: () => started, paused: () => paused,
+  // [v66] the MODS app: play a mod's map, put its prop in front of you, play its song
+  playMap: k => setMap(k), mapNow: () => S.map, maps: () => MAPS, trackIndex: (mod, name) => music.tracks.findIndex(t => t.mod === mod && t.name === name), playTrack: i => setTrack(i), trackNow: () => S.track,
+  spawnProp: kind => { const h = headPos(), f = tv.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize(); return spawnModProp(kind, { x: h.x + f.x * 0.8, y: Math.max(0.3, h.y - 0.45), z: h.z + f.z * 0.8 }); } });   // [v65]
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
   wood: new THREE.MeshLambertMaterial({ color: 0x7a4a26 }), steel: new THREE.MeshLambertMaterial({ color: 0xcfd6de }),
@@ -2332,26 +2337,26 @@ const MENU = [
   { name: 'GUNS', items: Object.keys(GUNS).filter(k => k !== 'spawngun' && !GUNS[k].melee).map(k => [GUNS[k].name, p => makeTool(k, p.x, p.y + 0.35, p.z)]).concat([['Spawn gun', p => makeTool('spawngun', p.x, p.y + 0.35, p.z)]]) },
   { name: 'MELEE', items: Object.keys(GUNS).filter(k => k !== 'spawngun' && GUNS[k].melee).map(k => [GUNS[k].name, p => makeTool(k, p.x, p.y + 0.35, p.z)]) },
   { name: 'NPCS', items: [
-    ['Dummy', p => spawnDummy(p.x, p.z)],
-    ['Woman', p => spawnDummy(p.x, p.z, 'woman')],
-    ['Zombie', p => spawnDummy(p.x, p.z, 'zombie')],
-    ['Brute', p => spawnDummy(p.x, p.z, 'brute')],
-    ['Runner', p => spawnDummy(p.x, p.z, 'runner')],
-    ['Riot cop', p => spawnDummy(p.x, p.z, 'riot')],
-    ['Bomber', p => spawnDummy(p.x, p.z, 'bomber')],
-    ['Crawler', p => spawnDummy(p.x, p.z, 'crawler')],
-    ['Gunman', p => spawnDummy(p.x, p.z, 'gunman')],
-    ['Giant', p => spawnDummy(p.x, p.z, 'giant')],
-    ['Boss: The Butcher', p => spawnDummy(p.x, p.z, 'butcher')],
-    ['Boss: The Juggernaut', p => spawnDummy(p.x, p.z, 'juggernaut')],
-    ['Townsperson', p => makeShopper(p.x, p.z)],
-    ['Street fighter', p => spawnDummy(p.x, p.z, fighterKind())],
-    ['Boss: The Brick', p => spawnDummy(p.x, p.z, 'brick')],
-    ['Crowd x5', p => { const { x, z } = p; spawnSeveral(5, () => spawnDummy(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3)); }],
-    ['Zombie horde x5', p => { const { x, z } = p; spawnSeveral(5, () => spawnDummy(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 'zombie')); }],
+    ['Dummy', p => spawnDummy(p.x, p.z), { ghost: 'npc', h: 1.8 }],
+    ['Woman', p => spawnDummy(p.x, p.z, 'woman'), { ghost: 'npc', h: 1.8 }],
+    ['Zombie', p => spawnDummy(p.x, p.z, 'zombie'), { ghost: 'npc', h: 1.8 }],
+    ['Brute', p => spawnDummy(p.x, p.z, 'brute'), { ghost: 'npc', h: 2.05 }],
+    ['Runner', p => spawnDummy(p.x, p.z, 'runner'), { ghost: 'npc', h: 1.8 }],
+    ['Riot cop', p => spawnDummy(p.x, p.z, 'riot'), { ghost: 'npc', h: 1.8 }],
+    ['Bomber', p => spawnDummy(p.x, p.z, 'bomber'), { ghost: 'npc', h: 1.8 }],
+    ['Crawler', p => spawnDummy(p.x, p.z, 'crawler'), { ghost: 'npc', h: 0.6 }],
+    ['Gunman', p => spawnDummy(p.x, p.z, 'gunman'), { ghost: 'npc', h: 1.8 }],
+    ['Giant', p => spawnDummy(p.x, p.z, 'giant'), { ghost: 'npc', h: 2.6 }],
+    ['Boss: The Butcher', p => spawnDummy(p.x, p.z, 'butcher'), { ghost: 'npc', h: 2.05 }],
+    ['Boss: The Juggernaut', p => spawnDummy(p.x, p.z, 'juggernaut'), { ghost: 'npc', h: 2.05 }],
+    ['Townsperson', p => makeShopper(p.x, p.z), { ghost: 'npc', h: 1.8 }],
+    ['Street fighter', p => spawnDummy(p.x, p.z, fighterKind()), { ghost: 'npc', h: 1.8 }],
+    ['Boss: The Brick', p => spawnDummy(p.x, p.z, 'brick'), { ghost: 'npc', h: 2.05 }],
+    ['Crowd x5', p => { const { x, z } = p; spawnSeveral(5, () => spawnDummy(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3)); }, { ghost: 'npc', h: 1.8 }],
+    ['Zombie horde x5', p => { const { x, z } = p; spawnSeveral(5, () => spawnDummy(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 'zombie')); }, { ghost: 'npc', h: 1.8 }],
   ] },
   { name: 'PROPS', items: [
-    ['Explosive barrel', p => spawnBarrel(p.x, p.z)],
+    ['Explosive barrel', p => spawnBarrel(p.x, p.z), { ghost: 'npc', h: 0.9, r: 0.3 }],
     ['Grenade', p => spawnGrenade(p.x, p.y + 0.3, p.z)],
     ['Land mine', p => spawnMine(p.x, p.z)],
     ['Bouncy ball', p => spawnBall(p.x, p.y + 0.4, p.z, [0x2f7fd1, 0xe0c020, 0x3f9b62, 0xd9772b][Math.floor(Math.random() * 4)])],
@@ -2386,29 +2391,125 @@ music.onTracks = () => {
   if (S.track >= music.tracks.length) S.track = 0;
   drawMenu();
 };
+// [v66] the spawn gun's prop pages: every loose prop the maps use, by where you'd find it
+const PROP_PAGES = [['TOOLS', ['tool', 'power']], ['HOUSE', ['house', 'kitchen', 'furniture', 'toy']], ['OUTDOOR', ['garage', 'camp', 'city']]];
+const propItem = (kind, label = PROP_KINDS[kind].name, sub) => [label, p => spawnKitProp(kind, p), { ghost: 'prop', kind, sub }];
+MENU.splice(MENU.findIndex(c => c.name === 'PROPS') + 1, 0, ...PROP_PAGES.map(([name, cats]) => ({ name, items: Object.keys(PROP_KINDS).filter(k => PROP_KINDS[k].loose && cats.includes(PROP_KINDS[k].cat)).sort((a, b) => PROP_KINDS[a].name.localeCompare(PROP_KINDS[b].name)).map(k => propItem(k)) })));
+const NO_MODS = [['No mods yet', () => {}, { none: true, sub: 'get them in the MODS app on your phone' }]];
+MENU.splice(MENU.findIndex(c => c.name === 'WORLD'), 0, { name: 'MODS', items: NO_MODS });
+// what you spawned last, newest first
+const RECENT = { name: 'RECENT', items: [['Nothing spawned yet', () => {}, { none: true }]] };
+MENU.push(RECENT);
+function remember(item) {
+  if (item[2]?.none) return;
+  const label = typeof item[0] === 'function' ? item[0]() : item[0], list = RECENT.items.filter(i => !i[2]?.none && i !== item && (typeof i[0] === 'function' ? i[0]() : i[0]) !== label);
+  RECENT.items = [item, ...list].slice(0, 12);
+}
 const menu = { cat: 0, idx: MENU.map(() => 0) };
-const menuCanvas = document.createElement('canvas'); menuCanvas.width = menuCanvas.height = 512;
-const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
-function drawMenu() {
-  const g = menuCanvas.getContext('2d'), W = 512, cat = MENU[menu.cat], sel = menu.idx[menu.cat];
-  g.fillStyle = '#10141a'; g.fillRect(0, 0, W, W);
-  g.fillStyle = '#35e0ff'; g.fillRect(0, 0, W, 78);
-  g.fillStyle = '#10141a'; g.font = 'bold 44px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('◀  ' + cat.name + '  ▶', W / 2, 41);
-  g.font = 'bold 36px Helvetica, Arial, sans-serif'; g.textAlign = 'left';
-  const rows = 7, first = Math.max(0, Math.min(sel - 3, cat.items.length - rows));
-  for (let r = 0; r < rows && first + r < cat.items.length; r++) {
-    const i = first + r, y = 96 + r * 58, label = cat.items[i][0];
-    if (i === sel) { g.fillStyle = '#e8792b'; g.fillRect(10, y, W - 20, 52); }
-    g.fillStyle = i === sel ? '#10141a' : '#e6e9ed';
-    g.fillText(typeof label === 'function' ? label() : label, 28, y + 27);
+// [v66] mods (mods.js): their maps, props and songs join the game's own, and go again when switched off
+function dropModItems(kind) {
+  if (!mapKit) return;
+  for (const it of items.list.filter(q => q.kind === kind)) { for (const h of [...vrHands, desk]) if (h.held?.type === 'item' && h.held.it === it) h.held = null; if (it.parts) items.sleep(it); }
+  for (const L of new Set([items.list, mapKit.items])) for (let i = L.length - 1; i >= 0; i--) if (L[i].kind === kind) L.splice(i, 1);
+  const m = mapKit.meshes?.[kind]; if (m) { m.removeFromParent(); m.dispose(); delete mapKit.meshes[kind]; }
+}
+function spawnKitProp(kind, at) {
+  if (!mapKit) { note('PROPS NEED ONE OF THE BIG MAPS', 2); return null; }
+  if (!PROP_KINDS[kind]) return null;
+  const it = mapKit.spawn(kind, new V3(at.x, at.y, at.z)); it.pos.y += it.half.y + 0.05; items.wake(it); return it;
+}
+function spawnModProp(kind, at) { return MODS.liveProps().some(p => p.kind === kind) ? spawnKitProp(kind, at) : null; }
+function modMenus() {
+  const cm = MENU.find(c => c.name === 'MAPS'); if (cm) cm.items = MAP_KEYS.map(k => [() => (S.map === k ? '\u25B6 ' : '') + MAPS[k].name, () => setMap(k)]);
+  // the MODS page: each switched-on mod's props, then its maps and songs, with the mod's name beside them
+  const out = [];
+  for (const r of MODS.MODS.list) {
+    const live = MODS.MODS.live.get(r.id); if (!live || !r.enabled) continue;
+    const sub = r.name.length > 22 ? r.name.slice(0, 21) + '…' : r.name;
+    for (const p of MODS.liveProps().filter(q => q.mod === r.id)) out.push(propItem(p.kind, p.name, sub));
+    for (const k of live.maps) if (MAPS[k]) out.push([() => (S.map === k ? '\u25B6 ' : 'Go to: ') + (MAPS[k]?.name ?? '').replace(/ \u2605$/, ''), () => setMap(k), { sub, now: true }]);
+    for (const t of live.tracks) out.push([() => { const i = music.tracks.findIndex(q => q.mod === r.id && q.name === t.name); return (S.track === i ? '\u25B6 ' : 'Play: ') + t.name; }, () => { const i = music.tracks.findIndex(q => q.mod === r.id && q.name === t.name); setTrack(S.track === i ? -1 : i); }, { sub, now: true }]);
   }
-  g.fillStyle = '#7d8794'; g.font = '24px Helvetica, Arial, sans-serif'; g.textAlign = 'center';
-  g.fillText((sel + 1) + ' / ' + cat.items.length, W / 2, W - 16);
+  MENU.find(c => c.name === 'MODS').items = out.length ? out : NO_MODS;
+  // a switched-off mod's things leave RECENT too
+  RECENT.items = RECENT.items.filter(i => i[2]?.kind == null || PROP_KINDS[i[2].kind]); if (!RECENT.items.length) RECENT.items = [['Nothing spawned yet', () => {}, { none: true }]];
+  MENU.forEach((c, i) => { menu.idx[i] = Math.max(0, Math.min(menu.idx[i] ?? 0, c.items.length - 1)); });
+  music.onTracks?.();   // (redraws the screen)
+}
+const MODHOST = {
+  addMap(def) { MAPS[def.key] = { ...def, kit: true, wallH: def.ceil ?? WALL_H }; if (!MAP_KEYS.includes(def.key)) MAP_KEYS.push(def.key); },
+  dropMap(key) { if (S.map === key && started) setMap('lab'); delete MAPS[key]; const i = MAP_KEYS.indexOf(key); if (i >= 0) MAP_KEYS.splice(i, 1); },
+  addProp(kind, info, parts) { addPropKind(kind, info, parts); },
+  dropProp(kind) { dropModItems(kind); dropPropKind(kind); },
+  addTrack(t) { music.addModTrack(t); },
+  dropTrack(t) { music.dropModTrack(t); if (S.track >= music.tracks.length) S.track = -1; },
+  changed: () => modMenus(),
+};
+mapsReady.then(() => MODS.boot(MODHOST)).catch(e => console.warn('mods', e));
+const menuCanvas = document.createElement('canvas'); menuCanvas.width = menuCanvas.height = 768;   // [v66] sharper
+const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
+// [v66] the spawn gun's screen: the page with its neighbours either side, a list with a scroll bar, and what the stick does
+const lbl = it => typeof it[0] === 'function' ? it[0]() : it[0];
+function fitText(g, t, x, y, maxW) { let s = t; if (g.measureText(s).width > maxW) { while (s.length > 1 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1); s += '…'; } g.fillText(s, x, y); }
+function drawMenu() {
+  const g = menuCanvas.getContext('2d'), W = 768, cat = MENU[menu.cat], n = cat.items.length, sel = Math.min(menu.idx[menu.cat], n - 1), F = 'Helvetica, Arial, sans-serif';
+  const prev = MENU[(menu.cat + MENU.length - 1) % MENU.length].name, next = MENU[(menu.cat + 1) % MENU.length].name;
+  g.fillStyle = '#0d1116'; g.fillRect(0, 0, W, W);
+  // the page bar
+  g.fillStyle = '#35e0ff'; g.fillRect(0, 0, W, 112);
+  g.textBaseline = 'middle'; g.fillStyle = '#0d1116'; g.textAlign = 'center'; g.font = 'bold 62px ' + F; fitText(g, cat.name, W / 2, 52, 380);
+  g.font = 'bold 26px ' + F; g.fillStyle = 'rgba(13,17,22,.62)'; g.textAlign = 'left'; fitText(g, '◀ ' + prev, 18, 52, 170); g.textAlign = 'right'; fitText(g, next + ' ▶', W - 18, 52, 170);
+  // which page of how many
+  const dw = Math.min(26, (W - 80) / MENU.length), dx0 = W / 2 - dw * (MENU.length - 1) / 2;
+  for (let i = 0; i < MENU.length; i++) { g.fillStyle = i === menu.cat ? '#0d1116' : 'rgba(13,17,22,.3)'; g.beginPath(); g.arc(dx0 + i * dw, 96, i === menu.cat ? 7 : 5, 0, 7); g.fill(); }
+  // the list
+  const rows = 8, rh = 66, top = 128, first = Math.max(0, Math.min(sel - 3, n - rows));
+  for (let r = 0; r < rows && first + r < n; r++) {
+    const i = first + r, it = cat.items[i], y = top + r * (rh + 4), on = i === sel, m = it[2] ?? {};
+    if (on) { g.fillStyle = m.none ? '#3a4350' : '#e8792b'; g.fillRect(12, y, W - 46, rh); }
+    else if (r % 2) { g.fillStyle = '#121820'; g.fillRect(12, y, W - 46, rh); }
+    g.textAlign = 'left'; g.fillStyle = on ? '#0d1116' : m.none ? '#7d8794' : '#e6e9ed'; g.font = 'bold 40px ' + F;
+    const sub = m.sub ?? (m.kind && PROP_KINDS[m.kind] ? (PROP_KINDS[m.kind].hit === 'sharp' ? 'sharp' : '') : '');
+    if (sub && !m.none) { g.font = 'bold 36px ' + F; fitText(g, lbl(it), 30, y + 24, W - 110); g.font = '24px ' + F; g.fillStyle = on ? 'rgba(13,17,22,.7)' : '#7d8794'; fitText(g, sub, 30, y + 52, W - 110); }
+    else if (m.none) { g.font = 'bold 36px ' + F; fitText(g, lbl(it), 30, y + 24, W - 110); g.font = '24px ' + F; g.fillStyle = on ? '#c8d0da' : '#7d8794'; if (m.sub) fitText(g, m.sub, 30, y + 52, W - 110); }
+    else fitText(g, lbl(it), 30, y + rh / 2 + 2, W - 110);
+  }
+  // scroll bar
+  if (n > rows) { const H = rows * (rh + 4) - 4, bh = Math.max(40, H * rows / n), by = top + (H - bh) * (first / (n - rows)); g.fillStyle = '#1c242e'; g.fillRect(W - 26, top, 12, H); g.fillStyle = '#35e0ff'; g.fillRect(W - 26, by, 12, bh); }
+  // what the controls do
+  g.fillStyle = '#7d8794'; g.font = '24px ' + F; g.textAlign = 'left'; g.fillText((sel + 1) + ' / ' + n, 18, W - 26);
+  let vr = false; try { vr = inVR; } catch { /* (before the game's set up) */ } g.textAlign = 'right'; g.fillText(vr ? 'stick ↕ pick  ·  ↔ page  ·  trigger spawn' : 'wheel pick  ·  Q page  ·  click spawn', W - 18, W - 26);
   menuTex.needsUpdate = true;
   const hud = $('spawnHud');
-  if (hud) { const label = cat.items[sel][0]; hud.textContent = 'SPAWN GUN · ' + cat.name + ' · ' + (typeof label === 'function' ? label() : label); }
+  if (hud) hud.textContent = 'SPAWN GUN · ' + cat.name + ' · ' + lbl(cat.items[sel]);
+  ghostFor(cat.items[sel]);
 }
+// what you're about to spawn, see-through, where you're aiming (props and people); a ring on the ground under it
+const GH = { mat: new THREE.MeshBasicMaterial({ color: 0x35e0ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }), mesh: null, key: '', lift: 0, spin: 0 };
+GH.ring = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.2, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x35e0ff, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+GH.ring.visible = false; scene.add(GH.ring);
+function ghostFor(item) {
+  const m = item?.[2] ?? {}, key = m.ghost === 'prop' ? 'p:' + m.kind : m.ghost === 'npc' ? 'n:' + m.h + ':' + (m.r ?? 0.24) : '';
+  if (key === GH.key) return;
+  GH.key = key; if (GH.mesh) { scene.remove(GH.mesh); if (GH.own) GH.mesh.geometry.dispose(); GH.mesh = null; }
+  if (m.ghost === 'prop' && PROP_KINDS[m.kind]) { const P = propParts(m.kind); GH.mesh = new THREE.Mesh(P.parts[0].geo, GH.mat); GH.own = false; GH.lift = P.half.y + 0.05; }
+  else if (m.ghost === 'npc') { const r = m.r ?? 0.24; GH.mesh = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(0.01, m.h - r * 2), 4, 12), GH.mat); GH.own = true; GH.lift = m.h / 2; }
+  if (GH.mesh) { GH.mesh.visible = false; GH.mesh.renderOrder = 5; scene.add(GH.mesh); }
+}
+function ghostAt(p, on, dt) {
+  GH.ring.visible = on; if (GH.mesh) GH.mesh.visible = on && !!GH.key;
+  if (!on) return;
+  const npc = GH.key.startsWith('n:'), y = npc ? 0 : p.y;
+  GH.ring.position.set(p.x, y + 0.01, p.z); GH.ring.scale.setScalar(1 + 0.08 * Math.sin(performance.now() / 160));
+  if (GH.mesh) { GH.spin += dt * 0.9; GH.mesh.position.set(p.x, y + GH.lift, p.z); GH.mesh.rotation.y = npc ? 0 : GH.spin; GH.mat.opacity = 0.18 + 0.08 * Math.sin(performance.now() / 220); }
+}
+// a quick flash where something spawned
+const BURSTS = [];
+function spawnBurst(p) {
+  const b = new THREE.Mesh(GH.ring.geometry, new THREE.MeshBasicMaterial({ color: 0x9ff0ff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  b.position.set(p.x, p.y + 0.02, p.z); scene.add(b); BURSTS.push({ b, t: 0 });
+}
+function burstTick(dt) { for (let i = BURSTS.length - 1; i >= 0; i--) { const q = BURSTS[i]; q.t += dt; q.b.scale.setScalar(1 + q.t * 14); q.b.material.opacity = Math.max(0, 0.9 - q.t * 3.2); if (q.t > 0.3) { scene.remove(q.b); q.b.material.dispose(); BURSTS.splice(i, 1); } } }
 function menuMove(dCat, dItem) {
   if (dCat) menu.cat = (menu.cat + dCat + MENU.length) % MENU.length;
   const n = MENU[menu.cat].items.length;
@@ -3576,8 +3677,10 @@ function fire(h, t) {
   if (!def.spawner) { SHOT.t = performance.now(); SHOT.o.copy(o); SHOT.d.copy(dirV); HEAT.gun = performance.now() / 1000; }   // (anyone it goes past ducks)
   if (def.spawner) {
     const p = spawnAim(o, dirV), item = MENU[menu.cat].items[menu.idx[menu.cat]];
+    if (item[2]?.none) { sfx.tick(); return; }
     item[1](p.clone());
-    tracer(fromV, p); sfx.spawn(); pulse(h, 0.5, 40); drawMenu();
+    if (!item[2]?.now && MENU[menu.cat] !== RECENT) remember(item);
+    tracer(fromV, p); sfx.spawn(); pulse(h, 0.5, 40); if (item[2]?.ghost) spawnBurst(p); drawMenu();
     return;
   }
   if (def.taser) { TZ.fire(h, t, t.aimQ); return; }
@@ -6592,9 +6695,9 @@ function vrMove(dt) {
     const left = h.src.handedness === 'left';
     if (h.held?.tool?.def.spawner) {
       h.navCd = (h.navCd ?? 0) - dt;
-      if (Math.abs(ax) < 0.4 && Math.abs(ay) < 0.4) h.navCd = 0;
+      if (Math.abs(ax) < 0.4 && Math.abs(ay) < 0.4) { h.navCd = 0; h.navRun = 0; }
       else if (h.navCd <= 0) {
-        if (Math.abs(ay) > 0.6) { menuMove(0, Math.sign(ay)); h.navCd = 0.22; }
+        if (Math.abs(ay) > 0.6) { menuMove(0, Math.sign(ay)); h.navRun = (h.navRun ?? 0) + 1; h.navCd = h.navRun < 3 ? 0.22 : h.navRun < 8 ? 0.11 : 0.06; }   // [v66] hold it and it speeds up
         else if (Math.abs(ax) > 0.6) { menuMove(Math.sign(ax), 0); h.navCd = 0.35; }
       }
     } else if (left) {
@@ -6803,7 +6906,7 @@ async function mpGo(hosting, code = '') {
 // ------------------------------------------------------------ the front end
 front = new Front({
   renderer, camera, rig, music,
-  mapsList: () => (net.on && !net.host ? [S.map] : MAP_KEYS).map(k => ({ key: k, name: MAPS[k].name, thumb: 'maps/' + k + '.jpg' })),
+  mapsList: () => (net.on && !net.host ? [S.map] : MAP_KEYS).map(k => ({ key: k, name: MAPS[k].name, thumb: MAPS[k].thumb ?? (MAPS[k].mod ? null : 'maps/' + k + '.jpg') })),   // [v66] a mod's map: its mod's picture
   // [pelt] the deer hunt's warning
   warningFor: key => key !== 'hunt' ? null : {
     title: 'WARNING: DEER HUNTING', lines: ['This map is about hunting deer.', 'You can shoot them and cut them, and they bleed.', 'You can also skin them and take the pelt.', 'If that isn\'t for you, go back and pick another map.'],
@@ -6882,7 +6985,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=65').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=66').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -6962,7 +7065,7 @@ function frameBody(time) {
     selfHead.userData.mouthOpen?.(net.selfLevel ?? 0);
     sfx.saw(sawLevel, sawCutting);
     sfx.flame(flameOn && !paused);
-    spawnDot.visible = spawnDotOn;
+    spawnDot.visible = spawnDotOn; ghostAt(spawnPt, spawnDotOn, dt); burstTick(dt);
     $('spawnHud').hidden = !(spawnDotOn && !inVR);
     // touching a panel button with a hand presses it
     if (inVR) for (const h of vrHands) {
@@ -7068,5 +7171,5 @@ $('screen').hidden = true;
 front.intro();
 
 // for poking at things from the console
-window.lab = { MU, GR, fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { MU, GR, MENU, MODS, spawnModProp, fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

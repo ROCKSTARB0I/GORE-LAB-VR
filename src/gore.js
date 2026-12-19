@@ -2,10 +2,10 @@
 // In the air blood is a liquid: drops that left together are tied into ropes that stretch, thin and
 // snap into beads (see blood.js for how they're drawn). Only what's alive is ever sent to the headset.
 import * as THREE from '../vendor/three.module.js';
-import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=65';
-import { gibGeos, gibMats, tintPool } from './insides.js?v=65';
-import { Shown, VIEW, liteOf, tinyOf } from './shown.js?v=65';   // [gore2]
-import { later, catchUp, airMesh, sheetMesh, splatGeo, spatterMat, BloodFloor, clock, N_SEG, N_CARD, N_SHEET, SMEAR, SHOE, HAND, SPLASH } from './blood.js?v=65';
+import { Particle, HALF, WALL_H, CEIL } from './physics.js?v=66';
+import { gibGeos, gibMats, tintPool } from './insides.js?v=66';
+import { Shown, VIEW, liteOf, tinyOf } from './shown.js?v=66';   // [gore2]
+import { later, catchUp, airMesh, sheetMesh, splatGeo, spatterMat, BloodFloor, clock, N_SEG, N_CARD, N_SHEET, SMEAR, SHOE, HAND, SPLASH } from './blood.js?v=66';
 
 const N_DROPS = N_SEG, N_DECALS = 1100, N_GIBS = 26, N_FIRE = 360;
 const fireCol = new THREE.Color();

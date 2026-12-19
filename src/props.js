@@ -5,7 +5,7 @@
 // draw call however many of it there are (the map kit draws them instanced).
 // Measured in metres, y up. Loose things are modelled lying the way they'd rest.
 import * as THREE from '../vendor/three.module.js';
-import { loft } from './handtools.js?v=65';
+import { loft } from './handtools.js?v=66';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -1407,3 +1407,6 @@ export function propParts(kind) {
   };
   return PARTS[kind] = out;
 }
+// [v66] mods (mods.js): a prop kind made from a mod's model, and taking it away again when the mod's switched off
+export function addPropKind(kind, info, parts) { PROP_KINDS[kind] = info; PARTS[kind] = parts; }
+export function dropPropKind(kind) { const P = PARTS[kind]; delete PROP_KINDS[kind]; delete PARTS[kind]; for (const p of P?.parts ?? []) { p.geo.dispose(); p.mat.map?.dispose(); p.mat.dispose(); } }

@@ -9,7 +9,7 @@
 //   kit.wall(...); kit.place('workbench', ...); kit.fillShelf(...); ... kit.finish();
 //   kit.items -> [{ kind, pos, quat, half, mass, hit }]; setItemTransform(item, pos, quat)
 import * as THREE from '../vendor/three.module.js';
-import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=65';
+import { PROP_KINDS, propParts, propMaterial, propAtlas, PB, rng, noise2, fbm, pixels, specks, scratches, blotches, latheRuns } from './props.js?v=66';
 
 const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -358,7 +358,7 @@ export class MapKit {
     const dims = ax === 'x' ? [L, 0.05, 0.16] : [0.16, 0.05, L];
     this.det.box('paint', 0xe8e8e2, ...dims, { x, y: y + 0.03, z, b: 0.008 });
     for (const s of [-1, 1]) { const off = s * 0.04; this.det.rod('plain', on ? 0xf4f8ff : 0xa8acb0, 0.013, L - 0.06, { x: ax === 'x' ? x : x + off, y, z: ax === 'x' ? z + off : z, ry: ax === 'x' ? 0 : PI / 2, glow: on ? (o.flicker ? 1.4 : 3) : 0 }); }
-    for (const s of [-1, 1]) this.det.tube('steel', 0x8a8a8a, [[ax === 'x' ? x + s * L * 0.4 : x, y + 0.05, ax === 'x' ? z : z + s * L * 0.4], [ax === 'x' ? x + s * L * 0.4 : x, this.ceil - 0.24, ax === 'x' ? z : z + s * L * 0.4]], 0.003, { seg: 3, n: 2 });
+    for (const s of [-1, 1]) this.det.tube('steel', 0x8a8a8a, [[ax === 'x' ? x + s * L * 0.4 : x, y + 0.05, ax === 'x' ? z : z + s * L * 0.4], [ax === 'x' ? x + s * L * 0.4 : x, (o.top ?? this.ceil) - 0.24, ax === 'x' ? z : z + s * L * 0.4]], 0.003, { seg: 3, n: 2 });
     if (on) for (const s of [-0.3, 0.3]) { const lx = ax === 'x' ? x + s * L : x, lz = ax === 'x' ? z : z + s * L; this.lamp(lx, y - 0.05, lz, col, (o.power ?? 3) / 2, o.radius ?? 8); }
     if (on) this.halo(x, y - 0.03, z, col, 0.5, ax === 'x' ? [L * 1.2, 0.5] : [0.5, L * 1.2]);
   }

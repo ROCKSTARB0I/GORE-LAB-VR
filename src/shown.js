@@ -7,8 +7,8 @@
 //   the inside of a trunk or a head: only if one of its holes is on your side
 //   shoes, belts, bits of bone, strands, torn skin and wounds: everybody's are drawn together
 import * as THREE from '../vendor/three.module.js';
-import { later } from './blood.js?v=65';
-import { gutMat, rawBoneMat, tornMat, ragMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat } from './insides.js?v=65';
+import { later } from './blood.js?v=66';
+import { gutMat, rawBoneMat, tornMat, ragMat, woundMats, stabMat, slashMat, gashMat, chestHoleMat, stainMat } from './insides.js?v=66';
 
 const V3 = THREE.Vector3, eye = new V3(), a = new V3(), b = new V3(), m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4();
 // what's drawn together with everybody else's: wounds and torn bits ('wound': too small to make out from five metres), guts and strands, shoes and belts

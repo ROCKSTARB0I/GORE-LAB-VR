@@ -1,7 +1,7 @@
 // Synthesised sound effects -- no audio files. Weapons, impacts and bodies come
 // from sfxgen.js (built sample by sample); menus and music are made here.
-import { buffers, warm } from './sfxgen.js?v=65';
-import * as GF from './gunfx.js?v=65';   // gunshots and explosions
+import { buffers, warm } from './sfxgen.js?v=66';
+import * as GF from './gunfx.js?v=66';   // gunshots and explosions
 let ac = null, noiseBuf = null, buzzN = null;
 
 let fxOut = null, verb = null, verbWet = null, verbWant = null, verbKey = '';
@@ -488,8 +488,14 @@ function mfStop(h, fade = 0.5) {
   try { h.src.stop(t + fade + 0.05); } catch { /* already stopped */ }
 }
 const fileTracks = () => MF.meta?.tracks?.length ? MF.meta.tracks : null;
+// [v66] songs from mods (mods.js): after the game's own; one decoded at a time
+const MODT = [], MODB = { t: null, p: null };
+const baseCount = () => fileTracks()?.length ?? TRACKS.length;
+function modBuf(t) { if (MODB.t !== t) { MODB.t = t; MODB.p = t.blob.arrayBuffer().then(b => ac.decodeAudioData(b)).catch(() => null); } return MODB.p; }
 export const music = {
-  get tracks() { return fileTracks() ?? TRACKS.map(t => ({ name: t.name })); },
+  get tracks() { return [...(fileTracks() ?? TRACKS.map(t => ({ name: t.name }))), ...MODT.map(t => ({ name: t.name, mod: t.mod }))]; },
+  addModTrack(t) { if (!MODT.includes(t)) MODT.push(t); },
+  dropModTrack(t) { const i = MODT.indexOf(t); if (i < 0) return; const playing = mCur === baseCount() + i; MODT.splice(i, 1); if (MODB.t === t) { MODB.t = null; MODB.p = null; } if (playing) this.play(-1); },
   onTracks: null,
   load() { ctx(); return mfMeta(); },
   // the boot intro: resolves to when it started on the audio clock, and its cues (null: no recording)
@@ -545,6 +551,13 @@ export const music = {
       if (mBus) { const old = mBus; mBus = null; old.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { old.disconnect(); mBuses--; }, 200); }
       ensureMusic(); mCur = i;
       try { mapSongOn = mapSong(ac, musicGain); } catch (e) { console.error(e); }
+      return;
+    }
+    if (i >= baseCount()) {   // [v66] a mod's song
+      const mt = MODT[i - baseCount()]; if (!mt) return;
+      if (mBus) { const old = mBus; mBus = null; old.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { old.disconnect(); mBuses--; }, 200); }
+      ensureMusic(); mCur = i;
+      modBuf(mt).then(b => { if (b && mCur === i && !MF.song) MF.song = mfStart(b, { loopStart: 0, loopEnd: mt.loop ? b.duration : 0, gain: mt.gain ?? 1, fade: 0.8 }); });
       return;
     }
     const ft = fileTracks();

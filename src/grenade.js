@@ -7,7 +7,7 @@
 // Local frame: fuse up +Y, spoon down the +Z side, pin along X with the ring on -X.
 // The origin is the centre of the body.
 import * as THREE from '../vendor/three.module.js';
-import { toolMats } from './handtools.js?v=65';
+import { toolMats } from './handtools.js?v=66';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const R = 0.032;                                     // body radius (6.4 cm across; 9 cm tall with the fuse)

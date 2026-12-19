@@ -13,7 +13,7 @@
 //   MU.touch                is this hand against somebody, and where
 //   MU.strike(d, bone, point, dir, speed, how)   every blow: d.beat(...) does the harm, react() the body
 import * as THREE from '../vendor/three.module.js';
-import { segSeg, HALF } from './physics.js?v=65';
+import { segSeg, HALF } from './physics.js?v=66';
 
 export const BODY2 = { on: true };   // <- false: the old bodies
 

@@ -1,11 +1,11 @@
 // Drinks in the club: who's holding one and how, sipping it, your own glass, getting drunk and being sick.
 // The glasses and what's in them are liquid.js; the hands closed on them are cuphand.js; money is wallet.js.
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=65';
-import * as CU from './cuphand.js?v=65';
-import * as WA from './wallet.js?v=65';
-import * as CH from './charm.js?v=65';
-import * as SND from './barsfx.js?v=65';
+import * as LQ from './liquid.js?v=66';
+import * as CU from './cuphand.js?v=66';
+import * as WA from './wallet.js?v=66';
+import * as CH from './charm.js?v=66';
+import * as SND from './barsfx.js?v=66';
 
 const { GLASS, DRINK } = LQ;
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI, UP = new V3(0, 1, 0);

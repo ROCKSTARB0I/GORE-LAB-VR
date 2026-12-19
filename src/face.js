@@ -6,8 +6,8 @@
 // remembers how torn it is there, and the shaders leave the torn parts out. Nothing here runs unless the head's been hit.
 // Head space: a ball 0.115 across the middle, face toward +z, +y up.
 import * as THREE from '../vendor/three.module.js';
-import { tornMat, SHEEN, NOISE_GLSL, Soak, scalpFlaps, brainLump } from './insides.js?v=65';
-import { flaps } from './flesh.js?v=65';
+import { tornMat, SHEEN, NOISE_GLSL, Soak, scalpFlaps, brainLump } from './insides.js?v=66';
+import { flaps } from './flesh.js?v=66';
 
 const V3 = THREE.Vector3, R = 0.115, COLS = 60, ROWS = 42, TAU = Math.PI * 2;
 const a = new V3(), b = new V3(), c = new V3(), n0 = new V3(), q0 = new THREE.Quaternion();
