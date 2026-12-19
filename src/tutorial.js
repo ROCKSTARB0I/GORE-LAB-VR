@@ -413,6 +413,32 @@ function addDummy() {
   const sp = spots.find(([x, z]) => spotFree(x, z)) ?? spots[Math.floor(Math.random() * spots.length)];
   const d = C.spawnDummy(sp[0], sp[1]); if (d) d.tutRoom = T.room; C.sfx?.spawn?.();
 }
+// [v67] never stuck: if a lesson still needs something to work on and it's all used up (every dummy
+// dead, the grenades thrown, the barrels blown), a fresh one comes in. Checked every 2 s.
+function refill() {
+  const line = LINES[T.i], s = SEG[T.room]; if (!line || !s) return;
+  const wantsBody = (line.need === 'dummy' || line.need === 'wound') && line.wait !== 'clear';
+  const mine = d => !d.folk && !d.gone && (d.tutRoom == null || d.tutRoom === T.room);
+  if (wantsBody && !C.dummies.some(d => mine(d) && d.alive)) {
+    // (the dead ones in the way go first, so the room doesn't fill up with bodies)
+    const dead = C.dummies.filter(d => mine(d) && !d.alive);
+    if (dead.length >= 4) C.removeDummy(dead[0]);
+    addDummy(); T.need = 'A fresh dummy has been sent in.'; T.dirty = true; T.needT = 4;
+  }
+  // the room's own kit back on its table, if it's gone (thrown away, lost, used up)
+  if (s.table) {
+    const [tx, tz] = s.table, kit = s.items.filter(k => k !== 'grenade'), nades = s.items.length - kit.length;
+    kit.forEach((k, j) => { if (!C.tools.some(t => t.kind === k)) C.makeTool(k, tx - 0.5 + j * 0.33, 0.97, tz); });
+    const boomStep = line.wait === 'pin' || line.wait === 'boom';
+    if (nades && boomStep && !C.grenades.length && !(line.wait === 'boom' && C.barrels.length)) {
+      for (let j = 0; j < nades; j++) C.spawnGrenade(tx + 0.78, 0.97, tz - 0.2 + j * 0.2);
+      if (line.wait === 'boom' && !C.barrels.length) for (const [x, z] of s.barrels ?? []) C.spawnBarrel(x, z);
+      if (line.wait === 'boom') T.base.n = C.barrels.length + C.grenades.length;   // (counted from here, or the new ones would never count down)
+      T.boomN = C.barrels.length + C.grenades.length;
+      C.sfx?.spawn?.();
+    }
+  }
+}
 function needs(what) {
   T.need = '';
   if (what === 'dummy' || what === 'wound') { if (!bodies().some(d => d.alive)) addDummy(); }
@@ -715,6 +741,8 @@ export function tick(dt) {
       }
       if (chk && !T.ok && T.lineDone && !T.hint && T.lineT - T.lineLen > HINT_AFTER) { T.hint = true; T.dirty = true; }
       if (line.need === 'wound' && T.need && bodies().some(d => d.wounds?.length)) { T.need = ''; T.dirty = true; }
+      if (!T.ok && (T.refillT = (T.refillT ?? 0) + dt) > 2) { T.refillT = 0; try { refill(); } catch (e) { console.warn('tutorial refill', e); } }   // [v67]
+      if (T.needT > 0 && (T.needT -= dt) <= 0 && T.need === 'A fresh dummy has been sent in.') { T.need = ''; T.dirty = true; }
       // (a door you've just been through moves on as soon as it's shut: the next room's talking)
       if ((T.lineDone || (line.buzz != null && T.ok)) && (T.ok || !chk) && (T.gap += dt) > (chk ? 0.9 : 0.5)) next();
     }

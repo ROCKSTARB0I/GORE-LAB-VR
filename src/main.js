@@ -27,7 +27,7 @@ import * as DR from './drinks.js?v=66';   // [club2] drinks, money and getting d
 import * as PH from './phone.js?v=66';   // [v65] your phone (right breast pocket; Y on a flat screen)
 import * as MODS from './mods.js?v=66';   // [v66] mods from mod.io (maps, props, music), got on the phone
 import { addPropKind, dropPropKind, PROP_KINDS, propParts } from './props.js?v=66';
-import * as TUT from './tutorial.js?v=66';
+import * as TUT from './tutorial.js?v=68';
 import { Doors, doorwaySpecs } from './doors.js?v=66';
 import * as MEM from './mem.js?v=66';   // [mem] giving the graphics card its memory back
 
@@ -5551,21 +5551,56 @@ const UI_ROWS = [
   { label: () => played ? 'RESUME' : 'PLAY SANDBOX', act: () => closeMenu() },
   { label: () => SV.on ? 'RESTART SURVIVAL' : 'PLAY SURVIVAL', act: () => { closeMenu(); startSurvival(); } },
   { label: () => BR.on ? 'RESTART STREET BRAWL' : 'PLAY STREET BRAWL', act: () => { closeMenu(); playBrawl(); } },
-  { sel: true, label: () => 'MAP:  ' + MAPS[S.map].name, act: d => setMap(MAP_KEYS[(MAP_KEYS.indexOf(S.map) + d + MAP_KEYS.length) % MAP_KEYS.length]) },
-  { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + d + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
-  { label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
-  { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + d * 0.1) },
-  { sel: true, label: () => (inVR ? 'YOUR HEIGHT:  ' : 'HEIGHT:  ') + fmtHeight(), act: d => nudgeHeight(d) },
-  { label: () => 'INSTRUCTIONS', act: () => { UI.help = 0; } },
-  { label: () => 'RELOADING:  ' + (S.reload !== false ? 'ON' : 'OFF (INFINITE AMMO)'), act: () => { S.reload = S.reload === false; saveSettings(); } },
-  { label: () => 'GORE:  ' + goreName(), act: () => { UI.gore = true; } },
+  { label: () => 'CHANGE MAP:  ' + MAPS[S.map].name.toUpperCase(), act: () => { UI.sub = 'maps'; } },   // [v67] its own page: nothing loads till you pick one
   { label: () => 'SHOP', act: () => { UI.shop = true; } },
   { label: () => 'GET A SPAWN GUN', act: () => giveSpawnGun() },
+  { label: () => 'SETTINGS', act: () => { UI.sub = 'settings'; } },
+  { label: () => 'INSTRUCTIONS', act: () => { UI.help = 0; } },
   { label: () => 'CHEATS', act: () => { UI.cheat = true; } },
   { label: () => 'QUIT TO MAIN MENU', act: () => quitToMenu() },
   { label: () => net.on ? 'ROOM ' + net.code + ' · ' + (net.players.size + 1) + ' PLAYING · MIC ' + (!net.micOk ? 'NONE' : net.muted ? 'OFF' : 'ON') : 'MULTIPLAYER: FROM THE MAIN MENU',
     act: () => { if (net.on && net.micOk) setMuted(!net.muted); else sfx.beep(); } },
 ];
+// [v67] SETTINGS, its own page of the pause menu (GORE opens from here, and BACK comes back here)
+const PAUSE_SET_ROWS = [
+  { label: () => '◀  BACK TO MENU', act: () => { UI.sub = null; } },
+  { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + d + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
+  { label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
+  { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + d * 0.1) },
+  { sel: true, label: () => (inVR ? 'YOUR HEIGHT:  ' : 'HEIGHT:  ') + fmtHeight(), act: d => nudgeHeight(d) },
+  { label: () => 'RELOADING:  ' + (S.reload !== false ? 'ON' : 'OFF (INFINITE AMMO)'), act: () => { S.reload = S.reload === false; saveSettings(); } },
+  { label: () => 'GORE:  ' + goreName(), act: () => { UI.gore = true; } },
+];
+// [v67] MAPS: every map by name. Picking one loads it once, then you're back in the game
+let mapRowsKey = '', mapRows = [];
+function pauseMapRows() {
+  const key = MAP_KEYS.join('|');
+  if (key !== mapRowsKey) {
+    mapRowsKey = key;
+    mapRows = [{ label: () => '◀  BACK TO MENU', act: () => { UI.sub = null; } },
+      ...MAP_KEYS.map(k => ({ label: () => MAPS[k] ? MAPS[k].name.toUpperCase() + (k === S.map ? '   · YOU ARE HERE' : k === 'hunt' && huntOK ? '   · PICK AGAIN TO GO IN' : '') : '-', act: () => pickMap(k) }))];
+  }
+  return mapRows;
+}
+function pickMap(k) {
+  if (!MAPS[k]) return;
+  if (k === S.map) { closeMenu(); return; }
+  if ((net.on && !net.host) || (k === 'hunt' && !huntOK)) { setMap(k); return; }   // (HOST PICKS, or the deer hunt's warning: setMap says so)
+  UI.loading = MAPS[k].name; UI.pendingMap = k; UI.pendingWait = 3;   // the LOADING plate goes up first, then the one build
+}
+// a list too long for the panel turns pages: BACK stays on top, PAGE ◀ ▶ at the bottom
+const UI_FIT = Math.floor((970 - UI.head) / UI.rowH);   // 13 rows fit on the panel
+let pageKey = '';
+function paged(list, key) {
+  if (key !== pageKey) { pageKey = key; UI.page = 0; }
+  if (list.length <= UI_FIT) return list;
+  const per = UI_FIT - 2, body = list.slice(1), pages = Math.ceil(body.length / per);
+  UI.page = Math.max(0, Math.min(UI.page ?? 0, pages - 1));
+  const out = [list[0], ...body.slice(UI.page * per, UI.page * per + per)];
+  while (out.length < UI_FIT - 1) out.push(null);
+  out.push({ sel: true, label: () => 'PAGE ' + (UI.page + 1) + ' / ' + pages, act: d => { UI.page = (UI.page + (d || 1) + pages) % pages; } });
+  return out;
+}
 // ---- gore level: four presets, or tune each part by hand (that makes it Custom)
 const GORE_PRESETS = {
   none: { name: 'No gore', blood: 0, gibs: 0, sever: false, wounds: false, guts: false, beat: 0 },   // [gore2] beat: how far a beating's allowed to go
@@ -5785,7 +5820,28 @@ const HELP_ROWS = [
   null, null, null, null, null, null, null, null, null,
   { sel: true, label: () => 'PAGE ' + (UI.help + 1) + ' / ' + HELP.length, act: d => { UI.help = (UI.help + d + HELP.length) % HELP.length; } },
 ];
-const uiRows = () => UI.gore ? GORE_ROWS : UI.cheat ? CHEAT_ROWS : UI.shop ? SHOP_ROWS : UI.help >= 0 ? HELP_ROWS : UI_ROWS;
+// [v67] what the panel shows now; long lists come a page at a time (paged)
+const uiView = () => UI.loading ? 'loading' : UI.gore ? 'gore' : UI.cheat ? 'cheat' : UI.shop ? 'shop' : UI.help >= 0 ? 'help' : UI.sub ?? 'main';
+const NO_ROWS = [];
+function uiRows() {
+  const v = uiView();
+  const list = v === 'loading' ? NO_ROWS : v === 'gore' ? GORE_ROWS : v === 'cheat' ? CHEAT_ROWS : v === 'shop' ? SHOP_ROWS : v === 'help' ? HELP_ROWS : v === 'maps' ? pauseMapRows() : v === 'settings' ? PAUSE_SET_ROWS : UI_ROWS;
+  return paged(list, v);
+}
+const UI_TITLE = { gore: 'GORE', cheat: 'CHEATS', shop: 'SHOP', maps: 'MAPS', settings: 'SETTINGS', loading: 'LOADING' };
+function uiSub() {
+  const v = uiView();
+  return v === 'gore' ? 'Pick a preset, or tune it yourself.' : v === 'cheat' ? 'You clicked it.' : v === 'shop' ? 'Unlocked with kills. You have ' + fmtKills() + '.'
+    : v === 'maps' ? 'Pick a map. It loads once, then you are back in.' : v === 'loading' ? '' : inVR ? 'point and pull the trigger · click a stick to close' : 'click to choose · M closes this menu';
+}
+// the LOADING plate, while a picked map builds
+function drawLoadingPlate(g, W, H, styled) {
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = styled ? '#ece6de' : '#f2f4f7'; g.font = '800 64px Roboto, Helvetica, Arial, sans-serif';
+  g.fillText(UI.loading.toUpperCase(), W / 2, H / 2 - 20);
+  g.fillStyle = styled ? '#a59d94' : '#8b94a1'; g.font = '500 32px Roboto, Helvetica, Arial, sans-serif';
+  g.fillText('Loading the map...', W / 2, H / 2 + 50);
+}
 // the pause menu in the same steel-plate style as the main menu, once logos.js is in
 let LG = null;
 const mmTmp = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -5794,12 +5850,13 @@ function drawMainMenuStyled() {
   g.clearRect(0, 0, W, H);
   UI.bg ??= LG.drawPanel(mmTmp(W, H), '');
   g.drawImage(UI.bg, 0, 0);
-  const title = UI.gore ? 'GORE' : UI.cheat ? 'CHEATS' : UI.shop ? 'SHOP' : 'PAUSED', tc = mmTmp(W, 120);
-  LG.drawText(tc.getContext('2d'), title, W / 2, 70, 58, { align: 'center', fill: '#ece6de', track: 0.12 });
-  g.drawImage(tc, 0, 12);
+  const title = UI_TITLE[uiView()] ?? 'PAUSED', tc = mmTmp(W, 120);
+  LG.drawText(tc.getContext('2d'), title, W / 2, 62, 44, { align: 'center', fill: '#ece6de', track: 0.12 });   // [v67] smaller, so the line under it doesn't run over it
+  g.drawImage(tc, 0, 0);
   g.fillStyle = '#a59d94'; g.font = '500 26px Roboto, Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(UI.shop || UI.cheat || UI.gore ? (UI.gore ? 'Pick a preset, or tune it yourself.' : UI.cheat ? 'You clicked it.' : 'Unlocked with kills. You have ' + fmtKills() + '.') : inVR ? 'point and pull the trigger · click a stick to close' : 'click to choose · M closes this menu', W / 2, 128);
-  if (UI.help >= 0 && !UI.shop && !UI.cheat && !UI.gore) {
+  g.fillText(uiSub(), W / 2, 128);
+  if (UI.loading) drawLoadingPlate(g, W, H, true);
+  if (uiView() === 'help') {
     const [ht, lines] = HELP[UI.help], top = UI.head + UI.rowH;
     g.fillStyle = 'rgba(8,9,10,0.85)'; g.fillRect(50, top + 6, W - 100, UI.rowH * 9 - 12);
     g.fillStyle = '#ff3b2a'; g.font = '800 46px Roboto, Helvetica, Arial, sans-serif'; g.fillText(ht, W / 2, top + 50);
@@ -5825,10 +5882,11 @@ function drawMainMenu() {
   const g = UI.canvas.getContext('2d'), W = 1024, H = 970;
   g.fillStyle = '#14171c'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#e8792b'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = 'bold 92px Helvetica, Arial, sans-serif'; g.fillText(UI.gore ? 'GORE' : UI.cheat ? 'CHEATS' : UI.shop ? 'SHOP' : 'GORE LAB', W / 2, 62);
+  g.font = 'bold 92px Helvetica, Arial, sans-serif'; g.fillText(UI_TITLE[uiView()] ?? 'GORE LAB', W / 2, 62);
   g.fillStyle = '#8b94a1'; g.font = '28px Helvetica, Arial, sans-serif';
-  g.fillText(UI.shop || UI.cheat || UI.gore ? (UI.gore ? 'Pick a preset, or tune it yourself.' : UI.cheat ? 'You clicked it.' : 'Unlocked with kills. You have ' + fmtKills() + '.') : inVR ? 'point and pull the trigger · click a stick to open this menu' : 'click to choose · M opens this menu', W / 2, 126);
-  if (UI.help >= 0 && !UI.shop && !UI.cheat && !UI.gore) {
+  g.fillText(uiSub(), W / 2, 126);
+  if (UI.loading) drawLoadingPlate(g, W, H, false);
+  if (uiView() === 'help') {
     const [title, lines] = HELP[UI.help], top = UI.head + UI.rowH;
     g.fillStyle = '#1c2026'; g.fillRect(40, top + 6, W - 80, UI.rowH * 9 - 12);
     g.fillStyle = '#e8792b'; g.font = 'bold 50px Helvetica, Arial, sans-serif'; g.fillText(title, W / 2, top + 50);
@@ -5839,7 +5897,7 @@ function drawMainMenu() {
   uiRows().forEach((r, i) => {
     if (!r) return;
     const y = UI.head + i * UI.rowH, hot = i === UI.hover;
-    g.fillStyle = hot ? '#e8792b' : r.locked?.() ? '#1e2126' : i < 2 && UI.help < 0 && !UI.shop && !UI.cheat && !UI.gore ? '#3a2a1c' : '#2a3038'; g.fillRect(40, y + 6, W - 80, UI.rowH - 12);
+    g.fillStyle = hot ? '#e8792b' : r.locked?.() ? '#1e2126' : i < 2 && uiView() === 'main' ? '#3a2a1c' : '#2a3038'; g.fillRect(40, y + 6, W - 80, UI.rowH - 12);
     if (r.swatch) { g.fillStyle = r.swatch(); g.fillRect(150, y + 18, 46, UI.rowH - 36); }
     g.fillStyle = hot ? '#14171c' : r.locked?.() ? '#7d8794' : '#f2f4f7'; g.font = 'bold 36px Helvetica, Arial, sans-serif';
     g.fillText(r.label(), W / 2, y + UI.rowH / 2);
@@ -5862,7 +5920,7 @@ function placeMenu() {
   UI.mesh.lookAt(head.x, UI.mesh.position.y, head.z);
 }
 function openMenu() {
-  paused = true; UI.mesh.visible = true; UI.hover = -1; UI.help = -1; UI.shop = false; UI.cheat = false; UI.gore = false;
+  paused = true; UI.mesh.visible = true; UI.hover = -1; UI.help = -1; UI.shop = false; UI.cheat = false; UI.gore = false; UI.sub = null; UI.loading = null; UI.pendingMap = null;
   for (const h of [...vrHands, desk]) h.trigger = false;
   rig.updateMatrixWorld(true); placeMenu(); drawMainMenu();
 }
@@ -5897,6 +5955,13 @@ function deskMenuRay() {
 }
 function menuClick() { menuActivate(menuPoint(headPos(), deskMenuRay())); }
 function updateMainMenu() {
+  if (UI.pendingMap) {   // [v67] the LOADING plate has been on screen a few frames: build the map, then straight back into the game
+    for (const d of UI.dots) d.visible = false;
+    if (--UI.pendingWait > 0) return;
+    const k = UI.pendingMap; UI.pendingMap = null;
+    try { setMap(k); } catch (e) { console.error(e); }
+    UI.loading = null; closeMenu(); return;
+  }
   if (UI.follow > 0) { UI.follow--; placeMenu(); }
   let hover = -1, side = 0;
   const point = (i, o, d) => {
