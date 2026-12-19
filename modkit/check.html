@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gore Lab Mod Checker</title>
+<style>
+  :root { --bg: #120a1e; --card: #1d1330; --dim: #b9a6d8; --hi: #b996ff; --bad: #ff8a8a; --ok: #6fe08f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: #eee; font: 15px/1.5 Helvetica, Arial, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: 1px; }
+  h2 { font-size: 18px; margin: 28px 0 10px; color: var(--hi); }
+  p.lead { color: var(--dim); margin: 0 0 22px; }
+  #drop { border: 2px dashed #4a3570; border-radius: 16px; padding: 40px 20px; text-align: center; cursor: pointer; background: var(--card); }
+  #drop.over { border-color: var(--hi); }
+  #drop b { font-size: 18px; }
+  .card { background: var(--card); border-radius: 12px; padding: 14px 18px; margin: 10px 0; }
+  .bad { color: var(--bad); } .ok { color: var(--ok); } .dim { color: var(--dim); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 4px 10px 4px 0; vertical-align: top; } th { color: var(--dim); font-weight: 600; }
+  canvas { background: #0c0714; border-radius: 10px; max-width: 100%; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  code { background: #2a1d42; padding: 1px 5px; border-radius: 4px; }
+  .key span { display: inline-block; margin-right: 14px; } .key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GORE LAB MOD CHECKER</h1>
+  <p class="lead">Drop your mod's zip here. It's checked the same way the game checks it, on this computer only: nothing is uploaded. Then try it in the game: phone → MODS → Installed → <i>Load a mod zip from this computer</i>.</p>
+  <div id="drop"><b>Drop a mod zip here</b><br><span class="dim">or click to pick one</span><input id="pick" type="file" accept=".zip" hidden></div>
+  <div id="out"></div>
+</main>
+<script type="module">
+import { check, LIMIT } from '../src/mods.js?v=66';
+const n = (c, w) => c + ' ' + w + (c === 1 ? '' : 's'), $ = s => document.querySelector(s), out = $('#out'), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('#drop').onclick = () => $('#pick').click();
+$('#pick').onchange = () => $('#pick').files[0] && run($('#pick').files[0]);
+for (const ev of ['dragover', 'dragenter']) $('#drop').addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) $('#drop').addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.remove('over'); });
+$('#drop').addEventListener('drop', e => e.dataTransfer.files[0] && run(e.dataTransfer.files[0]));
+
+async function run(file) {
+  out.innerHTML = '<p class="dim">Checking ' + esc(file.name) + '…</p>';
+  if (file.size > LIMIT.download) { out.innerHTML = '<div class="card bad">Too big: ' + (file.size / 1e6).toFixed(1) + ' MB. The most a mod can be is ' + LIMIT.download / 1e6 + ' MB, so it fits in a Quest\'s memory.</div>'; return; }
+  let r; try { r = await check(file); } catch (e) { out.innerHTML = '<div class="card bad"><b>The game would refuse this mod.</b><br>' + esc(e.message) + '</div>'; return; }
+  const m = r.manifest; let h = '';
+  const probs = r.maps.reduce((n, x) => n + (x.err ? 1 : x.warnings.length), 0) + r.props.filter(p => p.err).length;
+  h += '<div class="card"><b style="font-size:20px">' + esc(m.name) + '</b> <span class="dim">by ' + esc(m.author || '(no author)') + '</span><br>' + esc(m.summary || '') +
+    '<br><span class="' + (probs ? 'bad' : 'ok') + '">' + (probs ? probs + ' problem' + (probs > 1 ? 's' : '') + ' to look at (below). The rest will work.' : 'Ready: the game will take this mod as it is.') + '</span>' +
+    '<br><span class="dim">' + r.files + ' files, ' + (r.bytes / 1e6).toFixed(1) + ' MB unzipped · ' + n(r.maps.length, 'map') + ' · ' + n(r.props.length, 'prop') + ' · ' + n(r.music.length, 'song') + ' · ' + n(r.textures.length, 'texture') + '</span></div>';
+  if (r.props.length) {
+    h += '<h2>Props</h2><div class="card"><table><tr><th>Name</th><th>Triangles</th><th>Size (m)</th><th>Picture</th></tr>';
+    for (const p of r.props) h += p.err ? '<tr><td>' + esc(p.name) + '</td><td colspan="3" class="bad">' + esc(p.err) + '</td></tr>' : '<tr><td>' + esc(p.name) + '</td><td>' + p.tris + (p.tris > 8000 ? ' <span class="bad">(heavy for a Quest: try under 8,000)</span>' : '') + '</td><td>' + p.size.join(' × ') + '</td><td>' + (p.picture ? 'yes' : 'colours only') + '</td></tr>';
+    h += '</table></div>';
+  }
+  for (const [i, x] of r.maps.entries()) {
+    h += '<h2>Map: ' + esc(x.name ?? x.file) + '</h2>';
+    if (x.err) { h += '<div class="card bad">' + esc(x.file) + ': ' + esc(x.err) + '</div>'; continue; }
+    h += '<div class="row"><canvas id="plan' + i + '" width="460" height="460"></canvas><div class="card" style="flex:1;min-width:260px">' + x.size + ' × ' + x.size + ' m, ' + (x.outdoor ? 'outdoors' : 'indoors') + ', light: ' + esc(x.light) +
+      '<br><span class="dim">' + x.plan.filter(p => p[0] === 'prop').length + ' props placed, ' + x.plan.filter(p => p[0] === 'wall').length + ' walls, ' + x.plan.filter(p => p[0] === 'light').length + ' lights</span>' +
+      (x.warnings.length ? '<p class="bad"><b>Problems</b> (these steps are skipped)</p><ul class="bad">' + x.warnings.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '<p class="ok">No problems.</p>') +
+      '<p class="key"><span><i style="background:#3a3350"></i>floor</span><span><i style="background:#c9b8ef"></i>wall</span><span><i style="background:#6b5a8e"></i>block</span><span><i style="border:1.5px dashed #8a7ab0"></i>roof</span><span><i style="background:#e0a040"></i>prop</span><span><i style="background:#fff3a0"></i>light</span><span><i style="background:#6fe08f"></i>you</span><span><i style="background:#ff5a5a"></i>dummy</span></p></div></div>';
+  }
+  if (r.music.length) h += '<h2>Music</h2><div class="card">' + r.music.map(s => esc(s.name) + ' <span class="dim">(' + esc(s.file) + (s.loop ? ', loops' : '') + ')</span>').join('<br>') + '</div>';
+  out.innerHTML = h;
+  r.maps.forEach((x, i) => !x.err && plan($('#plan' + i), x));
+}
+// the map from above: +x right, +z down (north is up)
+function plan(cv, x) {
+  const g = cv.getContext('2d'), W = cv.width, half = x.size / 2, k = (W - 40) / (x.size * 1.1), P = (a, b) => [W / 2 + a * k, W / 2 + b * k];
+  g.strokeStyle = '#2a2040'; g.lineWidth = 1; for (let v = -Math.floor(half); v <= half; v++) { const [a] = P(v, 0), [, b] = P(0, v); g.beginPath(); g.moveTo(a, 20); g.lineTo(a, W - 20); g.moveTo(20, b); g.lineTo(W - 20, b); g.stroke(); }
+  for (const p of x.plan) {
+    const [t, ...v] = p;
+    if (t === 'floor') { const [a, b] = P(Math.min(v[0], v[2]), Math.min(v[1], v[3])); g.fillStyle = 'rgba(80,70,110,.45)'; g.fillRect(a, b, Math.abs(v[2] - v[0]) * k, Math.abs(v[3] - v[1]) * k); }
+    if (t === 'box' || t === 'model') { const [a, b] = P(Math.min(v[0], v[2]), Math.min(v[1], v[3])); g.fillStyle = t === 'model' ? '#8a70c0' : '#6b5a8e'; g.fillRect(a, b, Math.max(2, Math.abs(v[2] - v[0]) * k), Math.max(2, Math.abs(v[3] - v[1]) * k)); }
+  }
+  for (const p of x.plan) if (p[0] === 'roof') { const [a, b] = P(Math.min(p[1], p[3]), Math.min(p[2], p[4])); g.strokeStyle = '#8a7ab0'; g.lineWidth = 1.5; g.setLineDash([6, 5]); g.strokeRect(a, b, Math.abs(p[3] - p[1]) * k, Math.abs(p[4] - p[2]) * k); g.setLineDash([]); }
+  for (const p of x.plan) if (p[0] === 'wall') { g.strokeStyle = '#c9b8ef'; g.lineWidth = 3; g.beginPath(); g.moveTo(...P(p[1], p[2])); g.lineTo(...P(p[3], p[4])); g.stroke(); }
+  for (const p of x.plan) if (p[0] === 'prop') { g.fillStyle = '#e0a040'; g.beginPath(); g.arc(...P(p[1], p[2]), 3, 0, 7); g.fill(); }
+  for (const p of x.plan) if (p[0] === 'light') { g.fillStyle = 'rgba(255,243,160,.18)'; g.beginPath(); g.arc(...P(p[1], p[2]), 2.5 * k, 0, 7); g.fill(); g.fillStyle = '#fff3a0'; g.beginPath(); g.arc(...P(p[1], p[2]), 3, 0, 7); g.fill(); }
+  for (const [a, b] of x.dummies) { g.fillStyle = '#ff5a5a'; g.beginPath(); g.arc(...P(a, b), 5, 0, 7); g.fill(); }
+  const [sx, sz, yaw] = x.start, [px, py] = P(sx, sz); g.fillStyle = '#6fe08f'; g.beginPath(); g.arc(px, py, 6, 0, 7); g.fill();
+  g.strokeStyle = '#6fe08f'; g.lineWidth = 2; g.beginPath(); g.moveTo(px, py); g.lineTo(px - Math.sin(yaw) * 18, py - Math.cos(yaw) * 18); g.stroke();
+  g.fillStyle = '#7f6e9c'; g.font = '12px Helvetica'; g.fillText('-z (north)', W / 2 - 26, 14); g.fillText('+x', W - 22, W / 2 + 4);
+}
+</script>
+</body>
+</html>
