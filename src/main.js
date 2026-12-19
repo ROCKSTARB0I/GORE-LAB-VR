@@ -5190,6 +5190,7 @@ net.onLimb = m => {
 };
 
 function playerDie() {
+  if (S.map === 'tutorial') { P.hp = Math.max(P.hp, 25); return; }   // [v68] nobody dies in the tutorial: you're hurt, never killed
   score.event('death');
   P.hp = 0; P.dead = true; P.deadT = 3.5;
   for (const h of [...vrHands, desk]) drop(h);
