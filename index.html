@@ -76,13 +76,14 @@
   // the warning and buttons stay up so LOAD IN VR still works.
   var app = window.getDigitalGoodsService !== undefined || /[?&]quest=1/.test(location.search);
   if (app && navigator.xr) {
+    var scr = document.getElementById('screen'); scr.style.visibility = 'hidden';   // straight to the VR loading screen, which carries the warning
     navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] }).then(function (s) {
       vr.disabled = flat.disabled = true;
-      var B = window.__boot = { mode: 'vr', session: s, sessionP: Promise.resolve(s) };
+      var B = window.__boot = { mode: 'vr', app: true, session: s, sessionP: Promise.resolve(s) };
       try { var AC = window.AudioContext || window.webkitAudioContext; B.ac = new AC(); B.ac.resume(); } catch (e) {}
       document.getElementById('loadNote').hidden = false;
-      var sc = document.createElement('script'); sc.type = 'module'; sc.src = 'src/boot.js?v=66'; document.body.appendChild(sc);
-    }).catch(function () {});
+      var sc = document.createElement('script'); sc.type = 'module'; sc.src = 'src/boot.js?v=67'; document.body.appendChild(sc);
+    }).catch(function () { scr.style.visibility = ''; });
   }
 })();
 </script>
