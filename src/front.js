@@ -193,11 +193,16 @@ export class Front {
       flash: this._plate(canvasTex(512, 256, (c, g) => { const gr = g.createRadialGradient(256, 128, 0, 256, 128, 256); gr.addColorStop(0, 'rgba(255,240,220,1)'); gr.addColorStop(1, 'rgba(255,240,220,0)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 256); }), 9, 4.5, 0, e, -5.2, { opacity: 0, blending: THREE.AdditiveBlending }),
     };
     const music = await this.music.intro().catch(() => null);
-    this.clock = music ? { audio: true, t0: music.t0 } : { audio: false, t0: performance.now() / 1000 };
+    this.clock = music ? { audio: true, t0: music.t0, wall0: performance.now() / 1000 } : { audio: false, t0: performance.now() / 1000 };
     this.cues = music?.cues ?? [4.8, 9.6, 14.4]; this.menuAt = music?.menuAt ?? 19.2;
     this.fadeTo = 0; this.fadeNow = 0;
   }
-  _introTime() { return this.clock.audio ? this.music.now() - this.clock.t0 : performance.now() / 1000 - this.clock.t0; }
+  _introTime() {
+    // [v70] the Quest app starts with no tap, so the sound can stay paused and its clock never moves:
+    // if it hasn't moved after a second and a half of real time, run the intro on the real clock instead
+    if (this.clock.audio && performance.now() / 1000 - this.clock.wall0 > 1.5 && this.music.now() - this.clock.t0 < 0.05) this.clock = { audio: false, t0: this.clock.wall0 + 0.12 };
+    return this.clock.audio ? this.music.now() - this.clock.t0 : performance.now() / 1000 - this.clock.t0;
+  }
   _updateIntro() {
     if (!this.parts || !this.clock) return;
     const t = this._introTime(), [c1, c2, c3] = this.cues, P = this.parts;
@@ -411,6 +416,7 @@ export class Front {
     this.camera.getWorldPosition(this.fade.position);
     this.fade.material.opacity = this.fadeNow; this.fade.visible = this.fadeNow > 0.003;
     this.anchor.updateMatrixWorld(true);
+    if (input.some(r => r.down)) { try { const a = window.__boot?.ac; if (a && a.state !== 'running') a.resume(); } catch { /* no sound yet */ } }   // [v70] a press is a tap: let the sound start
     if (this.mode === 'intro') { this._updateIntro(); if (input.some(r => r.down)) this.skip(); this._lasers(input, false); return; }
     // the room: the bulb swings, dust drifts, blood drips off the hooks
     if (this.room.visible) {
