@@ -10,8 +10,8 @@
 //   st._audio(ac, out);   st.update(dt, { head, yaw, inside, port, pix })
 //   st.flash -> 0..1 (how lit the world is by lightning right now)
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng } from '../props.js?v=64';
-import { RainFX } from './manor_rain.js?v=64';
+import { noise2, fbm, rng } from '../props.js?v=65';
+import { RainFX } from './manor_rain.js?v=65';
 
 const PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;

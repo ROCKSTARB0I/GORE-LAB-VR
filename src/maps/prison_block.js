@@ -4,8 +4,8 @@
 // C-Block (there's another on the desk in the SHU), and shooting a door's lock box off opens that one.
 // Unlocked, a door can be pulled along by hand.
 import * as THREE from '../../vendor/three.module.js';
-import { PB } from '../props.js?v=64';
-import { PrisonFolk } from './prison_folk.js?v=64';
+import { PB } from '../props.js?v=65';
+import { PrisonFolk } from './prison_folk.js?v=65';
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => v < a ? a : v > b ? b : v, PI = Math.PI;
 const R = (a = 0, b = 1) => a + Math.random() * (b - a);

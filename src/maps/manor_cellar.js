@@ -4,8 +4,8 @@
 // 0.2 and the hill is solid everywhere else, so nothing had to change for it.)
 // The bottles in the racks are real: take one out, throw it, shoot it. They smash.
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng, pixels, PB, propMaterial } from '../props.js?v=64';
-import { addWorldTexture } from '../mapkit.js?v=64';
+import { noise2, fbm, rng, pixels, PB, propMaterial } from '../props.js?v=65';
+import { addWorldTexture } from '../mapkit.js?v=65';
 
 const PI = Math.PI, TAU = PI * 2, HP = PI / 2, V3 = THREE.Vector3;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;

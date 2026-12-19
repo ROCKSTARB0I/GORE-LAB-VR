@@ -10,20 +10,20 @@
 // and its rooms and furniture, all the pictures (stone, slate, wallpaper, parquet, marble, the
 // paintings and the rugs), and the storm and the music (manor_storm.js, manor_music.js).
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng, pixels } from '../props.js?v=64';
-import { addWorldTexture } from '../mapkit.js?v=64';
-import { sfx } from '../audio.js?v=64';
-import { DOOR_FLASH } from '../doors.js?v=64';
-import { Storm, HouseSounds } from './manor_storm.js?v=64';
-import { wetMaterials, wetWalls } from './manor_rain.js?v=64';
-import { Gramophone } from './manor_music.js?v=64';
-import { StormTrees } from './manor_trees.js?v=64';
-import { facade, windowDress, column } from './manor_facade.js?v=64';
-import { makeGrandPiano } from './manor_piano.js?v=64';
-import { Household, LORD_CHAIR, guest, dressGuest } from './manor_people.js?v=64';
-import { Security } from './manor_guards.js?v=64';
-import * as CEL from './manor_cellar.js?v=64';
-import { buildGarage, Garage, GAR, GF, RIDGE, inGarage, clearOf, ringHandles } from './manor_garage.js?v=64';
+import { noise2, fbm, rng, pixels } from '../props.js?v=65';
+import { addWorldTexture } from '../mapkit.js?v=65';
+import { sfx } from '../audio.js?v=65';
+import { DOOR_FLASH } from '../doors.js?v=65';
+import { Storm, HouseSounds } from './manor_storm.js?v=65';
+import { wetMaterials, wetWalls } from './manor_rain.js?v=65';
+import { Gramophone } from './manor_music.js?v=65';
+import { StormTrees } from './manor_trees.js?v=65';
+import { facade, windowDress, column } from './manor_facade.js?v=65';
+import { makeGrandPiano } from './manor_piano.js?v=65';
+import { Household, LORD_CHAIR, guest, dressGuest } from './manor_people.js?v=65';
+import { Security } from './manor_guards.js?v=65';
+import * as CEL from './manor_cellar.js?v=65';
+import { buildGarage, Garage, GAR, GF, RIDGE, inGarage, clearOf, ringHandles } from './manor_garage.js?v=65';
 
 const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
