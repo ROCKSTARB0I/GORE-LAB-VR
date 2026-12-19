@@ -71,6 +71,19 @@
   }
   vr.onclick = function () { go('vr'); };
   flat.onclick = function () { go('flat'); };
+  // Installed as the Quest store app: launch straight into VR like any other VR game
+  // (Meta counts tapping the app icon as the tap VR needs). If the headset says no,
+  // the warning and buttons stay up so LOAD IN VR still works.
+  var app = window.getDigitalGoodsService !== undefined || /[?&]quest=1/.test(location.search);
+  if (app && navigator.xr) {
+    navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] }).then(function (s) {
+      vr.disabled = flat.disabled = true;
+      var B = window.__boot = { mode: 'vr', session: s, sessionP: Promise.resolve(s) };
+      try { var AC = window.AudioContext || window.webkitAudioContext; B.ac = new AC(); B.ac.resume(); } catch (e) {}
+      document.getElementById('loadNote').hidden = false;
+      var sc = document.createElement('script'); sc.type = 'module'; sc.src = 'src/boot.js?v=66'; document.body.appendChild(sc);
+    }).catch(function () {});
+  }
 })();
 </script>
 <!-- then the warning and buttons get the game's own steel look -->
