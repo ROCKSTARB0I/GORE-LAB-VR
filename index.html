@@ -67,7 +67,7 @@
       .then(function (s) { B.session = s; }).catch(function (e) { B.err = e; });
     try { var AC = window.AudioContext || window.webkitAudioContext; B.ac = new AC(); B.ac.resume(); } catch (e) {}   // sound has to start on the tap too
     document.getElementById('loadNote').hidden = false;
-    var s = document.createElement('script'); s.type = 'module'; s.src = 'src/boot.js?v=68'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.type = 'module'; s.src = 'src/boot.js?v=69'; document.body.appendChild(s);
   }
   vr.onclick = function () { go('vr'); };
   flat.onclick = function () { go('flat'); };
@@ -82,7 +82,7 @@
       var B = window.__boot = { mode: 'vr', app: true, session: s, sessionP: Promise.resolve(s) };
       try { var AC = window.AudioContext || window.webkitAudioContext; B.ac = new AC(); B.ac.resume(); } catch (e) {}
       document.getElementById('loadNote').hidden = false;
-      var sc = document.createElement('script'); sc.type = 'module'; sc.src = 'src/boot.js?v=68'; document.body.appendChild(sc);
+      var sc = document.createElement('script'); sc.type = 'module'; sc.src = 'src/boot.js?v=69'; document.body.appendChild(sc);
     }).catch(function () { scr.style.visibility = ''; });
   }
 })();
