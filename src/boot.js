@@ -34,9 +34,35 @@ const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), new THREE.MeshB
 plate.position.set(0, 1.6, B.mode === 'vr' ? -2.6 : -1.45); scene.add(plate);   // (on a monitor it can sit closer)
 let logo = null, k = 0, what = 'Loading', tip = Math.floor(Math.random() * TIPS.length), tipT = 0;
 import('./logos.js?v=66').then(L => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; L.drawGoreLab(c, { layer: 'all' }); logo = c; draw(); }).catch(() => {});
+// The Quest store app skips the start page, so the content warning lives here instead
+const WARN = [
+  'This game contains extreme graphic violence, dismemberment, mutilation, blood and gore, and realistic depictions of injury, including accidental self-injury with power tools.',
+  'It is intended for mature audiences only. Player discretion is advised.',
+  'If at any point it becomes too much, take off the headset and stop playing.',
+];
+function wrap(g, text, x, y, maxW, lh) {
+  let line = '';
+  for (const w of text.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { g.fillText(line, x, y); y += lh; line = w; } else line = t; }
+  if (line) { g.fillText(line, x, y); y += lh; }
+  return y;
+}
+function drawWarning(g, W, H) {
+  if (logo) g.drawImage(logo, (W - 560) / 2, 0, 560, 280);
+  else { g.fillStyle = '#b3120c'; g.font = '900 96px Roboto, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('GORE LAB', W / 2, 180); }
+  g.textAlign = 'center';
+  g.fillStyle = '#e0261c'; g.font = '900 46px Roboto, Arial, sans-serif'; g.fillText('CONTENT WARNING', W / 2, 320);
+  let y = 378;
+  g.fillStyle = '#ece6de'; g.font = '500 32px Roboto, Arial, sans-serif'; y = wrap(g, WARN[0], W / 2, y, 1300, 42) + 10;
+  g.font = '700 32px Roboto, Arial, sans-serif'; y = wrap(g, WARN[1], W / 2, y, 1300, 42) + 10;
+  g.fillStyle = '#9a938b'; g.font = '400 28px Roboto, Arial, sans-serif'; wrap(g, WARN[2], W / 2, y, 1300, 38);
+  g.fillStyle = '#d9d2c8'; g.font = '700 34px Roboto, Arial, sans-serif'; g.fillText(what.toUpperCase(), W / 2, 760);
+  g.fillStyle = '#1a1a1c'; g.fillRect(268, 784, 1000, 16);
+  g.fillStyle = '#a0110b'; g.fillRect(268, 784, 1000 * Math.min(1, k), 16);
+}
 function draw() {
   const g = plateC.getContext('2d'), W = plateC.width, H = plateC.height;
   g.clearRect(0, 0, W, H);
+  if (B.app) { drawWarning(g, W, H); plateT.needsUpdate = true; return; }
   if (logo) g.drawImage(logo, (W - 1024) / 2, 20);
   else { g.fillStyle = '#b3120c'; g.font = '900 140px Roboto, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('GORE LAB', W / 2, 300); }
   g.fillStyle = '#1a1a1c'; g.fillRect(268, 600, 1000, 18);
