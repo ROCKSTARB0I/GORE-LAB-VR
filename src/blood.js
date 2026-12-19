@@ -3,7 +3,7 @@
 //  - BloodFloor: the floor remembers how thick the blood is everywhere, so pools grow, join, smear and dry
 //  - the spatter pictures' material (splashes on floors and walls, that run and dry)
 import * as THREE from '../vendor/three.module.js';
-import { spatterPic, sheetPic } from './insides.js?v=64';
+import { spatterPic, sheetPic } from './insides.js?v=65';
 
 export const clock = { value: 0 };   // game seconds: what wet blood dries by
 // Work that can wait for the next picture or two: what a blow does to the parts next door, mostly. A little is done

@@ -1,11 +1,11 @@
 // Drinks in the club: who's holding one and how, sipping it, your own glass, getting drunk and being sick.
 // The glasses and what's in them are liquid.js; the hands closed on them are cuphand.js; money is wallet.js.
 import * as THREE from '../vendor/three.module.js';
-import * as LQ from './liquid.js?v=64';
-import * as CU from './cuphand.js?v=64';
-import * as WA from './wallet.js?v=64';
-import * as CH from './charm.js?v=64';
-import * as SND from './barsfx.js?v=64';
+import * as LQ from './liquid.js?v=65';
+import * as CU from './cuphand.js?v=65';
+import * as WA from './wallet.js?v=65';
+import * as CH from './charm.js?v=65';
+import * as SND from './barsfx.js?v=65';
 
 const { GLASS, DRINK } = LQ;
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI, UP = new V3(0, 1, 0);
@@ -405,8 +405,8 @@ function ghostFor(h) {
 }
 function drunkTick(dt) {
   D.t += dt; D.fx = SET.fx === 'off' ? 0 : SET.fx === 'mild' ? 0.45 : 1;
-  const go = Math.min(D.stom, dt * Math.max(0.02, D.stom) / 22); D.stom -= go; D.blood = Math.max(0, D.blood + go - dt / 75);
-  const k = clamp((D.blood - 0.8) / 4.4, 0, 1.15); D.k += (k - D.k) * Math.min(1, dt * 0.8);
+  const go = Math.min(D.stom, dt * Math.max(0.02, D.stom) / 13); D.stom -= go; D.blood = Math.max(0, D.blood + go - dt / 110);   // [v65] easier to get drunk (Atlas)
+  const k = clamp((D.blood - 0.45) / 3.3, 0, 1.15); D.k += (k - D.k) * Math.min(1, dt * 0.8);
   // too much
   const S = D.sick; if (SET.vomit && !S && C.now() - D.sickAt > 25) { const a = drunk(); if (a > SICK && (a > SICK + 1.2 || Math.random() < dt / 9)) startSick(); }
   let want = 0;

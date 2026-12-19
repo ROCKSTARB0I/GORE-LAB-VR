@@ -18,10 +18,10 @@
 // the grip. The hand's frame is the canonical left hand's (avatar.js RIG): palm down (-Y), fingers
 // along -Z, thumb toward +X; a right hand is its mirror image.
 import * as THREE from '../vendor/three.module.js';
-import { RIG, GLOVES } from './avatar.js?v=64';
-import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=64';
-import { loft } from './handtools.js?v=64';
-import { NECKS } from './grips.js?v=64';   // [body2]
+import { RIG, GLOVES } from './avatar.js?v=65';
+import { weaponInfo, buildWeapon, hasWeapon } from './weapons.js?v=65';
+import { loft } from './handtools.js?v=65';
+import { NECKS } from './grips.js?v=65';   // [body2]
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t;
@@ -905,6 +905,66 @@ export function pose(h, held, k) {
   } else h.glove.userData.poseJoints(J, k, 0.95, 0.95);
   return true;
 }
+
+// ---- a phone in the hand [v65]
+// The phone lies across the palm like a wide flat handle: its back on the palm, its long side running from the pinky
+// up toward the index finger, slid out toward the fingers so they lie along the back and their ends close round the
+// far edge. The thumb comes over onto the screen beside the near edge. Phone space: centre at the origin, +y up the
+// phone, +z out of the screen, w x h x d its size. o: theta (the turn in the palm), up (how far the phone's centre is
+// above the middle finger), fShift (out toward the fingers), thumbA / thumbIn (where the thumb rests: up the phone,
+// in from the near edge). -> { J, q, Ot, Or } like a tool's placement (place: glove = phone * q).
+const phoneFits = new Map();
+export const PHONE_GRIP = { theta: 0.32, up: 0.022, fShift: -0.028, zc: -0.010, thumbA: -0.006, thumbIn: 0.011, step: 0.004 };
+export function phoneGrip(side, w, h, d, thick = 0, o = PHONE_GRIP) {
+  const key = [side, w, h, d, thickKey(thick), o.theta, o.up, o.fShift, o.zc, o.thumbA, o.thumbIn, o.nz, o.v].join('|');
+  if (phoneFits.has(key)) return phoneFits.get(key);
+  const s = side === 'left' ? 1 : -1, r = Math.min(d / 2, 0.0035);
+  // the frame: A up the phone (the index end), F the way the fingers point (round the far edge), N palm -> screen
+  const fr = frameOf(new V3(0, -o.up, 0), new V3(0, 1, 0), null, new V3(0, 0, o.nz ?? 1), s);
+  // every slice the same rounded rectangle (f across, n palm -> screen)
+  const poly = new Float32Array([-w / 2 + r, -d / 2, w / 2 - r, -d / 2, w / 2, -d / 2 + r, w / 2, d / 2 - r, w / 2 - r, d / 2, -w / 2 + r, d / 2, -w / 2, d / 2 - r, -w / 2, -d / 2 + r]);
+  const a0 = -h / 2 + o.up, n = Math.floor(h / o.step) + 1, S = { a0, step: o.step, polys: Array.from({ length: n }, () => poly) };
+  const fit = new Fit([S], thick), J = restJ();
+  seat(fit, S, { theta: o.theta, zc: o.zc, fShift: o.fShift });
+  // every finger from straight (a resting curl would already be through the back of it), then closed round it
+  for (const c of [0, 1, 2, 3]) { J.f[c][0] = -0.12; J.f[c][1] = 0.02; J.f[c][2] = 0.02; curl(fit, J, c); }
+  RIG.fk(J);
+  // the thumb: along the near edge (thumbIn 0), or its pad on the glass thumbIn in from that edge
+  const tr = CH[4].r[3] * 0.9 + thick, goal = o.thumbIn > 0 ? fit.at(o.thumbA, -w / 2 + o.thumbIn, d / 2 + tr) : fit.at(o.thumbA, -w / 2 - tr, d * 0.15);
+  fitThumb(fit, J, goal, [0.2, 0.5, 0.9]);
+  const out = { J: copyJ(J), ...placement(fr, fit, s), fit };
+  phoneFits.set(key, out); return out;
+}
+// The same, but with the phone already put in the hand: Q / P its turn and centre in the hand root's frame. Only
+// the fingers and thumb are solved: each closed from straight until it meets the phone (or its full curl), the thumb
+// brought round onto the near edge. -> { J, fit }
+const toCanon = (v, s, w, out) => out.set(v.y + w * 0.03, -(v.x + w * s * 0.012) / s, v.z - w * 0.075);
+export function phoneFingers(side, w, h, d, Q, P, thick = 0, thumbIn = 0, key = '') {
+  const k = ['at', side, w, h, d, thickKey(thick), thumbIn, key].join('|');
+  if (phoneFits.has(k)) return phoneFits.get(k);
+  const s = side === 'left' ? 1 : -1, r = Math.min(d / 2, 0.0035);
+  const poly = new Float32Array([-w / 2 + r, -d / 2, w / 2 - r, -d / 2, w / 2, -d / 2 + r, w / 2, d / 2 - r, w / 2 - r, d / 2, -w / 2 + r, d / 2, -w / 2, d / 2 - r, -w / 2, -d / 2 + r]);
+  const n = Math.floor(h / 0.004) + 1, S = { a0: -h / 2, step: 0.004, polys: Array.from({ length: n }, () => poly) };
+  const fit = new Fit([S], thick);
+  toCanon(P, s, 1, fit.O);
+  toCanon(new V3(0, 1, 0).applyQuaternion(Q), s, 0, fit.A).normalize();
+  toCanon(new V3(1, 0, 0).applyQuaternion(Q), s, 0, fit.F).normalize();
+  toCanon(new V3(0, 0, 1).applyQuaternion(Q), s, 0, fit.N).normalize();
+  const J = restJ();
+  for (const c of [0, 1, 2, 3]) { J.f[c][0] = -0.1; J.f[c][1] = 0.02; J.f[c][2] = 0.02; curl(fit, J, c); }
+  RIG.fk(J);
+  // which side edge is nearer the thumb's base: the thumb goes on that one
+  const tb = RIG.FK[4][1], fT = tv.subVectors(tb, fit.O).dot(fit.F) > 0 ? 1 : -1, aT = tv.subVectors(tb, fit.O).dot(fit.A);
+  const tr = CH[4].r[3] * 0.9 + thick;
+  const goal = thumbIn > 0 ? fit.at(aT + 0.035, fT * (w / 2 - thumbIn), d / 2 + tr) : fit.at(aT + 0.035, fT * (w / 2 + tr), d * 0.1);
+  fitThumb(fit, J, goal, [0.2, 0.5, 0.9]);
+  const out = { J: copyJ(J), fit }; phoneFits.set(k, out); return out;
+}
+// how far any finger or thumb sample is inside the phone (m; 0 = none) — for checking a fit
+export const gloveThick = h => thickOf(h);
+export function phonePen(sol) { const f = sol.fit; RIG.fk(sol.J); let worst = 0;
+  for (let c = 0; c < 5; c++) { const P = RIG.FK[c]; for (let k = c === 4 ? 1 : 0; k < 3; k++) for (const t of [0, 0.25, 0.5, 0.75, 1]) { sp.copy(P[k]).lerp(P[k + 1], t); const g = f.sd(sp) - fingerR(c, k, t) * 0.85; if (g < worst) worst = g; } }
+  return -worst; }
 
 // ---- fits worked out in idle moments, so the first grab doesn't wait
 function warm() {

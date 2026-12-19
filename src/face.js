@@ -6,8 +6,8 @@
 // remembers how torn it is there, and the shaders leave the torn parts out. Nothing here runs unless the head's been hit.
 // Head space: a ball 0.115 across the middle, face toward +z, +y up.
 import * as THREE from '../vendor/three.module.js';
-import { tornMat, SHEEN, NOISE_GLSL, Soak, scalpFlaps, brainLump } from './insides.js?v=64';
-import { flaps } from './flesh.js?v=64';
+import { tornMat, SHEEN, NOISE_GLSL, Soak, scalpFlaps, brainLump } from './insides.js?v=65';
+import { flaps } from './flesh.js?v=65';
 
 const V3 = THREE.Vector3, R = 0.115, COLS = 60, ROWS = 42, TAU = Math.PI * 2;
 const a = new V3(), b = new V3(), c = new V3(), n0 = new V3(), q0 = new THREE.Quaternion();
@@ -292,7 +292,8 @@ const FRONT = ['nose', 'mouth', 'chin', 'cheekL', 'cheekR', 'jawL', 'jawR', 'eye
 // how much each stage takes (a good hard punch, square on, is 1): split, torn open, down to the bone, bone broken
 // [v64] how much of the front has to be torn open, and how much down to the bone, before the face comes off (by gore level)
 // [v64] or, the way a beating really goes (mostly on one spot): this much damage to the front all told, with somewhere down to the bone
-export const OFF_AT = [[99, 99, 1e9], [99, 99, 1e9], [9, 5, 19], [7, 2, 19]];
+// [v65] easier again (Atlas: "make the face smashing easier"): the total, with one spot split open (not down to the bone)
+export const OFF_AT = [[99, 99, 1e9], [99, 99, 1e9], [9, 5, 11], [7, 2, 10]];
 const STAGE = [2.2, 4.3, 7.0, 10.5], LEVELS = [[0.5, 0], [0.7, 1], [1, 4], [1.45, 4]];   // what each gore setting does to that, and how far it's let go
 const G3 = (o, n, k) => new THREE.BufferAttribute(o, n).setUsage(k ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage);
 
@@ -355,7 +356,7 @@ export class Face {
     }
     const open = FRONT.reduce((t, k) => t + (this.stage[k] >= 2 ? 1 : 0), 0), bare = FRONT.reduce((t, k) => t + (this.stage[k] >= 3 ? 1 : 0), 0);
     const [needO, needB, needSum] = OFF_AT[Math.min(level, 3)], sum = FRONT.reduce((t, k) => t + this.hurt[k] / this.tough[k], 0);
-    if (!this.off && most > 3 && (open >= needO && bare >= needB || sum >= needSum && bare >= 1)) F.off = true;   // [v64] easier (it took 40 to 80+ punches)
+    if (!this.off && most > 3 && (open >= needO && bare >= needB || sum >= needSum && open >= 1)) F.off = true;   // [v64] easier (it took 40 to 80+ punches)
     if (this.holes.length >= 4 || this.holes.reduce((t, h) => t + h.r, 0) > 0.135) F.smashed = true;
     this.update();
     return F;

@@ -1,32 +1,33 @@
 import * as THREE from '../vendor/three.module.js';
-import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=64';
-import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=64';   // [club2] HOLD
-import { Gore } from './gore.js?v=64';
-import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=64';
-import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=64';
-import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=64';
-import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=64';
-import { setCutRenderer, warmCuts } from './cut.js?v=64';
-import { Front } from './front.js?v=64';
-import { MapKit, setItemTransform } from './mapkit.js?v=64';
-import { Items } from './items.js?v=64';
-import * as AV from './avatar.js?v=64';
-import * as GR from './grip.js?v=64';
-import * as MU from './muscle.js?v=64';   // [body2] people you can get hold of
-import * as RL from './reload.js?v=64';
-import * as TZ from './taser.js?v=64';
-import * as TVM from './tv.js?v=64';
-import { sfx, music, club } from './audio.js?v=64';
-import { score } from './score.js?v=64';
-import * as NB from './grenade.js?v=64';
-import { Explosions } from './explode.js?v=64';
-import { Muzzle } from './muzzle.js?v=64';
-import { Life } from './life.js?v=64';
-import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=64';
-import * as DR from './drinks.js?v=64';   // [club2] drinks, money and getting drunk
-import * as TUT from './tutorial.js?v=64';
-import { Doors, doorwaySpecs } from './doors.js?v=64';
-import * as MEM from './mem.js?v=64';   // [mem] giving the graphics card its memory back
+import { World, Particle, HALF, setHalf, WALL_H, TICK, segSeg, setCeil, CEIL } from './physics.js?v=65';
+import { Dummy, faceTex, BEAT, HOLD } from './ragdoll.js?v=65';   // [club2] HOLD
+import { Gore } from './gore.js?v=65';
+import { bakeInsides, BodyBlood, Soak, stumpGeos, stumpMats, shardGeo, rawBoneMat, wrapWound, woundMats } from './insides.js?v=65';
+import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=65';
+import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=65';
+import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=65';
+import { setCutRenderer, warmCuts } from './cut.js?v=65';
+import { Front } from './front.js?v=65';
+import { MapKit, setItemTransform } from './mapkit.js?v=65';
+import { Items } from './items.js?v=65';
+import * as AV from './avatar.js?v=65';
+import * as GR from './grip.js?v=65';
+import * as MU from './muscle.js?v=65';   // [body2] people you can get hold of
+import * as RL from './reload.js?v=65';
+import * as TZ from './taser.js?v=65';
+import * as TVM from './tv.js?v=65';
+import { sfx, music, club } from './audio.js?v=65';
+import { score } from './score.js?v=65';
+import * as NB from './grenade.js?v=65';
+import { Explosions } from './explode.js?v=65';
+import { Muzzle } from './muzzle.js?v=65';
+import { Life } from './life.js?v=65';
+import { net, SHIRTS, host as netHost, join as netJoin, send, sendPose, updateVoices, setMuted } from './net.js?v=65';
+import * as DR from './drinks.js?v=65';   // [club2] drinks, money and getting drunk
+import * as PH from './phone.js?v=65';   // [v65] your phone (right breast pocket; Y on a flat screen)
+import * as TUT from './tutorial.js?v=65';
+import { Doors, doorwaySpecs } from './doors.js?v=65';
+import * as MEM from './mem.js?v=65';   // [mem] giving the graphics card its memory back
 
 const V3 = THREE.Vector3;
 const NEG_Z = new V3(0, 0, -1), UP = new V3(0, 1, 0);
@@ -593,6 +594,7 @@ function setMap(key, fromNet = false) {
   def.attach?.({ items, tools, desk, camera, headPos, world, gore, S, balls, hands: () => [...vrHands, desk], isPaused: () => paused, inVR: () => inVR,
     sfx, dummies, buildNav, navPath, note, say: folkSay, now: () => performance.now() / 1000 });   // (a map's own moving parts: the range's targets; PRISON: this line, for its cell doors and its people)
   def.guardIO?.({ makeTool, armWith, npcShoot, dropWeapon, worldRay, sleep: folkSleep, shots: () => SHOT, doors, dead: () => P.dead });   // [manor] what the estate's guards need to carry, fire and drop a gun
+  def.rekitIO?.(rekit);   // [hotel] its lift swaps one floor for another while you ride (rekit, below)
   def.herd?.attach({ gore, sfx, world, head: headPos, addKill, score, banner });   // (the deer hunt's herd)
   scene.add(mapGroup);
   panelGroup.visible = !def.kit;
@@ -615,6 +617,36 @@ function setMap(key, fromNet = false) {
   mapGroup?.traverse(o => { if (o.isPointLight) lend(o); });   // [gore2]
   if (started) { fullReset(); syncClub(); rehearse(); sweepMem(); }   // [mem] sweepMem   // [gore2] every wound's materials made ready for this map's lights
 }
+// [hotel] Swap a kit map's floor for another while you're in it (the hotel's lift): kit is the new floor, already built and
+// lit (its meshes in their own group, in the map's). The old floor's rooms, loose things, people, blood and dropped weapons
+// go; what you hold or wear stays, and so does anything keep(pos) says is riding along (the lift car's load).
+function rekit(kit, keep = () => false) {
+  if (!mapKit || !mapGroup || !MAPS[S.map]?.kit) return false;
+  const def = MAPS[S.map], hs = [...vrHands, desk], carry = [];
+  for (const it of items.list) { const h = hs.find(q => q.held?.type === 'item' && q.held.it === it); if (h || keep(it.pos)) carry.push({ it, h }); }
+  clearBags();
+  for (const d of [...dummies]) if (!d.p?.pelvis || !keep(d.p.pelvis.pos)) { releaseBody(d); disposeDummy(d); dummies.splice(dummies.indexOf(d), 1); }
+  for (const t of [...tools]) if (!t.held && !t.support && !(t.holster && !t.npcHol) && !(t.npc && dummies.includes(t.npc)) && !(t.npcHol && dummies.includes(t.npcHol)) && !keep(t.a.pos)) removeTool(t);
+  for (const b of barrels) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); }
+  barrels.length = 0; for (const g of [...grenades]) removeGrenade(g);
+  for (const m of mines) scene.remove(m.mesh); mines.length = 0;
+  gore.clear(); booms.clear();
+  // the old floor's own meshes (the first floor's are the map's own; later ones came in a group of their own)
+  const old = mapKit, gone = old.group === mapGroup ? mapGroup.children.filter(o => /^(kit|items):/.test(o.name) && !o.name.startsWith('kit:doors:')) : [old.group];
+  for (const o of gone) { o.removeFromParent(); o.traverse(q => { if (q.name?.startsWith('items:')) q.dispose?.(); else q.geometry?.dispose(); }); }
+  if (kit.group !== mapGroup && !kit.group.parent) mapGroup.add(kit.group);
+  mapKit = kit; items.load(kit.items);
+  for (const { it, h } of carry) {
+    const n = kit.spawn(it.kind, it.pos, it.quat); n.parts = null; n.still = 0; n.held = null; n.home = { p: n.pos.clone(), q: n.quat.clone() };
+    if (h) { items.wake(n); n.held = true; n.hq = null; n.relPos = it.relPos?.clone(); n.relQuat = it.relQuat?.clone(); for (const p of n.parts ?? []) p.pinned = true; h.held.it = n; }
+  }
+  const boxes = kit.boxes, own = kit.doors ?? [];
+  try { doors.setMap([...own, ...doorwaySpecs(kit.doorways, own, def.doorStyle)], { group: mapGroup, boxes, lightAt: (x, y, z, c) => mapKit.lightAt(x, y, z, c) }); } catch (e) { console.error(e); }
+  world.boxes = [TABLE, ...boxes]; world._gridOf = null; buildNav();
+  try { life.setMap(S.map, { bounds: { minX: -HALF, maxX: HALF, minZ: -HALF, maxZ: HALF }, boxes: world.boxes, lights: kit.lamps, lightAt: (x, y, z, c) => mapKit.lightAt(x, y, z, c) }); } catch (e) { console.error(e); }
+  setupTVs(); spawnFolk();
+  return true;
+}
 // Back to a clean slate: bodies, props, blood, debris and weapons all go; kills stay.
 function fullReset() {
   if (SV.on) endSurvival();
@@ -632,7 +664,7 @@ function fullReset() {
   P.y = 0; P.vy = 0; P.vx = 0; P.vz = 0; P.onGround = true; world._gridOf = null;   // feet on the floor, not on whatever you were standing on before
   // in multiplayer everyone starts on their own spot instead of inside each other
   const slot = net.on ? net.color : 0, r = tv.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw)), back = tv2.set(Math.sin(START.yaw), 0, Math.cos(START.yaw));
-  rig.position.set(START.x, S.height + P.y, START.z).addScaledVector(r, net.on ? (slot % 4 - 1.5) * 1.1 : 0).addScaledVector(back, net.on ? Math.floor(slot / 4) * 1.1 : 0);
+  rig.position.set(START.x, (inVR ? 0 : S.height) + P.y, START.z).addScaledVector(r, net.on ? (slot % 4 - 1.5) * 1.1 : 0).addScaledVector(back, net.on ? Math.floor(slot / 4) * 1.1 : 0);
   if (inVR) rig.rotation.y = START.yaw; else { rig.rotation.y = 0; yaw = START.yaw; pitch = 0; }
   sweepMem();   // [mem]
 }
@@ -657,12 +689,13 @@ world.boxes.push(TABLE);
 const KIT_MAPS = ['basement', 'camp', 'city', 'alley', 'club', 'lab', 'warehouse', 'rooftop', 'rooftopDay', 'backyard', 'backyardNight', 'town', 'yard', 'prison', 'range', 'hunt'];   // (the OG maps' remasters; if a file's missing the old build below is kept)
 KIT_MAPS.push('manor');   // MANOR (the storm manor: delete this line to ship without it)
 KIT_MAPS.push('bar');   // [bar] (the roadhouse: delete this line to ship without it)
+KIT_MAPS.push('hotel');   // [hotel] (delete this line to ship without it)
 const items = new Items(world, setItemTransform);
 // real doors, hinged, shut until something opens them (doors.js)
 const doors = new Doors();
 doors.audio = () => { const out = sfx.bus(); return out ? { ac: out.context, out } : null; };
 let mapKit = null;
-const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=64').then(m => {
+const mapsReady = Promise.all(KIT_MAPS.map(k => import('./maps/' + k + '.js?v=65').then(m => {
   const d = m.default;
   MAPS[d.key] = { ...d, kit: true, wallH: d.ceil ?? WALL_H };
   if (!MAP_KEYS.includes(d.key)) MAP_KEYS.splice(KIT_MAPS.filter(x => MAP_KEYS.includes(x)).length, 0, d.key);
@@ -1112,7 +1145,7 @@ function nearMiss(it) {
 }
 function folkSay(d, ev, chance = 1) { if (Math.random() < chance) Dummy.say(d, ev); }
 function folkTick(dt) {
-  shopperTick(dt); bagsTick(); DR.tick(dt);   // [club2]
+  shopperTick(dt); bagsTick(); DR.tick(dt); PH.tick(dt);   // [club2] [v65 phone]
   if (!dummies.some(d => d.folk)) return;
   const head = headPos(), scan = (folkScan -= dt) <= 0;
   if (scan) folkScan = 0.4;
@@ -1789,8 +1822,8 @@ function itemHits() {
 }
 
 const S = { kills: +(localStorage.getItem('goreLabKills') || 0) || 0, hostile: false, slowmo: false, lowG: false, god: false, map: 'lab', track: 0, height: 0 };
-try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'follow', 'folk', 'skinning']) if (k in o) S[k] = o[k]; if (o.reload === false) S.reload = false; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
-function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow, folk: S.folk !== false, reload: S.reload !== false, skinning: S.skinning !== false })); } catch { /* ignore */ } }
+try { const o = JSON.parse(localStorage.getItem('goreLabSettings') || '{}'); for (const k of ['map', 'track', 'height', 'tall', 'follow', 'folk', 'skinning']) if (k in o) S[k] = o[k]; if (o.reload === false) S.reload = false; if (o.maim === false) S.maim = false; if (o.slips === false) S.slips = false; if ('vol' in o) music.setVolume(o.vol); } catch { /* defaults */ }
+function saveSettings() { try { localStorage.setItem('goreLabSettings', JSON.stringify({ map: S.map, track: S.track, height: S.height, tall: S.tall ?? 0, vol: music.volume, maim: S.maim !== false, slips: S.slips !== false, follow: !!S.follow, folk: S.folk !== false, reload: S.reload !== false, skinning: S.skinning !== false })); } catch { /* ignore */ } }
 // picking a track turns Ambient Following off (you've chosen your music)
 function setTrack(i) { S.track = i; if (S.follow) setFollow(false, true); else if (started) music.play(i); saveSettings(); drawMenu(); drawMainMenu(); }
 // AMBIENT FOLLOWING: the live film score takes over every bit of music but the TV's
@@ -1806,7 +1839,29 @@ function setFollow(on, quiet = false) {
 const musicLabel = () => 'MUSIC:  ' + (S.follow ? 'AMBIENT FOLLOWING' : trackName());
 function setVolume(v) { music.setVolume(v); saveSettings(); drawMenu(); drawMainMenu(); }
 function setHeight(v) { S.height = Math.round(Math.max(-0.8, Math.min(0.8, v)) * 100) / 100; saveSettings(); drawMenu(); drawMainMenu(); }
-const fmtHeight = () => (S.height >= 0 ? '+' : '\u2212') + Math.abs(S.height * 100).toFixed(0) + ' cm';
+const fmtHeight = () => inVR ? (S.tall ? '' : 'AUTO, ') + feet(youTall()) : (S.height >= 0 ? '+' : '\u2212') + Math.abs(S.height * 100).toFixed(0) + ' cm';
+// [v65] YOUR SIZE (Atlas: "being able to actually reach onto the ground and pick something up, my character not just being super
+// tall and crouching his legs ... everything should shrink with you just to make everything your size").
+// In a headset the floor is always your real floor, and the whole of you (your view, your reach, your hands' speed) is scaled so
+// your eyes are where the body's eyes are: a short player is a full-size body that can touch the ground, nobody squats.
+// How tall you are: measured (the highest your eyes have been, standing, this session) or set by hand (S.tall, metres).
+const BODY_EYE = 1.65, EYE_OF = 0.936;   // (eyes are about 93.6% of the way up a person)
+const ME = { eye: 0, ema: 0, t: 0, k: 1, on: false };
+const clampN = (v, a, b) => v < a ? a : v > b ? b : v;
+const youTall = () => S.tall || (ME.eye ? ME.eye / EYE_OF : 1.75);
+const feet = m => { const i = Math.round(m / 0.0254), f = Math.floor(i / 12); return `${f}'${i - f * 12}" (${Math.round(m * 100)} CM)`; };
+function nudgeHeight(d) {
+  if (!inVR) { setHeight(S.height + d * 0.05); return; }
+  const t = Math.round(youTall() * 100) / 100 + d * 0.02; S.tall = t < 1.2 || t > 2.15 ? 0 : t; saveSettings(); drawMenu(); drawMainMenu();   // (past either end: back to AUTO)
+}
+function sizeTick(dt) {
+  if (!inVR) { if (rig.scale.x !== 1) rig.scale.setScalar(1); ME.on = false; return; }
+  if (!ME.on) { ME.on = true; ME.eye = ME.ema = ME.t = 0; ME.k = 0; }
+  const y = camera.position.y; ME.t += dt;
+  if (y > 0.5 && y < 2.3) { ME.ema = ME.ema ? ME.ema + (y - ME.ema) * Math.min(1, dt * 2.5) : y; if (ME.t > 1.5 && ME.ema > ME.eye) ME.eye = ME.ema; }
+  const eye = S.tall ? S.tall * EYE_OF : ME.eye; if (!eye) { rig.scale.setScalar(1); return; }
+  const want = clampN(BODY_EYE / clampN(eye, 0.9, 2.1), 0.75, 1.75); ME.k = ME.k ? ME.k + (want - ME.k) * Math.min(1, dt * 1.5) : want; rig.scale.setScalar(ME.k);
+}
 const trackName = () => S.track < 0 ? 'Off' : music.tracks[S.track].name;
 const dummies = [], barrels = [], balls = [], tools = [];
 const MAX_DUMMIES = 14;
@@ -2172,6 +2227,7 @@ DR.init({ scene, world, camera, rig, S, sfx, HOLD, vrHands: () => vrHands, desk:
   map: () => MAPS[S.map], EYES_ONLY, beat: BEAT, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), wake: d => folkSleep(d, false), lifeEnd: d => lifeEnd(d), walk: (d, L, me, dt, g) => { L.dest = g; return lifeWalk(d, L, me, dt); }, heat: () => HEAT.t,
   alarm: (p, a, r) => folkAlarm(p, a, r), hitBy: (d, part) => { pelted(d, d.bone.head, true); if (part === 'head') { d.stun = Math.max(d.stun, 0.6); gore.spurt?.(d.p.head.pos, 6, 1, 0.5); } },
   spareHand: side => { const g = AV.buildHand(side, { glove: wornGlove(), gloveColor: wornGloveColor(), forearm: true }); scene.add(g); return g; } });
+PH.init({ scene, camera, renderer, inVR: () => inVR, headPos: () => headPos(), bodyYaw: () => bodyYaw(), desk: () => desk, vrHands: () => vrHands, holsters: () => holsters, holsterPos: (hs, o) => holsterPos(hs, o), note: (t, s) => note(t, s), started: () => started, paused: () => paused });   // [v65]
 const M = {
   dark: new THREE.MeshLambertMaterial({ color: 0x23262b }), grey: new THREE.MeshLambertMaterial({ color: 0x555b64 }),
   wood: new THREE.MeshLambertMaterial({ color: 0x7a4a26 }), steel: new THREE.MeshLambertMaterial({ color: 0xcfd6de }),
@@ -2320,8 +2376,8 @@ MENU.push(
   { name: 'MAPS', items: MAP_KEYS.map(k => [() => (S.map === k ? '\u25B6 ' : '') + MAPS[k].name, () => setMap(k)]) },
 );
 MENU.find(c => c.name === 'WORLD').items.push(
-  [() => 'Height up (' + fmtHeight() + ')', () => setHeight(S.height + 0.05)],
-  [() => 'Height down (' + fmtHeight() + ')', () => setHeight(S.height - 0.05)],
+  [() => 'Height up (' + fmtHeight() + ')', () => nudgeHeight(1)],
+  [() => 'Height down (' + fmtHeight() + ')', () => nudgeHeight(-1)],
   ['Main menu', () => openMenu()],
 );
 music.onTracks = () => {
@@ -2993,6 +3049,7 @@ function headPos() { return camera.getWorldPosition(headV); }
 function grab(h) {
   if (front?.active || h.held || h.lost || h.limp) return;
   if (RL.grab(h)) return;   // ammo off your belt (reload.js)
+  if (PH.grab(h)) return;   // [v65] your phone, from your right breast pocket
   if (DR.grab(h)) return;   // [club2] a glass, your wallet, a note
   if (!h.ctrl) { const g = MAPS[S.map]?.grabRay?.(h.aimFrom ?? h.pos, tv.copy(NEG_Z).applyQuaternion(h.quat)); if (g) { h.held = { type: 'door', g }; return; } }   // [pelt] a deer's hide, on a flat screen (before the holsters)
   // reach for a holster first
@@ -3012,8 +3069,8 @@ function grab(h) {
   if (ring) { h.held = ring; pulse(h, 0.3, 25); return; }
   let best = null, bd = 0.2, inside = null;
   // the loose things lying round the big maps
-  const it = items.nearest(h.pos, 0.09);
-  if (it) { best = { type: 'item', it }; bd = 0.09; }
+  const IR = h.ctrl ? 0.13 : 0.09, it = items.nearest(h.pos, IR);   // [v65] a real hand closes round things a little way off
+  if (it) { best = { type: 'item', it }; bd = IR; }
   for (const t of tools) {
     if (t.holster) continue;
     const d = Math.sqrt(segSeg(h.pos, h.pos, t.a.pos, t.b.pos));
@@ -3141,6 +3198,7 @@ function grabBody(h, f) {
 function drop(h) {
   if (h.held?.grip) { const g = h.held.grip; h.held = null; MU.release(h, g, h.throwV); h.throwV = null; h.wind = 0; return; }   // [body2] let go, shoved or thrown
   if (RL.letGo(h)) return;   // let go of ammo from your belt
+  if (PH.letGo(h)) return;   // [v65] the phone goes back in your pocket
   if (DR.letGo(h)) return;   // [club2]
   const held = h.held;
   if (!held) return;
@@ -3329,6 +3387,7 @@ function updateHand(h, dt) {
     h.trigV = h.trigger ? 1 : 0; h.gripV = h.jab > 0 ? 1 : 0; h.trigTouch = h.trigger;
   }
   hurtHand(h, dt);
+  if (PH.hand(h, dt)) return;   // [v65] holding your phone
   if (DR.hand(h, dt)) return;   // [club2] holding a drink or money (it also sways your hands when you're drunk)
   // finger pose: wrap round whatever is held, otherwise follow trigger / grip
   const k = Math.min(1, dt * 18);
@@ -5240,7 +5299,7 @@ function startBrawl() {
     }
   }
   // back to the start of the run
-  if (def.brawl) { rig.position.set(START.x, S.height + P.y, START.z); if (inVR) rig.rotation.y = START.yaw; else { rig.rotation.y = 0; yaw = START.yaw; pitch = 0; } }
+  if (def.brawl) { rig.position.set(START.x, (inVR ? 0 : S.height) + P.y, START.z); if (inVR) rig.rotation.y = START.yaw; else { rig.rotation.y = 0; yaw = START.yaw; pitch = 0; } }
   brawlOutfit(true);
   // the street-fight track (or, without it, the playlist's action track)
   club.stop(0.4); music.stopAll(0.6); score.stop(0.6);
@@ -5393,13 +5452,13 @@ const UI_ROWS = [
   { sel: true, label: musicLabel, act: d => setTrack((S.track + 1 + d + music.tracks.length + 1) % (music.tracks.length + 1) - 1) },
   { label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
   { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + d * 0.1) },
-  { sel: true, label: () => 'HEIGHT:  ' + fmtHeight(), act: d => setHeight(S.height + d * 0.05) },
+  { sel: true, label: () => (inVR ? 'YOUR HEIGHT:  ' : 'HEIGHT:  ') + fmtHeight(), act: d => nudgeHeight(d) },
   { label: () => 'INSTRUCTIONS', act: () => { UI.help = 0; } },
   { label: () => 'RELOADING:  ' + (S.reload !== false ? 'ON' : 'OFF (INFINITE AMMO)'), act: () => { S.reload = S.reload === false; saveSettings(); } },
   { label: () => 'GORE:  ' + goreName(), act: () => { UI.gore = true; } },
   { label: () => 'SHOP', act: () => { UI.shop = true; } },
   { label: () => 'GET A SPAWN GUN', act: () => giveSpawnGun() },
-  { label: () => 'DO NOT CLICK', act: () => { UI.cheat = true; } },
+  { label: () => 'CHEATS', act: () => { UI.cheat = true; } },
   { label: () => 'QUIT TO MAIN MENU', act: () => quitToMenu() },
   { label: () => net.on ? 'ROOM ' + net.code + ' · ' + (net.players.size + 1) + ' PLAYING · MIC ' + (!net.micOk ? 'NONE' : net.muted ? 'OFF' : 'ON') : 'MULTIPLAYER: FROM THE MAIN MENU',
     act: () => { if (net.on && net.micOk) setMuted(!net.muted); else sfx.beep(); } },
@@ -5447,7 +5506,7 @@ const GORE_ROWS = [
 ];
 applyGore();
 
-// the cheat bar behind DO NOT CLICK
+// the CHEATS list (it used to hide behind DO NOT CLICK)
 const CHEAT_ROWS = [
   { label: () => '◀  BACK TO MENU', act: () => { UI.cheat = false; } },
   { label: () => S.kills === Infinity ? 'INFINITE KILLS:  ON' : 'ENTER A CODE  (from the main menu)', act: () => { if (front && !front.active) note('Enter codes from the main menu: Settings, Enter a code', 3); } },
@@ -5455,7 +5514,8 @@ const CHEAT_ROWS = [
   { label: () => 'TEST LIMP ARM (left)', locked: () => S.maim === false, act: () => testArm(false) },
   { label: () => 'TEST LOST ARM (left)', locked: () => S.maim === false || !Dummy.gore.sever, act: () => testArm(true) },
   { label: () => 'HEAL MY ARMS AND LEGS', act: () => { healMe(); sfx.spawn(); } },
-  null, null, null, null, null,
+  { label: () => 'INFINITE MONEY:  ' + (DR.WA.W.inf ? 'ON (UNLIMITED $100s)' : 'OFF'), act: () => { DR.WA.setInf(!DR.WA.W.inf); sfx.beep(); } },   // [v65]
+  null, null, null, null,
 ];
 // lost it? a fresh spawn gun straight into an empty hand, or at your feet
 function giveSpawnGun() {
@@ -5473,7 +5533,7 @@ const HELP = [
     'A: jump. You can get up on crates and the table.',
     'Rocket jump: fire a rocket at your feet. 10 damage, big boost.',
     'Click either stick in: open or close this menu.',
-    'Too tall or too short? Change HEIGHT in this menu.',
+    'Floor in the wrong place? Stand up straight for a second: it measures you. Or set YOUR HEIGHT in this menu.',
     'Desktop: WASD, mouse, Space to jump, M for menu.',
   ]],
   ['HANDS AND GUNS', [
@@ -6495,7 +6555,7 @@ function playerPhysics(dt) {
   }
   // indoor maps have a ceiling
   if (MAPS[S.map].wallH === WALL_H && P.y > WALL_H - 1.95) { P.y = WALL_H - 1.95; P.vy = Math.min(P.vy, 0); }
-  rig.position.y = S.height + P.y;
+  rig.position.y = (inVR ? 0 : S.height) + P.y;
 }
 function clampRig() {
   const p = headPos(), lim = HALF - 0.35;
@@ -6582,8 +6642,8 @@ addEventListener('keydown', e => {
     return;
   }
   if (!started || inVR || e.repeat) return;
-  if (e.code === 'BracketLeft') setHeight(S.height - 0.05);
-  if (e.code === 'BracketRight') setHeight(S.height + 0.05);
+  if (e.code === 'BracketLeft') nudgeHeight(-1);
+  if (e.code === 'BracketRight') nudgeHeight(1);
   if (e.code === 'KeyJ' && !paused && !LIMBS.some(l => popArm(l))) { const t = desk.held?.tool; if (t?.mine && injuries.limb[t.mine].off) { myArm(t.mine); reattach(t.mine, t); } }
   if (e.code === 'KeyR' && !paused && RL.press(desk)) return;   // holding a gun: R reloads it (otherwise R resets the items)
   const map = paused ? {} : { Digit1: 0, Digit2: 2, Digit5: 1, KeyC: 3, KeyH: 4, KeyT: 5, KeyG: 6, KeyR: 7, KeyV: 8, KeyI: 9 };
@@ -6692,11 +6752,11 @@ const SETTINGS_ROWS = [
   { sel: true, label: () => 'AMBIENT FOLLOWING:  ' + (S.follow ? 'ON' : 'OFF'), act: () => setFollow(!S.follow) },
   { sel: true, label: () => 'MUSIC VOLUME:  ' + Math.round(music.volume * 100) + '%', act: d => setVolume(music.volume + (d || 1) * 0.1) },
   { label: () => 'TOWNSFOLK:  ' + (folkOn() ? 'ON' : 'OFF'), act: () => { S.folk = !folkOn(); saveSettings(); if (started && !front?.active) { for (const d of [...dummies]) if (d.folk) { releaseBody(d); disposeDummy(d); dummies.splice(dummies.indexOf(d), 1); } spawnFolk(); } } },
-  { sel: true, label: () => 'HEIGHT:  ' + fmtHeight(), act: d => setHeight(S.height + (d || 1) * 0.05) },
+  { sel: true, label: () => (inVR ? 'YOUR HEIGHT:  ' : 'HEIGHT:  ') + fmtHeight(), act: d => nudgeHeight(d || 1) },
   { label: () => 'RELOADING:  ' + (S.reload !== false ? 'ON' : 'OFF (INFINITE AMMO)'), act: () => { S.reload = S.reload === false; saveSettings(); } },
   { label: () => 'GORE:  ' + goreName(), act: () => front.list('GORE', GORE_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
   { label: () => 'ENTER A CODE', act: () => front.keyboard('ENTER A CODE', '', 12, enterCode, () => front.list('SETTINGS', SETTINGS_ROWS)) },
-  { label: () => 'DO NOT CLICK', act: () => front.list('CHEATS', CHEAT_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS), 'You clicked it.') },
+  { label: () => 'CHEATS', act: () => front.list('CHEATS', CHEAT_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
 ];
 // you, standing in the shop, wearing whatever's picked
 function makeMannequin() {
@@ -6822,7 +6882,7 @@ net.onFx = m => {
 };
 // The start page in the game's own style: the warning on a steel panel and the
 // button as a steel plate, drawn by logos.js (plain text stays underneath for screen readers).
-import('./logos.js?v=64').then(Lg => { LG = Lg; }).catch(() => {});
+import('./logos.js?v=65').then(Lg => { LG = Lg; }).catch(() => {});
 // You're put into VR by boot.js (the request has to happen on the tap, before any of
 // this has loaded); this sets the game up for it, and for leaving it again.
 function startVR(session) {
@@ -6838,7 +6898,7 @@ function startVR(session) {
   for (const h of vrHands) h.glove.visible = false;
   dressMe();   // (the hands may have been dressed before inVR was set: the watch and rings go on the VR hands now)
   $('hud').hidden = true;
-  rig.position.set(0, S.height, 1.5); rig.rotation.y = 0;
+  rig.position.set(0, inVR ? 0 : S.height, 1.5); rig.rotation.y = 0;
   UI.follow = 30;   // keep the in-game menu in front until the headset pose arrives
   camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
 }
@@ -6863,6 +6923,7 @@ function frame(time) {
 let handDt = 0.016;   // [body2] how long the last frame really took: a tracked hand went on moving through a stutter, so its speed is over all of it
 function frameBody(time) {
   const dt = Math.max(0, Math.min(0.05, (time - last) / 1000 || 0.016)); handDt = Math.min(0.25, Math.max(dt, (time - last) / 1000 || 0)); last = time;   // [body2] handDt
+  sizeTick(dt);   // [v65] your size
   if (!front?.active && handsInFront) { handsInFront = false; for (const h of vrHands) scene.add(h.glove); }
   if (front?.active) {
     rig.updateMatrixWorld(true);

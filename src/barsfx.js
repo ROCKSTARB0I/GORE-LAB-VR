@@ -36,6 +36,11 @@ const KINDS = {
   paper: (o, v) => { for (let i = 0; i < 3; i++) noise(o, i * 0.035 + R() * 0.02, 0.05, 0.16 * v, 3400 + R() * 2200, 2400, 1.2); },
   leather: (o, v) => { noise(o, 0, 0.10, 0.20 * v, 520, 800, 1.6); noise(o, 0.07, 0.06, 0.10 * v, 1900, 1200, 2); },
   coin: (o, v) => { ring(o, 0, 5200, 0.18, 0.06 * v); ring(o, 0.04, 6900, 0.14, 0.05 * v); },
+  // [v65] a card reader: the short read blip, then the two-tone "approved"
+  tap: (o, v) => { ring(o, 0, 1760, 0.07, 0.07 * v); },
+  approved: (o, v) => { ring(o, 0, 1568, 0.11, 0.08 * v); ring(o, 0.12, 2093, 0.2, 0.08 * v); },
+  shutter: (o, v) => { noise(o, 0, 0.025, 0.35 * v, 4200, 2600, 1.2); noise(o, 0.045, 0.03, 0.28 * v, 3000, 1900, 1.2); },
+  slide: (o, v) => { noise(o, 0, 0.09, 0.12 * v, 2600, 1800, 1.5); },
   till: (o, v) => { ring(o, 0, 2093, 0.4, 0.07 * v); ring(o, 0.06, 2637, 0.4, 0.06 * v); noise(o, 0.10, 0.12, 0.2 * v, 500, 900, 1); },
 };
 const GAP = { patter: 0.05, pour: 0.16, splat: 0.07, tink: 0.04, smash: 0.06 };

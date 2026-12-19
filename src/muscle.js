@@ -13,7 +13,7 @@
 //   MU.touch                is this hand against somebody, and where
 //   MU.strike(d, bone, point, dir, speed, how)   every blow: d.beat(...) does the harm, react() the body
 import * as THREE from '../vendor/three.module.js';
-import { segSeg, HALF } from './physics.js?v=64';
+import { segSeg, HALF } from './physics.js?v=65';
 
 export const BODY2 = { on: true };   // <- false: the old bodies
 
@@ -1089,9 +1089,25 @@ export function grab(h, f) {
     if (kind === 'head' || kind === 'neck') { g.back = g.off.z < -0.02 * s; g.nat += g.off.y; if (kind === 'head' && h.ctrl) g.face = new V3(0, 0, 1).applyQuaternion(g.mesh.quaternion).applyQuaternion(q1.copy(h.quat).invert()); }
   }
   g.ax.copy(t1); g.hoff.copy(f.at).sub(h.pos); if (!h.ctrl) g.hoff.set(0, 0, 0); g.hoff.applyQuaternion(q1.copy(h.quat).invert());
+  if (h.ctrl) rigidOf(g, h.quat);
   m.grips.push(g); m.brace = 1; m.read(w.dt);
   if (!g.loose) { d.heldBy = h; if (d.alive && d.state === 'stand' && m.mode === null && m.alive) { m.start('stand'); if (m.onSeat()) { m.mode = 'sat'; m.hn = -1; m.rise = m.upT = m.lean = 0; m.s0x = m.sx; m.s0z = m.sz; m.gy0 = m.gy; m.cy = m.yaw; m.chair = m.seatAt(m.sx, m.gy + m.sy, m.sz, 1.1); } } m.strugT = 0.5; m.strug = 0; }
   return g;
+}
+// [v65] a real grip (Atlas: "our guys do not actually stay where we grab em they just spin around like we have no real grip on them").
+// Not just the one spot you took hold of: the whole part in your hand is held where it was against your palm, so it turns
+// with your wrist (a forearm, a head and neck, a fistful of shirt, a cut-off leg) and the rest of them hangs off it by its weight.
+// g.R: [particle, where it sits from the grip's middle in the hand's own frame, how firmly]
+function rigidOf(g, q) {
+  const d = g.d, P = d.p, R = g.R = [], c = axis(g, t3).clone(), iq = new THREE.Quaternion().copy(q).invert();
+  const add = (p, k) => { if (p && !p.gone && !R.some(r => r[0] === p)) R.push([p, new V3().subVectors(p.pos, c).applyQuaternion(iq), k]); };
+  g.rq = (g.rq ?? new THREE.Quaternion()).copy(q); g.rk = 0;
+  if (g.loose) { for (const [p] of g.W) if (p.detached) add(p, 1); if (g.bone?.a) { if (g.bone.a.detached) add(g.bone.a, 1); if (g.bone.b.detached) add(g.bone.b, 1); } }   // (only what's come off with it)
+  else if (g.kind === 'head' || g.kind === 'neck') { add(P.head, 1); add(P.neck, 0.85); add(P.lSh, 0.22); add(P.rSh, 0.22); }
+  else if (g.kind === 'limb') { add(g.bone.a, 1); add(g.bone.b, 1); }
+  else if (g.kind === 'joint') { add(g.p, 1); for (const b of d.bones) { if (b.a === g.p) add(b.b, 0.55); else if (b.b === g.p) add(b.a, 0.55); } }
+  else { add(P.lSh, 1); add(P.rSh, 1); add(P.lHip, 1); add(P.rHip, 1); add(P.neck, 0.5); add(P.pelvis, 0.5); }
+  if (R.length < 2) g.R = null; g.wasLoose = g.loose; g.wasBone = g.bone;
 }
 const axis = (g, o) => { o.set(0, 0, 0); for (const [p, w] of g.W) o.addScaledVector(p.pos, w); return o; };
 Muscle.prototype.follow = function (g, h) {
@@ -1104,6 +1120,7 @@ Muscle.prototype.follow = function (g, h) {
   } else if (g.kind === 'head') g.loose = b.severed;
   else if (g.kind === 'neck' && d.bone.head.severed) { g.W[0][1] = 1; g.W[1][1] = 0; }
   g.t0 += h;
+  if (H.ctrl && g.rq && (g.loose !== g.wasLoose || g.bone !== g.wasBone)) rigidOf(g, g.rq);
   if (g.ideal && H.ctrl) {   // (sideways only: if it shifted them up or down, taking hold would lift people off their feet)
     t1.copy(g.ideal); const hy = t2.copy(g.hoff).applyQuaternion(H.quat).y; t1.y = hy; t1.applyQuaternion(q1.copy(H.quat).invert()); g.hoff.lerp(t1, Math.min(1, h * 4)); }
   if (this.alive && g.sag > 0) g.sag = Math.max(0, g.sag - h * 0.5);
@@ -1113,6 +1130,10 @@ Muscle.prototype.follow = function (g, h) {
   if (!g.loose && this.alive && this.sup > 0.3 && !g.arm) { if (lag > 0.05) g.brace = Math.max(0, g.brace - h * 2.6 / (0.4 + 0.6 * this.str())); else g.brace = Math.min(1, g.brace + h * 0.5); k *= 1 - 0.72 * g.brace * this.str(); }
   if (this.grips.length > 1) { const o = this.grips[0] === g ? this.grips[1] : this.grips[0]; t2.copy(o.hoff).applyQuaternion(o.h.quat).add(o.h.pos); const far = t1.distanceTo(t2) - axisGap(g, o); if (far > 0.05) k = Math.max(k, 0.85); }
   g.tgt.lerp(t1, Math.pow(k, 1) * clamp(h * 90, 0.2, 1));
+  if (g.R) {   // [v65] the turn of the hand: a weight lags a little, someone fighting you gives less
+    g.rq.slerp(H.quat, Math.min(1, (g.loose ? 0.8 : 0.5) * clamp(h * 90, 0.2, 1)));
+    g.rk = g.loose ? 0.9 : (this.grips.length > 1 ? 0.3 : 0.55) * (this.alive && this.sup > 0.3 && !g.arm ? 1 - 0.6 * g.brace * this.str() : 1);
+  }
   if (g.mesh) { t2.copy(g.off).applyQuaternion(g.mesh.quaternion); g.oy ??= t2.y; if (this.mode === 'sat' && g.kind === 'trunk') t2.y = g.oy; } else t2.set(0, 0, 0);   // (sat: a fist on the shirt doesn't lever them over backwards)
   g.ax.copy(g.tgt).sub(t2); g.lag = lag;
 };
@@ -1126,6 +1147,10 @@ function pull(g) {
   for (const [p, w] of g.W) { if (p.gone) return; x += p.pos.x * w; y += p.pos.y * w; z += p.pos.z * w; k += p.invMass * w * w; }
   if (k < 1e-6) return; k = -0.95 / k;
   for (const [p, w] of g.W) { const a = k * w * p.invMass; p.pos.x += x * a; p.pos.y += y * a; p.pos.z += z * a; }
+  const R = g.R; if (R && g.rk > 0) for (const [p, r, w] of R) {   // [v65] and the rest of what's in the hand, turned with it
+    if (p.gone || p.pinned) continue; t3.copy(r).applyQuaternion(g.rq).add(g.ax); const a = g.rk * w;
+    p.pos.x += (t3.x - p.pos.x) * a; p.pos.y += (t3.y - p.pos.y) * a; p.pos.z += (t3.z - p.pos.z) * a;
+  }
 }
 // Every frame: where the hand actually is on them, and whether it's been pulled off. False: it's slipped.
 export function hold(h, g, dt) {

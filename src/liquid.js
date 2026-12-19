@@ -4,7 +4,7 @@
 // higher than the lowest point of the rim runs out over it, as a stream, and that's what the glass has lost.
 // Units: metres, seconds; fill is 0..1 of the glass.
 import * as THREE from '../vendor/three.module.js';
-import * as SK from './sick.js?v=64';
+import * as SK from './sick.js?v=65';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
