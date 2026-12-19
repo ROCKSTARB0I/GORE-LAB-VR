@@ -4,10 +4,10 @@
 // happened to it (a floor being redone, one with a burst pipe, the morning after a party, one tented for bugs).
 // The public floors (the basement, the lobby, the restaurant, the ballroom, the pool, the penthouse and the
 // roof) are in hotel_public.js; the room with the two men in it is in hotel_crime.js.
-import * as F from './hotel_furn.js?v=65';
-import * as TX from './hotel_tex.js?v=65';
-import { Fr, guestRoom, roomDoor, rnd } from './hotel_rooms.js?v=65';
-import { CX, DW, LEVELS } from './hotel_lift.js?v=65';
+import * as F from './hotel_furn.js?v=66';
+import * as TX from './hotel_tex.js?v=66';
+import { Fr, guestRoom, roomDoor, rnd } from './hotel_rooms.js?v=66';
+import { CX, DW, LEVELS } from './hotel_lift.js?v=66';
 const PI = Math.PI, HP = PI / 2, TAU = PI * 2;
 export const XI = 14.85, ZI = 9.85;
 

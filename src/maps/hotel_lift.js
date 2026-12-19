@@ -7,10 +7,10 @@
 // the closed doors (main.js rekit). Whatever's in the car with you rides along.
 // Buttons: a fingertip in VR (no trigger needed), look at one and press E (or click) on a flat screen.
 import * as THREE from '../../vendor/three.module.js';
-import { MapKit, addWorldTexture } from '../mapkit.js?v=65';
-import { noise2, fbm, pixels, scratches } from '../props.js?v=65';
-import { sfx } from '../audio.js?v=65';
-import { digits, css } from './hotel_tex.js?v=65';
+import { MapKit, addWorldTexture } from '../mapkit.js?v=66';
+import { noise2, fbm, pixels, scratches } from '../props.js?v=66';
+import { sfx } from '../audio.js?v=66';
+import { digits, css } from './hotel_tex.js?v=66';
 const V3 = THREE.Vector3, PI = Math.PI, HP = PI / 2;
 
 // ---- the levels: the basement, floors 1 to 20, and the roof. ELEV: how high each one is above the street (m)

@@ -5,10 +5,10 @@
 // (All of it props: nothing here says how anything is made.) Two of them, adults, armed; let them see you and
 // they come for you. A round into one of the bombs and it goes up.
 import * as THREE from '../../vendor/three.module.js';
-import * as F from './hotel_furn.js?v=65';
-import * as TX from './hotel_tex.js?v=65';
-import { roomDoor } from './hotel_rooms.js?v=65';
-import { extWall, ZI } from './hotel_floors.js?v=65';
+import * as F from './hotel_furn.js?v=66';
+import * as TX from './hotel_tex.js?v=66';
+import { roomDoor } from './hotel_rooms.js?v=66';
+import { extWall, ZI } from './hotel_floors.js?v=66';
 const PI = Math.PI, HP = PI / 2, TAU = Math.PI * 2;
 export const SUITE = { x0: 10.608, x1: 14.85, z0: -ZI, z1: ZI, num: 1313 };
 export const inSuite = p => p.x > SUITE.x0 + 0.1 && p.x < SUITE.x1 && p.z > SUITE.z0 && p.z < SUITE.z1;

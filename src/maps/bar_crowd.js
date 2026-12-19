@@ -7,8 +7,8 @@
 //            bodies happens to them as usual.
 //   Hands    draws everybody's hands, each in the pose it's in, a few instanced meshes between them.
 import * as THREE from '../../vendor/three.module.js';
-import * as AV from '../avatar.js?v=65';
-import * as CU from '../cuphand.js?v=65';
+import * as AV from '../avatar.js?v=66';
+import * as CU from '../cuphand.js?v=66';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI, TAU = PI * 2, RIG = AV.RIG;
 const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1), ONE = new V3(1, 1, 1);
 export const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };

@@ -1,9 +1,9 @@
 // Ravenscourt's garage: the old coach house on the east lawn, with room for four cars behind its doors
 // and a fifth up on stands by the workbench at the back. Two pairs of doors stand open to the rain.
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, pixels } from '../props.js?v=65';
-import { addWorldTexture } from '../mapkit.js?v=65';
-import { CarShop, polish, gt, roadster, saloon, tourer, teardrop } from './manor_cars.js?v=65';
+import { noise2, fbm, pixels } from '../props.js?v=66';
+import { addWorldTexture } from '../mapkit.js?v=66';
+import { CarShop, polish, gt, roadster, saloon, tourer, teardrop } from './manor_cars.js?v=66';
 
 const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 export const GAR = [23, -25, 37, -13], GF = 3.12, GE = 6.5, RIDGE = 9.2;   // the footprint; its floor, eaves and ridge

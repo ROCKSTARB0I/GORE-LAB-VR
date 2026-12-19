@@ -4,12 +4,12 @@
 // with bikes and pickups under the road sign. Nothing like the nightclub in town, and proud of it.
 // The plan is in bar_plan.js, the signs in bar_signs.js, the people in bar_people.js, the band in bar_band.js.
 import * as THREE from '../../vendor/three.module.js';
-import { addWorldTexture } from '../mapkit.js?v=65';
-import { PB } from '../props.js?v=65';
-import { Signs } from './bar_signs.js?v=65';
-import { P } from './bar_plan.js?v=65';
-import * as FOLK from './bar_people.js?v=65';
-import * as BAND from './bar_band.js?v=65';
+import { addWorldTexture } from '../mapkit.js?v=66';
+import { PB } from '../props.js?v=66';
+import { Signs } from './bar_signs.js?v=66';
+import { P } from './bar_plan.js?v=66';
+import * as FOLK from './bar_people.js?v=66';
+import * as BAND from './bar_band.js?v=66';
 const PI = Math.PI, HP = PI / 2, TAU = PI * 2, H = 16, CH = P.H;
 
 // painted boards on the outside, gone chalky

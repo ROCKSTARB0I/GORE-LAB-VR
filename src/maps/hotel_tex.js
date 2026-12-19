@@ -2,8 +2,8 @@
 // drawn the first time a floor asks for it), and the sign sheet: room numbers, floor plates, EXIT signs, the
 // framed prints on the walls, all painted onto one canvas per floor and drawn as one mesh.
 import * as THREE from '../../vendor/three.module.js';
-import { addWorldTexture } from '../mapkit.js?v=65';
-import { noise2, fbm, pixels, specks, scratches, blotches } from '../props.js?v=65';
+import { addWorldTexture } from '../mapkit.js?v=66';
+import { noise2, fbm, pixels, specks, scratches, blotches } from '../props.js?v=66';
 const PI = Math.PI, TAU = PI * 2;
 const hex = c => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 const css = (c, a = 1) => { const [r, g, b] = hex(c); return `rgba(${r},${g},${b},${a})`; };

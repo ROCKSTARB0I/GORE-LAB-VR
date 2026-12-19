@@ -1,7 +1,7 @@
 // The Aldermere's furniture: beds, nightstands, desks, dressers, bathrooms, lounge chairs, the front desk's
 // brass bell. Each is drawn into a PB in its own space (standing on y = 0, its front towards +z) and dropped
 // into the kit's detail geometry where it goes (into()), so it's baked and lit with the rooms.
-import { PB } from '../props.js?v=65';
+import { PB } from '../props.js?v=66';
 const PI = Math.PI, HP = PI / 2, TAU = PI * 2;
 
 export function into(k, x, y, z, ry, fn) {

@@ -8,16 +8,16 @@
 //   hotel_rooms.js   a guest room, from its number      hotel_furn.js  the furniture      hotel_tex.js  the pictures
 //   hotel_crime.js   room 1313                           hotel_lift.js  the lift            hotel_city.js the city outside
 import * as THREE from '../../vendor/three.module.js';
-import { MapKit } from '../mapkit.js?v=65';
-import { setCeil } from '../physics.js?v=65';
-import { Sheet } from './hotel_tex.js?v=65';
-import { rnd } from './hotel_rooms.js?v=65';
-import { LEVELS, ELEV, CX, Lift, inCar } from './hotel_lift.js?v=65';
-import { City } from './hotel_city.js?v=65';
-import { bakeJob } from './hotel_bake.js?v=65';
-import * as FL from './hotel_floors.js?v=65';
-import * as PUB from './hotel_public.js?v=65';
-import { crimeSuite, Bombs, crimeFolk, crimeTools, inSuite, SUITE } from './hotel_crime.js?v=65';
+import { MapKit } from '../mapkit.js?v=66';
+import { setCeil } from '../physics.js?v=66';
+import { Sheet } from './hotel_tex.js?v=66';
+import { rnd } from './hotel_rooms.js?v=66';
+import { LEVELS, ELEV, CX, Lift, inCar } from './hotel_lift.js?v=66';
+import { City } from './hotel_city.js?v=66';
+import { bakeJob } from './hotel_bake.js?v=66';
+import * as FL from './hotel_floors.js?v=66';
+import * as PUB from './hotel_public.js?v=66';
+import { crimeSuite, Bombs, crimeFolk, crimeTools, inSuite, SUITE } from './hotel_crime.js?v=66';
 const PI = Math.PI, HP = PI / 2;
 const LOBBY = 1, HALF = 16, CAR = [CX, -11.0, PI];
 

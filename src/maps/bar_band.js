@@ -3,12 +3,12 @@
 // four of them do comes off those lists and the place the recording has got to: which fret, which string, up or down,
 // which drum and which hand. No notes, no moving fingers.
 import * as THREE from '../../vendor/three.module.js';
-import * as AV from '../avatar.js?v=65';
-import { sfx, music } from '../audio.js?v=65';
-import { score } from '../score.js?v=65';
-import { PB, propMaterial } from '../props.js?v=65';
-import { P as PL } from './bar_plan.js?v=65';
-import { CROWD, clamp, lerp, ease, wrapPi, LIMB, poseOf, handQuat, dye, plaid, vestGeo, vestCloth, capGeo } from './bar_crowd.js?v=65';
+import * as AV from '../avatar.js?v=66';
+import { sfx, music } from '../audio.js?v=66';
+import { score } from '../score.js?v=66';
+import { PB, propMaterial } from '../props.js?v=66';
+import { P as PL } from './bar_plan.js?v=66';
+import { CROWD, clamp, lerp, ease, wrapPi, LIMB, poseOf, handQuat, dye, plaid, vestGeo, vestCloth, capGeo } from './bar_crowd.js?v=66';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, M4 = THREE.Matrix4, PI = Math.PI, HP = PI / 2, TAU = PI * 2, RIG = AV.RIG, X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1);
 const R = Math.random, SY = PL.stage.y, t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3(), q1 = new Q(), q2 = new Q(), q3 = new Q(), m1 = new M4();
 

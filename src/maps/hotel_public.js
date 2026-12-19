@@ -3,10 +3,10 @@
 // and its kitchen, the business centre), the third (the ballroom, the meeting rooms), the fourth (the pool, the
 // gym, the spa and its sauna), the Presidential Suite that is the whole of the twentieth, and the roof.
 import * as THREE from '../../vendor/three.module.js';
-import * as F from './hotel_furn.js?v=65';
-import * as TX from './hotel_tex.js?v=65';
-import { Fr, guestRoom } from './hotel_rooms.js?v=65';
-import { XI, ZI, extWall, winsAlong, core, folk, who } from './hotel_floors.js?v=65';
+import * as F from './hotel_furn.js?v=66';
+import * as TX from './hotel_tex.js?v=66';
+import { Fr, guestRoom } from './hotel_rooms.js?v=66';
+import { XI, ZI, extWall, winsAlong, core, folk, who } from './hotel_floors.js?v=66';
 const PI = Math.PI, HP = PI / 2, TAU = PI * 2;
 TX.tiles('h_pooltile', 0x5ab8d0, 0xe0f0f0, 8, 0.5); TX.tiles('h_deck', 0xd8d0c0, 0xa8a090, 3, 0.9); TX.tiles('h_kitchen', 0x8a3a2a, 0x5a5048, 4, 0.8); TX.tiles('h_white', 0xf4f4f0, 0xd0d0cc, 6, 0.5);
 TX.paint('h_facade', 0x8a8478); TX.walnut('h_cedar', 0xb8784a); TX.marble('h_lobbyfloor', 0xf0ece4, 0x9a8a70, 2.4); TX.stripes('h_ballroom', 0xe8dcc0, 0xf2e8d0, 0xc8a050, 6);

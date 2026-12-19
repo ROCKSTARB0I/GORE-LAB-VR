@@ -4,8 +4,8 @@
 // Everything static goes into the map kit's baked buckets; the few extra meshes (sky, chain-link,
 // signs, fireflies) are one draw call each and are lit from the kit's bake after k.finish().
 import * as THREE from '../../vendor/three.module.js';
-import { noise2, fbm, rng } from '../props.js?v=65';
-import { leafSpec } from '../doors.js?v=65';
+import { noise2, fbm, rng } from '../props.js?v=66';
+import { leafSpec } from '../doors.js?v=66';
 
 export const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 export const arr = (k, n, a, b) => Array.from({ length: n }, () => k.rand(a, b));

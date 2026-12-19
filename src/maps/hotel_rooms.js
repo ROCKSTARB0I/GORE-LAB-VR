@@ -2,8 +2,8 @@
 // wall at z = D, x across; the frame turns and places it on the floor. What's in a room comes from its number
 // (seeded): one king or two queens, which side the bathroom is, the headboard, the bedding, whether someone's
 // staying (a suitcase open on the rack, the bed slept in, a tray outside) or it's just been made up.
-import * as F from './hotel_furn.js?v=65';
-import { art, roomPlate } from './hotel_tex.js?v=65';
+import * as F from './hotel_furn.js?v=66';
+import { art, roomPlate } from './hotel_tex.js?v=66';
 const PI = Math.PI, HP = PI / 2;
 export const rnd = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 

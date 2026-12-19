@@ -8,7 +8,7 @@
 //   const rf = new RainFX({ group, roofs, E, F0, terr, lights, puddles, edges, pours });
 //   rf.update(dt, { head, flash, pix });    wetMaterials(group)  (once the map kit has made them)
 import * as THREE from '../../vendor/three.module.js';
-import { rng } from '../props.js?v=65';
+import { rng } from '../props.js?v=66';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const NL = 12;   // lights the rain and the wet ground see at once (the nearest/brightest)

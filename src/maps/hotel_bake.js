@@ -2,7 +2,7 @@
 // milliseconds a frame, so the headset never stops for it. The same sums as mapkit.js in the same order (that
 // file stays as it is): the shadows, the dark corners, the grime, the lit-up loose props.
 import * as THREE from '../../vendor/three.module.js';
-import { propParts } from '../props.js?v=65';
+import { propParts } from '../props.js?v=66';
 const _c = new THREE.Color();
 
 function* bake(k) {
