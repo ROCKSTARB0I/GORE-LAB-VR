@@ -154,6 +154,7 @@ export const sfx = {
       patter(Math.round(6 + 12 * v), 0.2, 0.9);
     } else if (kind === 'tear') { play('rip', pos, 0.3 + 0.5 * v, 0.72, 0.12); hiss(pos, 0.2, 0.12 * v, 700, 'bandpass', 1900, 0, 1.6); }
     else if (kind === 'slap') { play('squish', pos, 0.10 + 0.25 * v, r(1.15, 1.5)); hiss(pos, 0.03, 0.16 * v, 800, 'lowpass', 160, 0, 0.8); }
+    else if (kind === 'neck') { play('neck', pos, 0.75 + 0.35 * v, 1, 0.06); patter(3, 0.25, 0.3); }   // [v70] a neck wrung
     else if (kind === 'drip') { const f = r(520, 1150); metal(pos, [[f, 0.035, 0.5], [f * 1.5, 0.02, 0.25]], 0.05 + 0.06 * v); hiss(pos, 0.010, 0.05 * v, 2400, 'bandpass', 1200, 0, 2); }
   },
   squish(pos) { play('squish', pos, 0.8); },

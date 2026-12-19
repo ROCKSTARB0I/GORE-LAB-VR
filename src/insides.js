@@ -1094,7 +1094,7 @@ export const stumpGeos = [
   stumpShape([[-0.27, 0, 0.19, 1.28], [0.29, 0.06, 0.16, 1.2]]),
   stumpShape([[0, -0.18, 0.2, 1.12]]),
 ];
-export const rawEnds = [stumpShape([[0.04, 0, 0.27, 0.62]], true), stumpShape([[-0.29, 0, 0.19, 0.66], [0.31, 0.06, 0.16, 0.40]], true), null, stumpShape([], true)];   // (3: at the joint, the ball of it comes with the rag)
+export const rawEnds = [stumpShape([[0.04, 0, 0.27, 0.62]], true), stumpShape([[-0.29, 0, 0.19, 0.66], [0.31, 0.06, 0.16, 0.40]], true), stumpShape([[0, -0.3, 0.2, 0.5]], true), stumpShape([], true)];   // (2: [v70] a neck: the spine at the back of it)   // (3: at the joint, the ball of it comes with the rag)
 
 // a ragged lump of meat
 export const chunkGeo = sculpt(v => {

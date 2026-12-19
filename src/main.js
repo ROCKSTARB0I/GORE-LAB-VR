@@ -663,7 +663,7 @@ function fullReset() {
   spawnFolk();
   MAPS[S.map]?.herd?.reset();
   P.hp = 100;
-  P.y = 0; P.vy = 0; P.vx = 0; P.vz = 0; P.onGround = true; world._gridOf = null;   // feet on the floor, not on whatever you were standing on before
+  P.y = MAPS[S.map]?.startY ?? 0; P.vy = 0; P.vx = 0; P.vz = 0; P.onGround = true; world._gridOf = null;   // feet on the floor, not on whatever you were standing on before   // [v70] (or the raised floor a map starts you on)
   // in multiplayer everyone starts on their own spot instead of inside each other
   const slot = net.on ? net.color : 0, r = tv.set(Math.cos(START.yaw), 0, -Math.sin(START.yaw)), back = tv2.set(Math.sin(START.yaw), 0, Math.cos(START.yaw));
   rig.position.set(START.x, (inVR ? 0 : S.height) + P.y, START.z).addScaledVector(r, net.on ? (slot % 4 - 1.5) * 1.1 : 0).addScaledVector(back, net.on ? Math.floor(slot / 4) * 1.1 : 0);
@@ -692,6 +692,9 @@ const KIT_MAPS = ['basement', 'camp', 'city', 'alley', 'club', 'lab', 'warehouse
 KIT_MAPS.push('manor');   // MANOR (the storm manor: delete this line to ship without it)
 KIT_MAPS.push('bar');   // [bar] (the roadhouse: delete this line to ship without it)
 KIT_MAPS.push('hotel');   // [hotel] (delete this line to ship without it)
+KIT_MAPS.push('hospital');   // [v70] Mercy General (delete this line to ship without it)
+KIT_MAPS.push('subway');   // [v70] the subway station (delete this line to ship without it)
+KIT_MAPS.push('meatplant');   // [v70] the meat packing plant (delete this line to ship without it)
 const items = new Items(world, setItemTransform);
 // real doors, hinged, shut until something opens them (doors.js)
 const doors = new Doors();

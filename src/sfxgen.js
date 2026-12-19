@@ -138,6 +138,59 @@ function casing(d, r, at) {
 // slide / pump / bolt friction: a short scrape
 function scrape(d, r, at, len, f, gain) { noise(d, r, { at, attack: len * 0.3, decay: len * 0.5, gain, type: 'bp', f0: f, q: 2.2, len }); }
 
+// ---- [v70] the wet and the bone, made the way the real thing makes its sound
+// Liquid is bubbles: every one that forms or bursts rings at a pitch set by its size and climbs as it
+// closes (van den Doel). Hundreds of them close together are what a squelch, a gush or a splat is.
+function bubbles(d, r, o) {
+  const { at = 0, n = 20, over = 0.1, fmin = 300, fmax = 2500, gain = 0.3, rise = 0.1, shape = 2, fade = 0.6 } = o;
+  for (let k = 0; k < n; k++) {
+    const u = r(), t0 = at + over * Math.pow(u, shape), f0 = fmin * Math.pow(fmax / fmin, r());
+    const dd = 0.043 * f0 + 0.0014 * Math.pow(f0, 1.5), s0 = Math.floor(t0 * SR), len = Math.min(d.length - s0, Math.floor(Math.min(6 / dd, 0.2) * SR));
+    const a = gain * (0.25 + 0.75 * r() * r()) * (1 - fade * u) * Math.sqrt(600 / f0);
+    let ph = 0;
+    for (let i = 0; i < len; i++) { const t = i / SR; ph += 2 * Math.PI * f0 * (1 + rise * dd * t) / SR; d[s0 + i] += Math.sin(ph) * Math.exp(-dd * t) * a * Math.min(1, i / 8); }
+  }
+}
+// Stick-slip: tissue dragging over tissue, gristle and cartilage creaking as they're twisted. A train of tiny
+// jerks, ragged in time, that speeds up as it's forced, rung through the body's own resonances.
+function creak(d, r, o) {
+  const { at = 0, len = 0.15, f0 = 60, f1 = 220, gain = 0.4, res = [900, 1700, 2600], q = 5, jit = 0.35, wet = 0 } = o;
+  const s0 = Math.floor(at * SR), n = Math.min(d.length - s0, Math.floor(len * SR)), x = new Float32Array(n);
+  for (let t = 0; t < len;) { const k = t / len, i = Math.floor(t * SR); if (i >= n) break; x[i] = (0.4 + 0.6 * r()) * (r() < 0.5 ? 1 : -1); t += (1 + (r() * 2 - 1) * jit) / (f0 + (f1 - f0) * k * k); }
+  const fs = res.map(f => new Biquad('bp', f * (0.9 + r() * 0.2), q)), lp = new Biquad('lp', 700);
+  for (let i = 0; i < n; i++) { const t = i / n, env = Math.min(1, t * 5) * Math.min(1, (1 - t) * 8); let y = 0; for (const f of fs) y += f.run(x[i]); y += lp.run(x[i]) * 0.6; d[s0 + i] += y * env * gain; }
+  if (wet) bubbles(d, r, { at, n: Math.round(len * 160 * wet), over: len, shape: 1, fmin: 500, fmax: 3200, gain: 0.12 * wet, fade: 0 });
+}
+// A bone giving way: the crack itself (broadband, a fraction of a millisecond), the bone ringing for an
+// instant like a dry stick, then the fibres going one after another, and the meat round it taking the jolt.
+function bone(d, r, o) {
+  const { at = 0, gain = 1, size = 1, fibres = 12, spread = 0.05 } = o;
+  crack(d, r, { at, gain: 0.8 * gain, width: 0.00018 * size });
+  noise(d, r, { at, decay: 0.0025, gain: 0.9 * gain, type: 'hp', f0: 1800 });
+  const s0 = Math.floor(at * SR);
+  for (const [f, dc, g] of [[780, 0.03, 0.5], [1450, 0.02, 0.45], [2350, 0.014, 0.35], [3600, 0.009, 0.25]]) {
+    const fr = f / size * (0.88 + r() * 0.24), n = Math.min(d.length - s0, Math.floor(dc * 6 * SR)), ph = r() * 6.28;
+    for (let i = 0; i < n; i++) d[s0 + i] += Math.sin(ph + 2 * Math.PI * fr * i / SR) * Math.exp(-i / SR / dc) * g * gain;
+  }
+  for (let i = 0; i < fibres; i++) { const k = r(); noise(d, r, { at: at + 0.002 + spread * k * k, decay: 0.0006 + r() * 0.0018, gain: (0.25 + r() * 0.6) * gain * (1 - 0.6 * k), type: 'bp', q: 1.6, f0: 1400 + r() * 4200 }); }
+  tone(d, r, { at, f0: 170 / size, f1: 70 / size, decay: 0.045, gain: 0.75 * gain });
+  noise(d, r, { at: at + 0.004, decay: 0.05, gain: 0.35 * gain, f0: 900, f1: 260, am: 0.7, amRate: 50 });
+}
+// meat taking a hit: the slap of skin, the thump of the mass behind it
+function meat(d, r, o) {
+  const { at = 0, gain = 1, low = 1 } = o;
+  noise(d, r, { at, decay: 0.004, gain: 0.8 * gain, type: 'hp', f0: 1100 });
+  noise(d, r, { at, decay: 0.018, gain: 0.55 * gain, type: 'bp', q: 1.1, f0: 1300 + r() * 600 });
+  tone(d, r, { at, f0: 125 * low, f1: 52 * low, decay: 0.06, gain: 0.9 * gain });
+}
+// thick stuff moving: a low suck with gloops in it
+function gloop(d, r, o) {
+  const { at = 0, len = 0.2, gain = 0.5, n = 5 } = o;
+  noise(d, r, { at, attack: len * 0.15, decay: len * 0.4, gain: 0.5 * gain, f0: 700, f1: 180, am: 0.92, amRate: 28 + r() * 20, len });
+  for (let i = 0; i < n; i++) tone(d, r, { at: at + r() * len * 0.8, f0: 260 + r() * 240, f1: 110 + r() * 60, decay: 0.018 + r() * 0.02, gain: gain * (0.3 + r() * 0.4) });
+  bubbles(d, r, { at, n: n * 6, over: len, shape: 1.3, fmin: 180, fmax: 900, gain: 0.35 * gain, rise: -0.05 });
+}
+
 // ---------------------------------------------------------------- recipes
 // each returns a filled Float32Array
 const RECIPES = {
@@ -365,12 +418,13 @@ const RECIPES = {
   },
 
   // ---- impacts
-  flesh: r => {   // a bullet going into a body
-    const d = new Float32Array(SR * 0.3);
-    tone(d, r, { f0: 115, f1: 55, decay: 0.03, gain: 0.8 });
-    noise(d, r, { decay: 0.028, gain: 0.8, f0: 1600, f1: 400 });
-    noise(d, r, { at: 0.004, decay: 0.07, gain: 0.45, type: 'bp', q: 1.4, f0: 900 + r() * 400, am: 0.8, amRate: 70 });
-    return finish(d, 1.5, 0.8);
+  flesh: r => {   // a bullet going into a body: the hit, then the wet burst out of it
+    const d = new Float32Array(SR * 0.35);
+    meat(d, r, { gain: 0.9, low: 0.9 });
+    noise(d, r, { decay: 0.02, gain: 0.6, f0: 2200, f1: 500 });
+    bubbles(d, r, { at: 0.002, n: 70, over: 0.07, fmin: 700, fmax: 4500, gain: 0.5, shape: 2.4 });
+    gloop(d, r, { at: 0.01, len: 0.12, gain: 0.35, n: 3 });
+    return finish(d, 1.7, 0.85);
   },
   wall: r => {     // concrete / plaster
     const d = new Float32Array(SR * 0.25);
@@ -416,36 +470,38 @@ const RECIPES = {
     return finish(d, 2, 0.9);
   },
   punchCrunch: r => { // a hard one: cartilage and bone giving way
-    const d = new Float32Array(SR * 0.35);
-    noise(d, r, { decay: 0.006, gain: 1, type: 'hp', f0: 1200 });
-    tone(d, r, { f0: 130, f1: 55, decay: 0.07, gain: 1 });
-    noise(d, r, { decay: 0.05, gain: 0.5, f0: 900, f1: 250 });
-    for (let i = 0; i < 5; i++) noise(d, r, { at: 0.004 + r() * 0.03, decay: 0.002, gain: 0.35 + r() * 0.3, type: 'bp', q: 2, f0: 2500 + r() * 2000 });
+    const d = new Float32Array(SR * 0.4);
+    meat(d, r, { gain: 1 });
+    bone(d, r, { at: 0.003, gain: 0.7, size: 0.8, fibres: 10, spread: 0.035 });
+    bubbles(d, r, { at: 0.01, n: 25, over: 0.08, fmin: 600, fmax: 3000, gain: 0.22 });
     return finish(d, 2.4, 0.95);
   },
-  rip: r => {      // skin coming away: a wet, stretchy tearing
-    const d = new Float32Array(SR * 0.22);
-    noise(d, r, { attack: 0.012, decay: 0.08, gain: 0.8, type: 'bp', q: 1.1, f0: 2100 + r() * 700, f1: 1100, am: 0.95, amRate: 95 + r() * 60 });
-    noise(d, r, { attack: 0.01, decay: 0.09, gain: 0.55, f0: 750, f1: 280, am: 0.9, amRate: 46 });
-    for (let i = 0; i < 4; i++) noise(d, r, { at: r() * 0.12, decay: 0.0025, gain: 0.3 + r() * 0.4, type: 'hp', f0: 2600 });
-    return finish(d, 1.8, 0.75);
+  rip: r => {      // skin coming away: it stretches, creaks, and tears wet
+    const d = new Float32Array(SR * 0.32);
+    creak(d, r, { len: 0.11, f0: 90, f1: 420, gain: 0.5, res: [1100, 2300, 3400], q: 3, wet: 1 });
+    noise(d, r, { at: 0.06, attack: 0.008, decay: 0.07, gain: 0.7, type: 'bp', q: 1, f0: 2400 + r() * 600, f1: 1000, am: 0.95, amRate: 110 + r() * 60 });
+    for (let i = 0; i < 7; i++) noise(d, r, { at: 0.06 + r() * 0.12, decay: 0.0012 + r() * 0.002, gain: 0.3 + r() * 0.4, type: 'bp', q: 1.5, f0: 2000 + r() * 3000 });
+    bubbles(d, r, { at: 0.07, n: 45, over: 0.16, fmin: 800, fmax: 4000, gain: 0.3, shape: 1.6 });
+    gloop(d, r, { at: 0.09, len: 0.14, gain: 0.3, n: 3 });
+    return finish(d, 1.8, 0.8);
   },
-  wrench: r => {   // a limb or a head torn off: gristle popping, meat tearing, then it gives
-    const d = new Float32Array(SR * 0.75);
-    for (let i = 0; i < 12; i++) noise(d, r, { at: 0.01 + r() * 0.26, decay: 0.002 + r() * 0.005, gain: 0.35 + r() * 0.55, type: 'bp', q: 2.2, f0: 900 + r() * 2400 });
-    noise(d, r, { attack: 0.05, decay: 0.16, gain: 0.9, type: 'bp', q: 0.9, f0: 1900, f1: 650, am: 0.95, amRate: 70 });
-    noise(d, r, { at: 0.1, attack: 0.03, decay: 0.2, gain: 0.8, f0: 900, f1: 220, am: 0.9, amRate: 34 });
-    tone(d, r, { at: 0.2, f0: 120, f1: 48, decay: 0.11, gain: 0.9 });
-    noise(d, r, { at: 0.22, decay: 0.16, gain: 0.6, f0: 1300, f1: 300, am: 0.85, amRate: 42 });
-    return finish(d, 2.3, 0.95);
+  wrench: r => {   // a limb or a head torn off: the joint creaks round, pops, the meat tears, then it gives
+    const d = new Float32Array(SR * 0.85);
+    creak(d, r, { len: 0.22, f0: 40, f1: 260, gain: 0.55, res: [700, 1400, 2200], q: 4, wet: 0.6 });
+    for (let i = 0; i < 3; i++) bone(d, r, { at: 0.18 + i * (0.025 + r() * 0.03), gain: 0.55 + r() * 0.3, size: 1.1, fibres: 6, spread: 0.02 });
+    noise(d, r, { at: 0.2, attack: 0.02, decay: 0.14, gain: 0.8, type: 'bp', q: 0.9, f0: 1900, f1: 650, am: 0.95, amRate: 80 });
+    bubbles(d, r, { at: 0.22, n: 110, over: 0.35, fmin: 300, fmax: 3500, gain: 0.45, shape: 1.8 });
+    gloop(d, r, { at: 0.26, len: 0.3, gain: 0.55, n: 6 });
+    tone(d, r, { at: 0.3, f0: 110, f1: 45, decay: 0.1, gain: 0.7 });
+    return finish(d, 2.2, 0.95);
   },
-  snap: r => {     // a bone breaking: a sharp crack, splinters, and a thump in the meat
-    const d = new Float32Array(SR * 0.4);
-    noise(d, r, { decay: 0.004, gain: 1, type: 'hp', f0: 1500 + r() * 900 });
-    noise(d, r, { decay: 0.022, gain: 0.8, type: 'bp', q: 3, f0: 950 + r() * 500, f1: 420 });
-    for (let i = 0; i < 9; i++) noise(d, r, { at: 0.006 + r() * 0.07, decay: 0.0015 + r() * 0.003, gain: 0.25 + r() * 0.45, type: 'bp', q: 2.5, f0: 1700 + r() * 2600 });
-    tone(d, r, { f0: 150, f1: 65, decay: 0.05, gain: 0.7 });
-    noise(d, r, { at: 0.02, decay: 0.09, gain: 0.35, f0: 900, f1: 300, am: 0.8, amRate: 48 });
+  snap: r => {     // a bone breaking: the crack, the fibres going, the meat round it taking the jolt
+    const d = new Float32Array(SR * 0.45);
+    const two = r() < 0.4;   // sometimes it goes in two stages
+    bone(d, r, { gain: 1, size: 0.9 + r() * 0.3, fibres: 12 + Math.floor(r() * 8), spread: 0.06 });
+    if (two) bone(d, r, { at: 0.03 + r() * 0.04, gain: 0.5, size: 1.2, fibres: 6, spread: 0.03 });
+    bubbles(d, r, { at: 0.01, n: 30, over: 0.12, fmin: 400, fmax: 2600, gain: 0.18 });
+    gloop(d, r, { at: 0.02, len: 0.1, gain: 0.25, n: 2 });
     return finish(d, 2.6, 0.95);
   },
   hammer: r => {   // steel on skull: a hard, dull knock with a little ring to it
@@ -457,11 +513,13 @@ const RECIPES = {
     noise(d, r, { at: 0.008, decay: 0.05, gain: 0.4, f0: 1100, f1: 300, am: 0.8, amRate: 55 });
     return finish(d, 2.4, 0.95);
   },
-  sawFlesh: r => { // teeth tearing through meat
-    const d = new Float32Array(SR * 0.24);
-    noise(d, r, { attack: 0.03, decay: 0.09, gain: 0.8, type: 'bp', q: 0.8, f0: 1300 + r() * 300, f1: 700, am: 0.85, amRate: 62 + r() * 20 });
-    noise(d, r, { attack: 0.02, decay: 0.10, gain: 0.6, f0: 520, f1: 260, am: 0.9, amRate: 38 });
-    return finish(d, 1.6, 0.7);
+  sawFlesh: r => { // teeth chewing through meat: wet, ragged
+    const d = new Float32Array(SR * 0.26);
+    noise(d, r, { attack: 0.03, decay: 0.09, gain: 0.7, type: 'bp', q: 0.8, f0: 1300 + r() * 300, f1: 700, am: 0.9, amRate: 62 + r() * 20 });
+    creak(d, r, { len: 0.2, f0: 120, f1: 160, gain: 0.35, res: [900, 1800], q: 2.5, jit: 0.5 });
+    bubbles(d, r, { n: 50, over: 0.22, shape: 1, fmin: 500, fmax: 3200, gain: 0.3, fade: 0.2 });
+    gloop(d, r, { at: 0.02, len: 0.18, gain: 0.3, n: 3 });
+    return finish(d, 1.6, 0.72);
   },
   sawBone: r => {  // ...and grating through bone
     const d = new Float32Array(SR * 0.24);
@@ -471,38 +529,54 @@ const RECIPES = {
     return finish(d, 1.9, 0.8);
   },
   bash: r => {     // bat, sledge or axe-back into a body
-    const d = new Float32Array(SR * 0.35);
-    noise(d, r, { decay: 0.05, gain: 0.6, type: 'bp', q: 6, f0: 650 + r() * 150 });   // the wood knocks
-    noise(d, r, { decay: 0.03, gain: 0.3, type: 'bp', q: 5, f0: 1300 + r() * 200 });
-    tone(d, r, { f0: 95, f1: 42, decay: 0.08, gain: 1 });
-    noise(d, r, { decay: 0.05, gain: 0.5, f0: 800, f1: 220 });
+    const d = new Float32Array(SR * 0.38);
+    noise(d, r, { decay: 0.05, gain: 0.55, type: 'bp', q: 6, f0: 650 + r() * 150 });   // the wood knocks
+    noise(d, r, { decay: 0.03, gain: 0.28, type: 'bp', q: 5, f0: 1300 + r() * 200 });
+    meat(d, r, { gain: 1, low: 0.78 });
+    noise(d, r, { decay: 0.05, gain: 0.45, f0: 800, f1: 220 });
+    bubbles(d, r, { at: 0.004, n: 20, over: 0.06, fmin: 500, fmax: 2500, gain: 0.15 });
     return finish(d, 2.2, 0.95);
   },
-  cut: r => {      // a blade opening flesh
-    const d = new Float32Array(SR * 0.35);
-    noise(d, r, { decay: 0.05, gain: 0.6, type: 'bp', q: 1.2, f0: 3800, f1: 1200, ftau: 0.03 });
-    noise(d, r, { at: 0.01, decay: 0.1, gain: 0.55, f0: 1500, f1: 400, am: 0.85, amRate: 60 });
-    tone(d, r, { f0: 160, f1: 80, decay: 0.03, gain: 0.35 });
+  cut: r => {      // a blade opening flesh: the edge goes in, the meat parts wet behind it
+    const d = new Float32Array(SR * 0.36);
+    noise(d, r, { decay: 0.045, gain: 0.55, type: 'bp', q: 1.2, f0: 3800, f1: 1200, ftau: 0.03 });
+    meat(d, r, { gain: 0.45, low: 1.2 });
+    bubbles(d, r, { at: 0.005, n: 60, over: 0.12, fmin: 900, fmax: 5000, gain: 0.35, shape: 1.6 });
+    gloop(d, r, { at: 0.02, len: 0.14, gain: 0.3, n: 2 });
     return finish(d, 1.6, 0.85);
   },
-  stab: r => {
-    const d = new Float32Array(SR * 0.4);
-    noise(d, r, { attack: 0.01, decay: 0.15, gain: 0.7, f0: 900, f1: 300, am: 0.8, amRate: 45 });
-    tone(d, r, { f0: 125, f1: 60, decay: 0.06, gain: 0.55 });
-    noise(d, r, { at: 0.02, decay: 0.09, gain: 0.35, type: 'bp', q: 2, f0: 620, f1: 300 });
-    return finish(d, 1.6, 0.85);
+  stab: r => {     // in: the skin gives with a pop, the blade sinks through and sucks
+    const d = new Float32Array(SR * 0.45);
+    meat(d, r, { gain: 0.6, low: 1.1 });
+    noise(d, r, { at: 0.004, decay: 0.006, gain: 0.5, type: 'bp', q: 2, f0: 1800 });   // the skin going
+    gloop(d, r, { at: 0.01, len: 0.25, gain: 0.7, n: 5 });
+    bubbles(d, r, { at: 0.01, n: 40, over: 0.18, fmin: 300, fmax: 2200, gain: 0.3, shape: 1.4 });
+    return finish(d, 1.7, 0.88);
   },
-  squish: r => {
-    const d = new Float32Array(SR * 0.35);
-    noise(d, r, { attack: 0.005, decay: 0.13, gain: 0.8, f0: 1300, f1: 300, am: 0.9, amRate: 40 + r() * 30 });
-    tone(d, r, { f0: 140, f1: 60, decay: 0.05, gain: 0.3 });
-    return finish(d, 1.5, 0.8);
-  },
-  splat: r => {
+  neck: r => {     // [v70] a neck wrung: the cartilage grinds round, the vertebrae go one, two, three, and it's loose
     const d = new Float32Array(SR * 0.7);
-    noise(d, r, { decay: 0.22, gain: 1, f0: 2200, f1: 220, am: 0.7, amRate: 35 });
-    tone(d, r, { f0: 95, f1: 40, decay: 0.14, gain: 0.6 });
-    for (let i = 0; i < 4; i++) noise(d, r, { at: 0.2 + r() * 0.4, decay: 0.012, gain: 0.08 + r() * 0.08, type: 'bp', q: 3, f0: 1200 + r() * 900 });   // drips
+    creak(d, r, { len: 0.2, f0: 35, f1: 190, gain: 0.6, res: [600, 1250, 2100], q: 5, wet: 0.4 });
+    let t = 0.17;
+    for (let i = 0; i < 3; i++) { bone(d, r, { at: t, gain: i === 1 ? 1 : 0.55 + r() * 0.25, size: 0.85 + r() * 0.3, fibres: 8, spread: 0.025 }); t += 0.03 + r() * 0.035; }
+    creak(d, r, { at: t, len: 0.12, f0: 70, f1: 30, gain: 0.3, res: [500, 1100], q: 4 });   // the grind of it hanging loose
+    bubbles(d, r, { at: 0.2, n: 30, over: 0.2, fmin: 300, fmax: 1800, gain: 0.15 });
+    tone(d, r, { at: 0.2, f0: 120, f1: 50, decay: 0.08, gain: 0.6 });
+    return finish(d, 2.4, 0.95);
+  },
+  squish: r => {   // soft meat squashed: a thick suck and a crowd of bubbles
+    const d = new Float32Array(SR * 0.4);
+    gloop(d, r, { len: 0.22, gain: 0.8, n: 6 });
+    bubbles(d, r, { n: 90, over: 0.18, fmin: 350, fmax: 3200, gain: 0.45, shape: 1.5 });
+    tone(d, r, { f0: 140, f1: 60, decay: 0.05, gain: 0.3 });
+    return finish(d, 1.6, 0.85);
+  },
+  splat: r => {    // a lot of it hitting at once, then the patter of it coming down
+    const d = new Float32Array(SR * 0.75);
+    meat(d, r, { gain: 0.8, low: 0.75 });
+    noise(d, r, { decay: 0.12, gain: 0.6, f0: 2400, f1: 300, am: 0.7, amRate: 40 });
+    bubbles(d, r, { n: 160, over: 0.12, fmin: 500, fmax: 5000, gain: 0.55, shape: 2.2 });
+    gloop(d, r, { at: 0.01, len: 0.2, gain: 0.5, n: 4 });
+    bubbles(d, r, { at: 0.15, n: 40, over: 0.5, fmin: 1200, fmax: 4200, gain: 0.2, shape: 1.5, fade: 0.8 });   // drips
     return finish(d, 1.8, 0.95);
   },
   bodyfall: r => {
@@ -578,7 +652,7 @@ const LOOPS = {
   },
 };
 
-const VARIANTS = { minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, snap: 5, rip: 6, wrench: 4, hammer: 4, sawFlesh: 5, sawBone: 5, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
+const VARIANTS = { neck: 4, minigun: 4, flesh: 5, wall: 5, punchBody: 4, punchFace: 4, punchCrunch: 3, bash: 4, snap: 5, rip: 6, wrench: 4, hammer: 4, sawFlesh: 5, sawBone: 5, cut: 4, stab: 3, squish: 4, splat: 3, bodyfall: 4 };
 const cache = {}, asked = new Set();
 // [gore2] every take is made from its name and number alone, so it's the same wherever it's made: normally on another thread (this
 // same file), started while the game loads. A sound that's needed before it has come gets one take made here, not all of them.
@@ -610,6 +684,6 @@ export function buffers(ac, name) {
   return cache[name];
 }
 // get everything made in the background: what a fight needs first. The guns and bangs in here aren't asked for: those come from gunfx.js now
-const FIRST = ['flesh', 'splat', 'squish', 'snap', 'punchBody', 'punchFace', 'punchCrunch', 'bodyfall', 'rip', 'wall', 'metalHit', 'ricochet', 'hurt', 'bash', 'cut', 'stab'];
+const FIRST = ['flesh', 'splat', 'squish', 'snap', 'neck', 'punchBody', 'punchFace', 'punchCrunch', 'bodyfall', 'rip', 'wall', 'metalHit', 'ricochet', 'hurt', 'bash', 'cut', 'stab'];
 const OLD = new Set(['pistol', 'explosion', 'handcannon', 'sniper', 'rocket', 'sawnoff', 'lever', 'magnum', 'shotgun', 'service', 'launcher', 'revolver', 'rifle', 'snub', 'pocket', 'smg', 'mpistol', 'minigun']);
 export function warm(ac) { for (const n of new Set([...FIRST, ...Object.keys(RECIPES), ...Object.keys(LOOPS)])) if (!OLD.has(n) && (RECIPES[n] || LOOPS[n])) ask(ac, n); }

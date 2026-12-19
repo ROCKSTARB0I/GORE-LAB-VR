@@ -272,6 +272,9 @@ function shapedTorso(y0 = -0.3, y1 = 0.3, x0 = -1, x1 = 1, sx = 0, sy = 0, wf = 
   return g;
 }
 const realTorsoGeo = shapedTorso();
+// [v70] points round the trunk's surface (its own space), for keeping it out of the floor
+const TORSO_HULL = []; for (const u of [0.08, 0.25, 0.42, 0.6, 0.78]) { const y = -0.3 + 0.6 * u, a = torsoHalfW(y), b = torsoHalfD(y); for (let i = 0; i < 14; i++) { const th = i / 14 * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th); TORSO_HULL.push([a * Math.sign(c) * Math.abs(c) ** 0.625, y, b * Math.sign(sn) * Math.abs(sn) ** 0.625]); } }
+const FLOOR_LIFT = new Float32Array(7);
 // A bare, muscled trunk for the street fighters: pecs, abs, obliques, the spine groove and
 // shoulder blades shaded into a picture that wraps the torso (u: round from the right side,
 // front at 0.25, left 0.5, back 0.75; v: hips at the bottom, collar at the top).
@@ -2427,7 +2430,7 @@ export class Dummy {
   // Wrung like a chicken's. dir: which way the head goes round.
   snapNeck(dir = 1) {
     if (this.neckSnapped || this.headGone || this.bone.head.severed || this.headL || this.skeleton || this.boss) return false;
-    this.neckSnapped = dir; this.onSnap?.(this.p.neck.pos);
+    this.neckSnapped = dir; if (this.fx.sound) this.fx.sound('neck', this.p.neck.pos, 1); else this.onSnap?.(this.p.neck.pos);   // [v70] its own sound: grind, pop pop pop
     this.vit.legsDead = this.vit.armsDead = true;
     if (this.alive) { this.hp = 0; this.die(); }
     return true;
@@ -3761,7 +3764,7 @@ export class Dummy {
     const on = this.stumps.find(st => st.p === this.p.neck);
     if (on && !this.split) {
       const rag = new THREE.Group(), tube = new THREE.Mesh(neckRag(0.077, this.skin), tornMat);
-      rag.scale.setScalar(1 / on.mesh.scale.x * this.s); rag.position.y = 0.45; rag.add(tube);
+      rag.scale.setScalar(1 / on.mesh.scale.x * this.s); rag.position.y = 0.45; if (!on.mesh.userData.neckRag) rag.add(tube);   // [v70] (the cut neck has its torn skin already)
       if (!this.jawless && Math.random() < 0.6) {
         const jaw = new THREE.Group(), tongue = new THREE.Mesh(tongueGeo, tongueMat); tongue.position.set(0.004, 0.004, 0.030); tongue.rotation.set(-0.5, 0, (Math.random() - 0.5) * 0.8);
         jaw.add(new THREE.Mesh(jawGeo, rawBoneMat), new THREE.Mesh(lowerTeethGeo, toothMat), new THREE.Mesh(jawMeatGeo, coreMat), tongue);
@@ -3782,8 +3785,9 @@ export class Dummy {
   }
   // cover: what was round it there (the colour of its cloth, or null for bare skin)
   addStump(p, r, look, from, cover = null, joint = false) {
-    const raw = look < 2 && this.fx.blood > 0, mesh = new THREE.Mesh(raw ? rawEnds[joint ? 3 : look] : stumpGeos[look], stumpMats[look]);
+    const raw = this.fx.blood > 0, mesh = new THREE.Mesh(raw ? rawEnds[joint ? 3 : look] : stumpGeos[look], stumpMats[look]);
     mesh.scale.setScalar(r);
+    if (raw && look === 2) { const rag = new THREE.Mesh(neckRag(0.077, this.skin), tornMat); rag.scale.setScalar(this.s / r); rag.position.y = 0.45; mesh.add(rag); mesh.userData.neckRag = true; this.group.add(mesh); this.fx.share(mesh); this.stumps.push({ p, mesh, from }); return; }   // [v70] a neck cut through: torn skin round it, the spine showing, not a ball
     if (raw) { const rag = new THREE.Mesh(limbRag(cover !== null, joint), ragMat); rag.userData.tint = ragTint(this.skin, cover); rag.rotation.y = Math.random() * 6.28; mesh.add(rag); this.fx.share(rag); }   // [gore2] torn skin round it
     this.group.add(mesh); this.fx.share(mesh); this.stumps.push({ p, mesh, from });
   }
@@ -3803,6 +3807,24 @@ export class Dummy {
     return bs <= 1 ? { s: bs, bone: best } : null;
   }
 
+  // [v70] The trunk is wider than the points it's simulated with, so lying on its front or side its edge
+  // sank into the floor and you saw the floorboards through the ribs. Check points round the trunk's
+  // real shape; any under the floor lift the body back up, nearest first, with no bounce in it.
+  _floorTorso() {
+    const P = this.p, T = this.torsoMesh, W = this.world;
+    let low = Infinity; for (const k of TORSO) low = Math.min(low, P[k].pos.y);
+    if (low > 0.45 * this.s + (this._floorY ?? 0)) return;
+    T.updateMatrix();
+    const lift = FLOOR_LIFT; lift.fill(0); let any = false, fy = 0;
+    for (const [lx, ly, lz] of TORSO_HULL) {
+      w1.set(lx, ly, lz).applyMatrix4(T.matrix);
+      let g = 0; for (const b of W.boxesNear(w1.x, w1.z)) if (w1.x > b.min.x && w1.x < b.max.x && w1.z > b.min.z && w1.z < b.max.z && b.max.y <= w1.y + 0.25 && b.max.y > g) g = b.max.y;
+      fy = g; const pen = g + 0.003 - w1.y; if (pen <= 0) continue; any = true;
+      for (let i = 0; i < TORSO.length; i++) { const q = P[TORSO[i]], wt = 1 - q.pos.distanceTo(w1) / (0.38 * this.s); if (wt > 0) lift[i] = Math.max(lift[i], pen * Math.min(1, wt * 1.6)); }
+    }
+    this._floorY = fy;
+    if (any) for (let i = 0; i < TORSO.length; i++) if (lift[i] > 0) { const q = P[TORSO[i]]; if (q.pinned) continue; q.pos.y += lift[i]; q.prev.y += lift[i]; }
+  }
   sync() {
     const P = this.p;
     // the body's right, so hands and feet keep facing the right way round their limb
@@ -3836,6 +3858,7 @@ export class Dummy {
       t3.crossVectors(t1, t2).normalize(); t1.crossVectors(t2, t3);
       this.torsoMesh.quaternion.setFromRotationMatrix(mb.makeBasis(t1, t2, t3));
       this.torsoMesh.position.addVectors(P.neck.pos, P.pelvis.pos).multiplyScalar(0.5).addScaledVector(t3, 0.02);
+      if (REAL) this._floorTorso();
     } else for (const update of this.halves) update();
     if (!this.headGone) {
       const hb = this.bone.head;
