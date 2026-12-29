@@ -176,7 +176,7 @@ export function tick(dt) {
   if (A.shout > 0 && (A.shout -= dt) <= 0) { const c = C.dummies().find(d => d.cop && d.alive); if (c) say(c, 'police', { now: true, far: 40 }); }
   for (const d of [...C.dummies()]) {
     if (!d.alive || d.gone) { if (d.al && !d.al.dead) { d.al.dead = true; died(d); if (d.al.mode) free(d.al); d.crawlTo = d.begTo = null; } continue; }
-    if (d.asleep || !human(d)) continue;
+    if (d.asleep || d.story || !human(d)) continue;   // [v72] (somebody in the story has their own things to say)
     const a = al(d), c = d.p.chest.pos, pd = flat(c, head); a.say -= dt;
     if ((a.seeT -= dt) <= 0) { a.seeT = 0.35 + R() * 0.2; a.see = pd < 14 && C.sees(head, c); }
     const lost = a.hp - d.hp; a.hp = d.hp; if (lost > 3) { a.hurt = true; a.quiet = 0; } else a.quiet = (a.quiet ?? 0) + dt;
@@ -217,7 +217,7 @@ function standing(d, a, dt, pd, head) {
 }
 
 // ---- small talk: one at a time, near enough to hear
-const idle = d => d.alive && human(d) && d.state === 'stand' && !d.heldBy && !d.asleep && !foe(d) && !d.goal && !d.panic && (!d.folk || (d.folk.state === 'calm' && d.folk.fear < 0.1)) && (d.al?.say ?? 0) <= 0;
+const idle = d => d.alive && !d.story && human(d) && d.state === 'stand' && !d.heldBy && !d.asleep && !foe(d) && !d.goal && !d.panic && (!d.folk || (d.folk.state === 'calm' && d.folk.fear < 0.1)) && (d.al?.say ?? 0) <= 0;
 function chatter(head) {
   A.talkT = 3 + R() * 6;
   const near = C.dummies().filter(d => idle(d) && flat(d.p.chest.pos, head) < 9); if (!near.length) return;

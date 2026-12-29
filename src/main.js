@@ -7,7 +7,7 @@ import { Injuries, readHit, LIMBS, isArm } from './injury.js?v=66';
 import { makeToolMats, buildHammer, buildSaw } from './handtools.js?v=66';
 import { hasWeapon, buildWeapon, NEW_WEAPONS } from './weapons.js?v=66';
 import { setCutRenderer, warmCuts } from './cut.js?v=66';
-import { Front } from './front.js?v=71';
+import { Front } from './front.js?v=72';
 import { MapKit, setItemTransform, haloTexture } from './mapkit.js?v=66';
 import { Items } from './items.js?v=66';
 import * as AV from './avatar.js?v=66';
@@ -36,6 +36,7 @@ import * as TOYS from './toys.js?v=66';
 import * as MACH from './machines.js?v=66';   // [v71] impact freeze and the rest of the fight's feel
 import * as BOSS from './bosses.js?v=66';   // [v71]
 import * as REPLAY from './replay.js?v=66';   // [v71] the kill replay
+import * as STORY from './story.js?v=66';   // [v72] story mode
 import * as JOBS from './jobs.js?v=66';   // [v71] contracts and the daily
 import * as MEM from './mem.js?v=66';   // [mem] giving the graphics card its memory back
 
@@ -48,7 +49,7 @@ const canvas = $('view');
 // boot.js made the renderer (and put you in VR) and is showing the loading screen;
 // each big step below hands it a frame first so the progress bar moves.
 const BOOT = window.__boot ?? {};
-const renderer = BOOT.renderer ?? new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = BOOT.renderer ?? new THREE.WebGLRenderer({ canvas, antialias: true, stencil: false });
 if (!BOOT.renderer) { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); }
 const step = (k, what) => BOOT.step?.(k, what);
 await step(0.06, 'Sharpening the tools');
@@ -2647,7 +2648,7 @@ function clearAll() {
   clearAll.turn = (clearAll.turn ?? 0) + 1;   // [gore2]
   if (SV.on) endSurvival();
   if (BR.on && !BR.busy) endBrawl();
-  BOSS.clear(); JOBS.clear();   // [v71]
+  const wasStory = STORY.clear(); BOSS.clear(); JOBS.clear();   // [v71] [v72]
   clearBags(); DR.clear(); TOYS.clear();   // [club2] [v71]
   for (const d of dummies) { releaseBody(d); disposeDummy(d); }
   dummies.length = 0;
@@ -2663,7 +2664,14 @@ function clearAll() {
   gore.clear(); booms.clear();
   for (const h of [...vrHands, desk]) bloody(h, -1);
   washPlayer(); healMe();
+  if (wasStory) unbare();   // [v72]
 }
+// [v72] the story lays out its own things: no weapon table, nothing lying about but what's in your hands or on your belt
+function bare() {
+  placeTable(0, 0, 0, false); for (const t of [...tools]) if (!t.held && !t.holster && !t.npcHol && !t.npc) removeTool(t);
+  for (const b of balls) { releaseBody(b); world.removeBody(b); scene.remove(b.mesh); } balls.length = 0; for (const g of [...grenades]) removeGrenade(g);
+}
+function unbare() { if (!MAPS[S.map]) return; placeStart(MAPS[S.map]); resetItems(); }
 
 // ------------------------------------------------------------ hands
 let inVR = false, started = false, front = null;
@@ -3235,6 +3243,21 @@ JOBS.init({ scene, renderer, eyes: EYES_ONLY, sfx, online: () => net.on, inVR: (
   spawn: (x, z, o) => spawnDummy(x, z, o), folk: (d, role, at, route) => { d.yaw = d.faceYaw = at[2]; d.hold = true; d.folk = { role, home: { x: at[0], z: at[1], yaw: at[2] }, route, ri: route ? 1 % route.length : 0, dir: 1, state: 'calm', fear: 0, aimT: 0, t: Math.random() * 6, say: 0, waveCd: 0, seen: new Set(), src: null, to: null, look: {} }; },
   holster: (d, k) => giveHolster(d, k), provoke: d => folkProvoke(d, d.folk), makeTool: (k, x, y, z) => makeTool(k, x, y, z), removeTool: t => removeTool(t), ahead: (f, s) => { const y = bodyYaw(), h = headPos(); return new V3(h.x - Math.sin(y) * f + Math.cos(y) * s, h.y - 0.7, h.z - Math.cos(y) * f - Math.sin(y) * s); },
   banner: (...a) => banner(...a), note: (t, s) => note(t, s), pulse: (i, ms) => pulseAll(i, ms), changed: () => PH.jobsDirty(), share: m => { if (net.on && m) send({ t: 'fx', k: 'daily', ...m }); } });
+// [v72] story mode: story.js
+const storyQ = new THREE.Quaternion();
+STORY.init({ scene, camera, eyes: EYES_ONLY, sfx, guns: GUNS, online: () => net.on, inVR: () => inVR, maps: () => MAPS, map: () => S.map, setMap: k => setMap(k), head: () => headPos().clone(), hands: () => hands(), dummies: () => dummies, tools: () => tools, dead: () => P.dead,
+  dir: v => camera.getWorldDirection(v), quat: () => camera.getWorldQuaternion(storyQ), now: () => sfx.now(), has: id => !!sfx.hasLine?.(id), line: id => sfx.lineFile?.(id, headPos(), 1, false) ?? null, say: (d, cat, o) => ALIVE.say(d, cat, o), boss: BOSS, doors,
+  empty: () => { if (SV.on) endSurvival(); if (BR.on) endBrawl(); clearAll(); }, bare, fresh: () => { healMe(); P.dead = false; P.deadT = 0; P.flash = 0; P.hp = 100; }, crowd: () => spawnFolk(), toStart: () => placeMe(START.x, START.z, START.yaw), place: (x, z, y) => placeMe(x, z, y),
+  navFree: (x, z) => navFree(x, z), path: (a, b, c, d) => navPath(a, b, c, d), ground: (x, z) => MAPS[S.map]?.groundAt?.(x, z) ?? 0,
+  top: (x, z) => { const g = MAPS[S.map]?.groundAt?.(x, z) ?? 0; let f = g; for (const b of world.boxes) if (b !== TABLE && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && b.max.y > f && b.max.y < g + 1.3) f = b.max.y; return f + 0.004; },
+  spawn: (x, z, o) => spawnDummy(x, z, o), holster: (d, k) => giveHolster(d, k), makeTool: (k, x, y, z) => makeTool(k, x, y, z), removeTool: t => removeTool(t), ahead: (f, s) => { const y = bodyYaw(), h = headPos(); return new V3(h.x - Math.sin(y) * f + Math.cos(y) * s, h.y - 0.7, h.z - Math.cos(y) * f - Math.sin(y) * s); },
+  banner: (...a) => banner(...a), note: (t, s) => note(t, s), pulse: (i, ms) => pulseAll(i, ms), score: (e, k) => score.event(e, k), reward: n => { if (S.kills !== Infinity) { S.kills += n; saveKills(); drawPanel(); } }, next: i => loadStory(i, 0) });
+function loadStory(i, cp) {   // (the loading page, from the menu or straight from the end of the last chapter)
+  if (!STORY.has(i)) return; if (net.on) { banner('NOT ONLINE', 'The story is for one player', 2.5); return; }
+  if (!front.active) { STORY.clear(true); closeMenu(); for (const h of [...vrHands, desk]) drop(h); sfx.buzz?.(0); $('hud').hidden = true; score.stop(1); front.menu(); }
+  pendingStory = { i, cp }; const c = STORY.CH[i]; front.load({ key: c.map, name: (i + 1) + '. ' + c.name, thumb: 'maps/' + c.map + '.jpg' });
+}
+function storyPage() { front.list('STORY: SUBJECT NINE', STORY.rows((i, cp) => loadStory(i, cp)), undefined, STORY.noteLine()); }
 function playReplay() { if (!REPLAY.has()) { note(net.on ? 'No replays online' : 'Kill somebody first', 2); return; } if (UI.mesh.visible) closeMenu(); REPLAY.play(); }
 function playBoss(k) { if (net.on) { banner('NOT ONLINE', 'Boss fights are for one player for now', 2.5); return; } if (UI.mesh.visible) closeMenu(); BOSS.start(k); }
 const BOSS_KEYS = Object.keys(BOSS.DEF);
@@ -3260,7 +3283,7 @@ function dressCop(d) {
 // the ways out of a map: its own list, the street doors, or the way you came in
 function exitSpots() { const m = MAPS[S.map]; return m?.exits ?? SHOPS[S.map]?.exits ?? (m?.playerStart ? [[m.playerStart[0], m.playerStart[1]]] : [[START.x, START.z]]); }
 ALIVE.init({ scene, quat: q => camera.getWorldQuaternion(q), eyes: EYES_ONLY, head: () => headPos(), dummies: () => dummies, playing: () => started && !paused && !front?.active, online: () => net.on, metered: () => SV.on || BR.on || S.map === 'tutorial',
-  hostile: () => S.hostile, copsOn: () => S.cops !== false && !/^(prison|manor|hunt|tutorial)$/.test(S.map), map: () => S.map, boozy: () => S.map === 'bar' || S.map === 'club', armed: () => hands().some(h => h.held?.type === 'tool' && !h.held.tool.def.remote && !h.held.tool.def.spawner),
+  hostile: () => S.hostile, copsOn: () => S.cops !== false && !STORY.on() && !/^(prison|manor|hunt|tutorial)$/.test(S.map), map: () => S.map, boozy: () => S.map === 'bar' || S.map === 'club', armed: () => hands().some(h => h.held?.type === 'tool' && !h.held.tool.def.remote && !h.held.tool.def.spawner),
   now: () => sfx.now(), has: id => !!sfx.hasLine?.(id), line: (id, d) => sfx.lineFile?.(id, d.p.chest.pos, d.brain ? 1 : d.female ? d.s / 1.1 : d.s, !!d.female) ?? null,
   sees: (a, b) => losClear(a, b), walls: (a, b) => wallsBetween(a, b), path: (a, b, c, e) => navPath(a, b, c, e), flee: (d, from) => fleeSpot(d, from), exits: exitSpots, provoke: (d, f) => folkProvoke(d, f), note: t => note(t, 3.5), sendCops,
   remove: d => { const i = dummies.indexOf(d); if (i < 0) return; releaseBody(d); disposeDummy(d); dummies.splice(i, 1); } });
@@ -5326,7 +5349,8 @@ function playerDie() {
   score.event('death');
   P.hp = 0; P.dead = true; P.deadT = 3.5;
   for (const h of [...vrHands, desk]) drop(h);
-  if (BOSS.died() || JOBS.died()) { /* its own words */ } else if (BR.on) {
+  const inStory = STORY.died();   // [v72]
+  if (inStory && !BOSS.on()) { /* its own words */ } else if (BOSS.died() || JOBS.died()) { /* its own words */ } else if (BR.on) {
     const round = BR.stage + 1;
     endBrawl();
     banner('KNOCKED OUT', 'Round ' + round + ' · ' + BR.kills + ' KOs', 3.5);
@@ -5339,6 +5363,7 @@ function playerDie() {
 function respawn() {
   P.hp = 100; P.dead = false; P.flash = 0;
   P.y = 0; P.vy = 0; P.vx = 0; P.vz = 0;
+  if (STORY.retry()) return;   // [v72] from the last checkpoint
   fullReset();
 }
 function updatePlayer(dt) {
@@ -5686,7 +5711,7 @@ const UI_ROWS = [
   { label: () => SV.on ? 'RESTART SURVIVAL' : 'PLAY SURVIVAL', act: () => { closeMenu(); startSurvival(); } },
   { label: () => BR.on ? 'RESTART STREET BRAWL' : 'PLAY STREET BRAWL', act: () => { closeMenu(); playBrawl(); } },
   { label: () => 'KILL REPLAY' + (REPLAY.has() ? '' : ':  NO KILL YET'), act: () => playReplay() },   // [v71]
-  { label: () => 'BOSS FIGHTS', act: () => { UI.sub = 'bosses'; } },   // [v71]
+  { label: () => STORY.on() ? 'STORY:  ' + (STORY.objective() || STORY.now().c.name).toUpperCase() : 'BOSS FIGHTS', act: () => { if (STORY.on()) closeMenu(); else UI.sub = 'bosses'; } },   // [v71] [v72]
   { label: () => 'CHANGE MAP:  ' + MAPS[S.map].name.toUpperCase(), act: () => { UI.sub = 'maps'; } },   // [v67] its own page: nothing loads till you pick one
   { label: () => 'SHOP', act: () => { UI.shop = true; } },
   { label: () => 'GET A SPAWN GUN', act: () => giveSpawnGun() },
@@ -6061,7 +6086,7 @@ function placeMenu() {
   UI.mesh.lookAt(head.x, UI.mesh.position.y, head.z);
 }
 function openMenu() {
-  paused = true; UI.mesh.visible = true; bannerMesh.visible = noteMesh.visible = false; UI.hover = -1; UI.help = -1; UI.shop = false; UI.cheat = false; UI.gore = false; UI.sub = null; UI.loading = null; UI.pendingMap = null;
+  paused = true; UI.mesh.visible = true; bannerMesh.visible = noteMesh.visible = false; STORY.hide(); UI.hover = -1; UI.help = -1; UI.shop = false; UI.cheat = false; UI.gore = false; UI.sub = null; UI.loading = null; UI.pendingMap = null;
   for (const h of [...vrHands, desk]) h.trigger = false;
   rig.updateMatrixWorld(true); placeMenu(); drawMainMenu();
 }
@@ -7038,7 +7063,7 @@ document.addEventListener('pointerlockerror', () => { noLock = true; });
 
 // ------------------------------------------------------------ start / VR session
 // Into the game on map `key`, from the loading screen.
-let pendingJob = null, pendingBoss = null, pendingBrawl = false;   // the main menu's STREET BRAWL: start it once the map is up
+let pendingStory = null, pendingJob = null, pendingBoss = null, pendingBrawl = false;   // the main menu's STREET BRAWL: start it once the map is up
 function begin(key) {
   const first = !started;
   started = true; paused = false; played = true; UI.mesh.visible = false;
@@ -7049,6 +7074,7 @@ function begin(key) {
   if (S.map === 'club') syncClub();
   else if (S.follow) { score.enable(true); setTimeout(() => score.event('discover'), 3500); } else if (S.track >= 0) music.play(S.track);
   if (pendingBrawl) { pendingBrawl = false; startBrawl(); }
+  if (pendingStory) { const k = pendingStory; pendingStory = null; STORY.start(k.i, k.cp); }   // [v72]
   if (pendingJob) { const j = pendingJob; pendingJob = null; JOBS.start(j); }   // [v71]
   if (pendingBoss) { const k = pendingBoss; pendingBoss = null; BOSS.start(k); }   // [v71]
   rig.updateMatrixWorld(true);
@@ -7059,6 +7085,7 @@ function quitToMenu() {
   closeMenu(); for (const h of [...vrHands, desk]) drop(h);
   sfx.buzz?.(0);
   $('hud').hidden = true; if (locked) document.exitPointerLock?.();
+  if (STORY.clear(true)) unbare();   // [v72]
   if (SV.on) endSurvival();
   if (BR.on) endBrawl();
   club.stop(0.6); club.fight(false);
@@ -7077,6 +7104,7 @@ const SETTINGS_ROWS = [
   { label: () => 'WITNESSES CALL THE POLICE:  ' + (S.cops !== false ? 'ON' : 'OFF'), act: () => { S.cops = S.cops === false; saveSettings(); } },   // [v71]
   { label: () => 'STYLE METER:  ' + (S.style !== false ? 'ON' : 'OFF'), act: () => { S.style = S.style === false; saveSettings(); } },   // [v71]
   { label: () => 'GORE:  ' + goreName(), act: () => front.list('GORE', GORE_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
+  { label: () => 'SAFE VR PICTURE:  ' + (localStorage.getItem('goreLabSafeVR') === '1' ? 'ON (NEXT START)' : 'OFF'), act: () => { try { localStorage.setItem('goreLabSafeVR', localStorage.getItem('goreLabSafeVR') === '1' ? '0' : '1'); } catch { /* private */ } } },   // [v72] boot.js: for a headset whose picture flickers
   { label: () => 'ENTER A CODE', act: () => front.keyboard('ENTER A CODE', '', 12, enterCode, () => front.list('SETTINGS', SETTINGS_ROWS)) },
   { label: () => 'CHEATS', act: () => front.list('CHEATS', CHEAT_ROWS.slice(1), () => front.list('SETTINGS', SETTINGS_ROWS)) },
 ];
@@ -7137,6 +7165,7 @@ front = new Front({
   onHelp: () => front.text(HELP),
   onMultiplayer: () => mpScreen(),
   onBrawl: () => { pendingBrawl = true; const k = MAPS[BRAWL_MAP] ? BRAWL_MAP : S.map; front.load({ key: k, name: 'Street Brawl', thumb: 'maps/' + k + '.jpg' }); },
+  onStory: () => storyPage(),   // [v72]
   onJobs: () => { const go = j => { pendingJob = j; front.load({ key: j.map, name: j.name, thumb: 'maps/' + j.map + '.jpg' }); }, d = JOBS.daily(), m = JOBS.mine(); front.list('CONTRACTS', [{ label: () => 'THE DAILY:  ' + JOBS.HOW[d.how].ask.toUpperCase() + (m ? '  ·  ' + m.s : ''), act: () => go(d) }, ...JOBS.board().map(j => ({ label: () => j.name.toUpperCase() + '  ·  ' + JOBS.HOW[j.how].ask + '  ·  $' + j.pay, act: () => go(j) })), { label: () => 'SHOW ME DIFFERENT JOBS', act: () => { JOBS.reroll(); front.onJobs(); } }], undefined, JOBS.RANKS[JOBS.rank()][1] + '  ·  ' + JOBS.SAVE.stars + ' stars  ·  ' + JOBS.cash()); },   // [v71]
   onBosses: () => front.list('BOSS FIGHTS', BOSS_KEYS.filter(k => MAPS[BOSS.DEF[k].map]).map(k => ({ label: () => BOSS.label(k), act: () => { pendingBoss = k; const m = BOSS.DEF[k].map; front.load({ key: m, name: BOSS.DEF[k].name, thumb: 'maps/' + m + '.jpg' }); } })), undefined, 'Read the wind-up. Use the room.'),   // [v71]
   sound: { tick: () => sfx.tick(), hit: () => sfx.beep() },
@@ -7341,6 +7370,7 @@ function frameBody(time) {
       t.mesh.position.copy(t.a.pos);
       t.mesh.quaternion.setFromUnitVectors(NEG_Z, tv.subVectors(t.b.pos, t.a.pos).normalize());
     }
+    if (!paused) try { STORY.tick(dt * world.scale * COOL.flow(), dt); } catch (e) { if (!STORY.stats.err++) console.error(e); }   // [v72]
     if (!paused) try { JOBS.tick(dt * world.scale * COOL.flow()); } catch (e) { if (!JOBS.stats.err) { JOBS.stats.err = 1; console.error(e); } }   // [v71]
     if (!paused) try { BOSS.tick(dt * world.scale * COOL.flow()); } catch (e) { if (!BOSS.stats.err) { BOSS.stats.err = 1; console.error(e); } }   // [v71]
     if (!paused) try { MACH.tick(dt * world.scale * COOL.flow()); } catch (e) { if (!MACH.stats.err) { MACH.stats.err = 1; console.error(e); } }
@@ -7405,5 +7435,5 @@ $('screen').hidden = true;
 front.intro();
 
 // for poking at things from the console
-window.lab = { JOBS, PH, REPLAY, playReplay, MACH, BOSS, playBoss, navFree, losClear, playerDie, revive, TOYS, MOVES, ALIVE, COOL, MU, GR, MENU, MODS, spawnModProp, fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
+window.lab = { STORY, loadStory, JOBS, PH, REPLAY, playReplay, MACH, BOSS, playBoss, navFree, losClear, playerDie, revive, TOYS, MOVES, ALIVE, COOL, MU, GR, MENU, MODS, spawnModProp, fakeVR(on) { inVR = on; }, doors, deskDoor, dressMe, applyHands, get SHOP() { return SHOP; }, set blockTest(v) { blockTest = v; }, BR, startBrawl, playBrawl, endBrawl, fighterKind, punchPlayer, get P() { return P; }, makeShopper, navPath, SHOPS, shopperTick, get BARE() { return BARE; }, folkAlarm, folkTick, spawnFolk, walkable, score, setFollow, SNAP, get tvSets() { return tvSets; }, wallsBetween, remoteFire, get front() { return front; }, get tv() { return theTV; }, tools, items, NAV, START, begin, toGame, quitToMenu, strokePlane, cutTargets, strokeThrough, resolveStrokes, booms, blast, net, remotes, myPose, updateRemotes, fire, hitscan, hurtPlayer, get mirror() { return mirror; }, renderer, step(ms = 16.7, n = 1) { for (let i = 0; i < n; i++) frame(last + ms); }, snap() { frame(last + 16.7); return renderer.domElement.toDataURL('image/jpeg', 0.6); }, makeTool, setGore, bolts, holsters, jump, HELP, UI, UI_ROWS, MAPS, setMap, setTrack, setHeight, openMenu, closeMenu, menuActivate, music, get paused() { return paused; }, P, SV, damagePlayer, startSurvival, world, dummies, tools, barrels, balls, grenades, mines, rockets, menu, menuMove, S, gore, desk, rig, camera, injuries, hurtLimb, healMe, hurtHand, reattach, vrHands, addRemote, removeRemote, damagePlayer2: damagePlayer, limbNear, grabPlayer, grabSelf, popArm, noteMesh, press, grab, drop, spawnDummy, spawnBarrel,
   look(y, p) { yaw = y; pitch = p; }, get state() { return { started, inVR, freecam, locked, noLock }; } };

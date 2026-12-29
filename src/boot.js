@@ -6,10 +6,12 @@ import * as THREE from '../vendor/three.module.js';
 
 const B = window.__boot ?? (window.__boot = { mode: 'flat' });
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: false });   // [v72] (nothing here uses a stencil, and the headset was copying one out every frame)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
+// [v72] the right eye blinked on the Quest: its blurred edges (foveation, which three.js turns right up) are a known cause of that, so they're off
+renderer.xr.setFoveation(0);
 renderer.setSize(innerWidth, innerHeight, false);
 B.renderer = renderer;
 
@@ -111,6 +113,9 @@ B.step = (amount, label) => { k = amount; what = label; draw(); return new Promi
         let onSources = null;
         const add = ss.addEventListener.bind(ss);
         ss.addEventListener = (type, fn, o) => { if (type === 'inputsourceschange') onSources = fn; return add(type, fn, o); };
+        // [v72] SAFE PICTURE (Settings): the headset makes the picture's own buffer the older, plainer way instead of three.js managing it
+        let safe = false; try { safe = localStorage.getItem('goreLabSafeVR') === '1'; } catch { /* private */ }
+        if (safe) { const rs = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ss), 'renderState'); try { Object.defineProperty(ss, 'renderState', { configurable: true, get() { const r = rs?.get ? rs.get.call(ss) : null; return { baseLayer: r?.baseLayer, depthNear: r?.depthNear, depthFar: r?.depthFar, layers: undefined }; } }); B.safe = true; } catch { /* as normal */ } }
         await renderer.xr.setSession(ss);
         ss.addEventListener = add;
         if (onSources && ss.inputSources?.length) onSources({ type: 'inputsourceschange', session: ss, added: [...ss.inputSources], removed: [] });
@@ -120,7 +125,7 @@ B.step = (amount, label) => { k = amount; what = label; draw(); return new Promi
   }
   document.getElementById('screen').hidden = true;
   await B.step(0.02, 'Loading the game');
-  try { await import('./main.js?v=71'); }
+  try { await import('./main.js?v=72'); }
   catch (e) { console.error(e); what = 'Something went wrong loading. Reload the page.'; draw(); }
 })();
 addEventListener('resize', () => { if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); } });
