@@ -880,6 +880,71 @@ Object.assign(MAKE, {
     b.solid('forged', [[H - 0.046, 0, 0.0168, 0.0225, 4], [H - 0.040, 0, 0.0180, 0.0240, 4], [H + 0.022, 0, 0.0180, 0.0240, 4]]);
     for (let i = 0; i < 13; i++) b.solid('grip', [[-0.022 + i * 0.0120, 0, 0.0164, 0.0200, 2.3], [-0.020 + i * 0.0120, 0, 0.0175, 0.0211, 2.3], [-0.011 + i * 0.0120, 0, 0.0171, 0.0207, 2.3], [-0.0095 + i * 0.0120, 0, 0.0163, 0.0199, 2.3]]);
   },
+  // [v71] the toys (toys.js) ------------------------------------------------------------------------
+  // a framing nailer: a fat round driver, a slanted stick of nails down to the foot of the grip, a battery
+  nailgun(b) {
+    b.tube('hiviz', [[-0.050, 0.0330], [-0.044, 0.0385], [0.070, 0.0385], [0.082, 0.0310], [0.094, 0.0270]], { y: 0.052, seg: 32 });
+    b.tube('poly', [[-0.074, 0.0220], [-0.068, 0.0330], [-0.052, 0.0400], [-0.044, 0.0400]], { y: 0.052, seg: 32 }); b.ribs('poly', 5, -0.030, 0.012, 0.0800, 0.030, 0.052);
+    b.side('hiviz', [[-0.040, 0.004], [0.052, 0.004], [0.066, 0.030, 0.006], [-0.048, 0.030, 0.006]], 0.0400, { bevel: 0.005 });
+    b.box('forged', 0.0300, 0.0420, 0.0460, 0, 0.0480, 0.114, { bevel: 0.003 }); b.barrel('nickel', 0.130, 0.176, 0.0110, 0.0040, { y: 0.0520 }); b.tube('grip', [[0.166, 0.0125], [0.168, 0.0140], [0.180, 0.0140], [0.182, 0.0120]], { y: 0.0520, seg: 18 });
+    b.box('bright', 0.0050, 0.0160, 0.0560, 0, 0.0320, 0.150, { bevel: 0.001 });   // the safety tip
+    b.upright('grip', [[0.008, -0.004, 0.0140, 0.0240, 3], [-0.010, -0.007, 0.0142, 0.0222], [-0.036, -0.013, 0.0150, 0.0226], [-0.066, -0.019, 0.0146, 0.0236]]);
+    b.guard(0.018, 0.064, 0.006, 0.027, 'poly');
+    b.side('poly', [[0.092, 0.034], [0.128, 0.034], [0.136, 0.022, 0.003], [0.026, -0.092, 0.003], [0.000, -0.088, 0.003]], 0.0190, { bevel: 0.002 });   // the stick
+    for (let i = 0; i < 12; i++) { const k = i / 11; b.box('nickel', 0.0204, 0.0030, 0.0230, 0, 0.018 - k * 0.092, 0.106 - k * 0.088, { rx: 0.8, bevel: 0.0002 }); }
+    b.box('poly', 0.0560, 0.0340, 0.0820, 0, -0.0830, -0.026, { bevel: 0.004 }); b.box('hiviz', 0.0566, 0.0070, 0.0600, 0, -0.0790, -0.026, { bevel: 0.001 }); b.box('red', 0.0100, 0.0040, 0.0030, 0, -0.0800, -0.068);
+  },
+  // the grapple: a line gun with a drum of cord under it and a folding four-armed hook in the end
+  grapple(b) {
+    b.side('park', [[-0.050, 0.010], [0.120, 0.010], [0.128, 0.020, 0.004], [0.128, 0.056, 0.004], [-0.036, 0.060, 0.010], [-0.056, 0.034, 0.008]], 0.0340, { bevel: 0.003 });
+    b.barrel('forged', 0.080, 0.250, 0.0190, 0.0125, { y: 0.0360 }); for (const f of [0.140, 0.205]) b.tube('park', [[f, 0.0195], [f + 0.002, 0.0218], [f + 0.012, 0.0218], [f + 0.014, 0.0195]], { y: 0.0360, seg: 26 });
+    b.pin('para', 0.0290, 0.0240, 0, -0.0060, 0.100); for (const x of [-1, 1]) { b.pin('nickel', 0.0350, 0.0030, x * 0.0140, -0.0060, 0.100); b.pin('dark', 0.0060, 0.0060, x * 0.0160, -0.0060, 0.100, true); }
+    b.wire('nickel', [[0.100, -0.006, 0.020], [0.124, 0.008, 0.021], [0.130, 0.012, 0.030]], 0.0022); b.box('grip', 0.0140, 0.0080, 0.0080, 0.0340, 0.0120, 0.130, { bevel: 0.002 });
+    b.upright('grip', [[0.012, -0.004, 0.0130, 0.0246, 3], [-0.002, -0.006, 0.0134, 0.0226], [-0.028, -0.011, 0.0146, 0.0228], [-0.060, -0.018, 0.0142, 0.0236]]);
+    b.guard(0.018, 0.062, 0.010, 0.026); b.ribs('park', 7, -0.026, 0.008, 0.0352, 0.018, 0.038);
+    b.part('hook', b => {
+      b.tube('forged', [[0.200, 0.0085], [0.318, 0.0085], [0.330, 0.0050], [0.346, 0.0004]], { y: 0.0360, seg: 16 }); b.tube('nickel', [[0.300, 0.0105], [0.302, 0.0125], [0.314, 0.0125], [0.316, 0.0105]], { y: 0.0360, seg: 18 });
+      for (let i = 0; i < 4; i++) { const a = PI / 4 + i * PI / 2, c = Math.cos(a), s = Math.sin(a), q = (f, r) => [f, 0.036 + s * r, c * r]; b.wire('forged', [q(0.308, 0.008), q(0.312, 0.030), q(0.300, 0.050), q(0.276, 0.060), q(0.262, 0.061)], 0.0040, { n: 20, seg: 8 }); b.add('bright', new THREE.ConeGeometry(0.0046, 0.018, 8).rotateX(PI / 2).translate(c * 0.061, 0.036 + s * 0.061, -0.254), { worn: false }); }
+    });
+  },
+  // the gravity glove: a grip inside a cage, a cuff round the wrist, three claws round a light
+  gravglove(b) {
+    b.upright('grip', [[0.022, 0.000, 0.0130, 0.0200, 3], [0.000, -0.003, 0.0134, 0.0190], [-0.030, -0.007, 0.0142, 0.0195], [-0.056, -0.011, 0.0138, 0.0205]]); b.guard(0.016, 0.054, 0.020, 0.026);
+    b.side('park', [[-0.020, 0.024], [0.060, 0.024], [0.066, 0.034, 0.003], [0.050, 0.050, 0.006], [-0.030, 0.046, 0.008]], 0.0300, { bevel: 0.003 });
+    b.tube('park', [[0.052, 0.0390], [0.052, 0.0470], [0.078, 0.0470], [0.082, 0.0430], [0.082, 0.0390]], { loop: true, y: 0.0260, seg: 36 }); b.tube('brass', [[0.058, 0.0478], [0.060, 0.0492], [0.070, 0.0492], [0.072, 0.0478]], { loop: true, y: 0.0260, seg: 36 });
+    b.tube('dark', [[0.056, 0.0386], [0.060, 0.0386]], { y: 0.0260, seg: 30 });
+    for (let i = 0; i < 3; i++) { const a = PI / 2 + i * PI * 2 / 3, c = Math.cos(a), s = Math.sin(a), q = (f, r) => [f, 0.026 + s * r, c * r]; b.wire('forged', [q(0.070, 0.045), q(0.105, 0.054), q(0.140, 0.046), q(0.162, 0.026)], 0.0048, { n: 20, seg: 9 }); b.wire('para', [q(0.050, 0.046), q(0.010, 0.052), q(-0.040, 0.052), q(-0.080, 0.050)], 0.0032, { n: 18 }); }
+    b.tube('park', [[-0.122, 0.0460], [-0.122, 0.0520], [-0.084, 0.0520], [-0.084, 0.0460]], { loop: true, y: -0.0100, seg: 34 }); b.tube('brass', [[-0.108, 0.0524], [-0.108, 0.0536], [-0.098, 0.0536], [-0.098, 0.0524]], { loop: true, y: -0.0100, seg: 34 });
+    b.part('core', b => { b.add('gglow', new THREE.SphereGeometry(0.0155, 18, 12).translate(0, 0.026, -0.112), { worn: false, uv: false }); });
+  },
+  // a bear trap: two toothed jaws on a flat spring, the plate in the middle
+  beartrap(b) {
+    b.box('forged', 0.0280, 0.0060, 0.3600, 0, 0.0030, 0.170, { bevel: 0.0015 }); b.box('forged', 0.2200, 0.0050, 0.0240, 0, 0.0025, 0.170, { bevel: 0.001 });
+    b.add('blued', new THREE.CylinderGeometry(0.0360, 0.0380, 0.0050, 28).translate(0, 0.0150, -0.170), { worn: false }); b.add('park', new THREE.CylinderGeometry(0.0060, 0.0060, 0.0120, 10).translate(0, 0.0080, -0.170), { worn: false });
+    for (const f of [0.006, 0.334]) { b.wire('blued', [[f, 0.004, -0.012], [f + (f < 0.1 ? -0.03 : 0.03), 0.018, 0], [f, 0.004, 0.012]], 0.0050, { n: 16 }); b.box('forged', 0.0340, 0.0220, 0.0060, 0, 0.0120, f + (f < 0.1 ? 0.016 : -0.016), { bevel: 0.001 }); }
+    for (let i = 0; i < 6; i++) b.wire('park', [0, 1, 2, 3, 4, 5, 6, 7].map(k => { const a = k / 8 * PI * 2; return [-0.030 - i * 0.019 + Math.cos(a) * 0.012, 0.007 + (i % 2 ? Math.sin(a) * 0.006 : 0), i % 2 ? 0 : Math.sin(a) * 0.006]; }), 0.0020, { closed: true, n: 16, seg: 5 });
+    for (const [name, sg] of [['jawA', 1], ['jawB', -1]]) b.part(name, b => { const q = (a, r = 0.142) => [0.170 + Math.cos(a) * r, 0.0120, sg * Math.sin(a) * r]; b.wire('forged', Array.from({ length: 13 }, (_, i) => q(i / 12 * PI)), 0.0056, { n: 48, seg: 8 });
+      for (let i = 1; i < 10; i++) { const [f, y, x] = q(i / 10 * PI); b.add('bright', new THREE.ConeGeometry(0.0060, 0.0260, 6).translate(x, y + 0.0150, -f), { worn: false }); } });
+  },
+  // a tripwire charge: an olive block on a steel plate, an eye in the front for the wire
+  tripwire(b) {
+    b.box('forged', 0.1240, 0.0820, 0.0040, 0, 0, 0.002, { bevel: 0.001 }); b.box('odpoly', 0.1080, 0.0680, 0.0340, 0, 0, 0.021, { bevel: 0.005 }); for (const x of [-0.032, 0.032]) b.box('grip', 0.0120, 0.0700, 0.0360, x, 0, 0.021, { bevel: 0.002 });
+    b.tube('nickel', [[0.036, 0.0100], [0.046, 0.0100], [0.049, 0.0080]], { seg: 20 }); b.tube('red', [[0.049, 0.0060], [0.0505, 0.0050]], { seg: 16 }); b.box('hiviz', 0.0300, 0.0090, 0.0010, 0, -0.0220, 0.0385);
+    for (const x of [-0.055, 0.055]) for (const y of [-0.034, 0.034]) b.add('nickel', new THREE.CylinderGeometry(0.0038, 0.0038, 0.003, 8).rotateX(PI / 2).translate(x, y, -0.005), { worn: false });
+    b.wire('red', [[0.036, 0.020, 0.044], [0.046, 0.012, 0.030], [0.042, 0.004, 0.010]], 0.0014); b.wire('dark', [[0.036, 0.014, 0.046], [0.045, 0.002, 0.028], [0.042, -0.004, 0.010]], 0.0014);
+  },
+  // an autopsy saw: a fat white motor body you hold like a torch, a small toothed half-disc shaking at the end of it
+  bonesaw(b) {
+    b.tube('white', [[-0.085, 0.0170], [-0.080, 0.0205], [0.020, 0.0215], [0.070, 0.0235], [0.110, 0.0230], [0.128, 0.0170]], { seg: 30 }); b.tube('dark', [[-0.090, 0.0120], [-0.084, 0.0175]], { seg: 24 }); b.wire('dark', [[-0.088, 0, 0], [-0.110, -0.006, 0], [-0.130, -0.022, 0.004]], 0.0045, { n: 14 });
+    for (let i = 0; i < 6; i++) b.tube('grip', [[-0.062 + i * 0.013, 0.0212], [-0.060 + i * 0.013, 0.0225], [-0.055 + i * 0.013, 0.0225], [-0.053 + i * 0.013, 0.0212]], { seg: 26 });
+    b.tube('nickel', [[0.126, 0.0150], [0.128, 0.0165], [0.150, 0.0140], [0.168, 0.0090], [0.176, 0.0060]], { seg: 22 }); b.box('blued', 0.0100, 0.0060, 0.0240, 0, 0.0220, 0.046, { bevel: 0.002 });
+    b.part('disc', b => { b.add('bright', new THREE.CylinderGeometry(0.0330, 0.0330, 0.0014, 40).rotateZ(PI / 2).translate(0, 0, -0.190), { worn: false }); for (let i = 0; i < 30; i++) { const a = i / 30 * PI * 2; b.add('bright', new THREE.ConeGeometry(0.0026, 0.0050, 4).translate(0, 0.0350, 0).rotateX(a).translate(0, 0, -0.190), { worn: false }); } b.pin('dark', 0.0080, 0.0060, 0, 0, 0.190); });
+  },
+  // a hand-held defibrillator: yellow unit, two steel plates on the front, a charge light
+  defib(b) {
+    b.box('hiviz', 0.1500, 0.1000, 0.0620, 0, 0.0450, 0.030, { bevel: 0.010 }); b.box('poly', 0.1540, 0.0300, 0.0660, 0, 0.0450, 0.030, { bevel: 0.006 }); for (const x of [-0.041, 0.041]) { b.box('poly', 0.0640, 0.0860, 0.0100, x, 0.0450, 0.064, { bevel: 0.004 }); b.box('nickel', 0.0560, 0.0780, 0.0060, x, 0.0450, 0.071, { bevel: 0.003 }); }
+    b.upright('grip', [[0.000, 0.004, 0.0150, 0.0210, 3], [-0.020, 0.001, 0.0144, 0.0198], [-0.050, -0.004, 0.0150, 0.0205], [-0.082, -0.009, 0.0146, 0.0212]]); b.guard(0.018, 0.056, 0.000, 0.026, 'poly'); b.wire('dark', [[0.010, -0.080, 0], [-0.030, -0.100, 0], [-0.050, -0.070, 0.02], [-0.022, 0.010, 0.05], [0.000, 0.030, 0.07]], 0.0036, { n: 30 }); b.box('red', 0.0120, 0.0060, 0.0120, 0.045, 0.0960, 0.030); b.box('dark', 0.0600, 0.0020, 0.0300, -0.020, 0.0955, 0.030);
+  },
   // a bottle smashed off at the shoulder: held by the neck, jagged green glass, the foil band still on
   bottle(b) {
     const rnd = prng(911), spikes = [[0.4, 0.050, 0.42], [2.3, 0.034, 0.36], [3.9, 0.026, 0.30], [5.2, 0.040, 0.26]], jit = Array.from({ length: 61 }, () => rnd());
@@ -893,6 +958,13 @@ Object.assign(MAKE, {
 // Stats and hand placement for the new kinds, ready to paste into main.js (GUNS and GRIPS).
 // extra: true keeps them off the table and in the spawn gun's list, like the sniper.
 export const NEW_WEAPONS = {
+  bonesaw: { def: { extra: true, name: 'Bone saw', len: 0.225, melee: true, saw: true, electric: true, blade: 0.72, tiltVR: 0.5, tiltDesk: 0.1, thrust: true }, grip: [[0, 0, 0.012], HANDLE] },
+  defib: { def: { extra: true, toy: true, name: 'Defibrillator', len: 0.12, cool: 1.5, kick: 0.25, muzzle: [0, 0.045, -0.076] }, grip: [[0, -0.040, 0.000], -0.2] },
+  nailgun: { def: { extra: true, toy: true, auto: true, name: 'Nail gun', len: 0.18, cool: 0.13, kick: 0.09, muzzle: [0, 0.052, -0.184] }, grip: [[0, -0.032, 0.012], -0.22] },
+  grapple: { def: { extra: true, toy: true, name: 'Grapple hook', len: 0.26, cool: 0.35, kick: 0.35, muzzle: [0, 0.036, -0.262] }, grip: [[0, -0.028, 0.010], -0.22] },
+  gravglove: { def: { extra: true, toy: true, name: 'Gravity glove', len: 0.17, cool: 0.2, kick: 0.2, muzzle: [0, 0.026, -0.150] }, grip: [[0, -0.022, 0.006], -0.2] },
+  beartrap: { def: { extra: true, toy: true, name: 'Bear trap', len: 0.34, cool: 0.3, kick: 0, muzzle: [0, 0.02, -0.34] }, grip: [[0, 0.004, -0.004], HANDLE] },
+  tripwire: { def: { extra: true, toy: true, name: 'Tripwire bomb', len: 0.06, cool: 0.4, kick: 0, muzzle: [0, 0, -0.052] }, grip: [[0, 0, 0.012], HANDLE] },
   compact: { def: { extra: true, name: 'Compact 9mm', len: 0.16, cool: 0.12, pellets: 1, spread: 0.007, dmg: 0.9, push: 3, kick: 0.3, sound: 'pocket', muzzle: [0, 0.042, -0.132] }, grip: [[0, -0.024, 0.008], -0.22] },
   service: { def: { extra: true, name: 'Service pistol', len: 0.21, cool: 0.15, pellets: 1, spread: 0.003, dmg: 1.3, push: 4.5, kick: 0.35, sound: 'service', muzzle: [0, 0.046, -0.194] }, grip: [[0, -0.038, 0.015], -0.22] },
   handcannon: { def: { extra: true, name: 'Hand cannon', len: 0.3, cool: 0.45, pellets: 1, spread: 0.004, dmg: 4, push: 10, kick: 1.0, gib: true, sound: 'handcannon', muzzle: [0, 0.052, -0.295] }, grip: [[0, -0.045, 0.014], -0.22] },
@@ -927,6 +999,7 @@ function extraMat(M, name) {
     odpoly: () => tint('poly', 0x464d36, { roughness: 0.72 }),
     lead: () => tint('park', 0x9a9fa4, { roughness: 1.25, metalness: 0.5 }),
     para: () => tint('cord', 0x4e5434),
+    gglow: () => new THREE.MeshBasicMaterial({ color: 0x8fdcff }),
     bottle: () => new THREE.MeshStandardMaterial({ color: 0x356b2c, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.45, depthWrite: false, envMap: M.glass.envMap, envMapIntensity: 1.8 }),
   };
   return x[name] = make[name] ? make[name]() : M.dark;

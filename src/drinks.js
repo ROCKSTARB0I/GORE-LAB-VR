@@ -488,6 +488,9 @@ export function clear() { for (const d of C.dummies()) if (d.cup) d.cup = null; 
 const hv = new V3();
 // a glass that's been thrown: does it hit anyone?
 function thrownTick() {
+  // [v71] or broken over somebody's head, still in your hand
+  for (const h of C.hands()) { const g = h.held?.type === 'glass' ? h.held.g : null; if (!g || (h.held.k ?? 1) < 0.5 || h.vel.length() < 2.6) continue; LQ.centre(g, hv);
+    for (const d of C.dummies()) { if (d.gone || d.asleep || d.p.head.pos.distanceTo(hv) > 0.19 * (d.s ?? 1)) continue; const v = h.vel.clone(); h.held = null; g.held = null; LQ.smash(g, v.clone().multiplyScalar(0.3)); C.pulse(h, 1, 90); C.hitBy?.(d, 'head', v); C.glassed?.(d, v); break; } }
   for (const g of LQ.glasses) { if (g.mode !== 'free' || !(C.now() - (g.thrown ?? -99) < 3) || g.vel.lengthSq() < 4) continue; LQ.centre(g, hv);
     for (const d of C.dummies()) { if (!d.alive || Math.abs(d.root.x - hv.x) > 0.6 || Math.abs(d.root.z - hv.z) > 0.6) continue; const a = d.p.head.pos, c = d.p.chest.pos; const hit = a.distanceTo(hv) < 0.17 ? 'head' : Math.hypot(c.x - hv.x, c.z - hv.z) < 0.23 && hv.y > (d.base ?? 0) + 0.5 && hv.y < a.y ? 'chest' : null; if (!hit) continue; const v = g.vel.clone(); LQ.smash(g, v.multiplyScalar(-0.15)); C.hitBy?.(d, hit); if (d.folk) d.folk.fear = Math.max(d.folk.fear ?? 0, hit === 'head' ? 0.85 : 0.6); CH.wronged(d, 2); return; } }
 }

@@ -242,8 +242,8 @@ export class Front {
       this.fadeTo = 0;
       return;
     }
-    const items = [['PLAY', () => this.maps()], ...(this.onBrawl ? [['STREET BRAWL', () => this.onBrawl()]] : []), ['MULTIPLAYER', () => this.onMultiplayer?.()], ...(this.onTutorial ? [['TUTORIAL', () => this.onTutorial()]] : []), ['SHOP', () => this.onShop?.()], ['SETTINGS', () => this.onSettings?.()], ['HOW TO PLAY', () => this.onHelp?.()]];
-    const many = items.length > 6, gap = many ? 0.145 : items.length > 5 ? 0.17 : 0.2;   // (seven: a little smaller and closer, so the tagline and the warning stay clear)
+    const items = [['PLAY', () => this.maps()], ...(this.onBrawl ? [['STREET BRAWL', () => this.onBrawl()]] : []), ...(this.onJobs ? [['CONTRACTS', () => this.onJobs()]] : []), ...(this.onBosses ? [['BOSS FIGHTS', () => this.onBosses()]] : []), ['MULTIPLAYER', () => this.onMultiplayer?.()], ...(this.onTutorial ? [['TUTORIAL', () => this.onTutorial()]] : []), ['SHOP', () => this.onShop?.()], ['SETTINGS', () => this.onSettings?.()], ['HOW TO PLAY', () => this.onHelp?.()]];
+    const many = items.length > 6, gap = items.length > 8 ? 0.114 : items.length > 7 ? 0.128 : many ? 0.145 : items.length > 5 ? 0.17 : 0.2;   // (seven: a little smaller and closer, so the tagline and the warning stay clear)
     items.forEach(([label, act], i) => this._button(label, many ? 0.8 : 0.95, 0, e + 0.06 - i * gap, z, act));
     this.fadeTo = 0;
   }

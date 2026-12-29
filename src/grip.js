@@ -66,6 +66,7 @@ const SPEC = {
   crowbar: { type: 'handle' }, pipe: { type: 'handle' }, switchblade: { type: 'handle' }, tomahawk: { type: 'handle' }, nailbat: { type: 'handle' },
   pickaxe: { type: 'handle' }, bottle: { type: 'handle' }, cleaver: { type: 'handle' },
   knuckles: { type: 'knuckles' },
+  bonesaw: { type: 'handle' }, defib: { type: 'gun' }, nailgun: { type: 'gun' }, grapple: { type: 'gun' }, gravglove: { type: 'gun' }, beartrap: { type: 'handle' }, tripwire: { type: 'handle', R: 0.05 },   // [v71]
 };
 const HANDLE_R = 0.032;   // how far from a handle's line its slices reach
 

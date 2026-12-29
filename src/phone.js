@@ -8,6 +8,8 @@
 import * as THREE from '../vendor/three.module.js';
 import * as SND from './barsfx.js?v=66';
 import * as GRIP from './grip.js?v=66';
+import * as JB from './jobs.js?v=66';
+import * as WA from './wallet.js?v=66';   // [v71]
 import * as MD from './mods.js?v=66';   // [v66] the MODS app's mod.io and what's installed
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, PI = Math.PI;
@@ -20,6 +22,7 @@ const WPOCKET = [-0.10, -0.31, -0.07];
 export const P = { h: null, app: 'home', pay: null, paidT: 0, flash: 0, told: 0, dirty: true, touch: null, hover: null, toast: null, toastT: 0 };
 // what's on it (saved)
 const ALL = {
+  jobs: { name: 'CONTRACTS', col: '#8f1019', about: 'Work, for cash. And one a day for points', keep: true },   // [v71]
   shop: { name: 'APP SHOP', col: '#2f6fe0', about: 'Get more apps', keep: true },
   camera: { name: 'CAMERA', col: '#3a3d44', about: 'Take pictures. VR: trigger on the hand holding it', keep: true },
   photos: { name: 'PHOTOS', col: '#e8a33a', about: 'The pictures you took', keep: true },
@@ -29,8 +32,8 @@ const ALL = {
   flap: { name: 'EYEBALL FLAP', col: '#c74a6b', about: 'Flap an eyeball between the bones' },
   mods: { name: 'MODS', col: '#7a45c9', about: 'Maps, props and music made by other players' },
 };
-const SAVE = { apps: ['shop', 'camera', 'photos', 'pay'], best: { worm: 0, flap: 0 } };
-function load() { try { const o = JSON.parse(localStorage.getItem('goreLabPhone') || 'null'); if (o) { SAVE.apps = (o.apps || SAVE.apps).filter(a => ALL[a]); for (const a of ['shop', 'camera', 'photos', 'pay']) if (!SAVE.apps.includes(a)) SAVE.apps.push(a); Object.assign(SAVE.best, o.best || {}); } } catch { /* a new phone */ } }
+const SAVE = { apps: ['jobs', 'shop', 'camera', 'photos', 'pay'], best: { worm: 0, flap: 0 } };
+function load() { try { const o = JSON.parse(localStorage.getItem('goreLabPhone') || 'null'); if (o) { SAVE.apps = (o.apps || SAVE.apps).filter(a => ALL[a]); for (const a of ['shop', 'camera', 'photos', 'pay']) if (!SAVE.apps.includes(a)) SAVE.apps.push(a); if (!SAVE.apps.includes('jobs')) SAVE.apps.unshift('jobs'); Object.assign(SAVE.best, o.best || {}); } } catch { /* a new phone */ } }
 function save() { try { localStorage.setItem('goreLabPhone', JSON.stringify(SAVE)); } catch { /* ignore */ } }
 
 // ---------------------------------------------------------------- the phone itself
@@ -163,8 +166,62 @@ const btn = (x, y, w, h, fn) => hits.push([x, y, w, h, fn]);
 function down(x, y) { P.dirty = true; for (let i = hits.length - 1; i >= 0; i--) { const [bx, by, bw, bh, fn] = hits[i]; if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { SND.sound('tap', G.position, 0.25); fn(x - bx, y - by); return; } } }
 function move(t, x, y) { if (P.app === 'mods') { const k = M.view ? 'dscroll' : 'scroll', mx = M.view ? M.dmax : M.max; M[k] = clamp(M[k] - (y - t.y), 0, mx); P.dirty = true; } if (P.app === 'browser' && B.page) { B.scroll = clamp(B.scroll - (y - t.y), 0, B.max); P.dirty = true; } if (P.app === 'photos' && !PHO.view) { PHO.scroll = clamp(PHO.scroll - (y - t.y), 0, PHO.max); P.dirty = true; } }
 function up(t) { const dx = t.x - t.x0, dy = t.y - t.y0; if (P.app === 'worm' && Math.hypot(dx, dy) > 30) wormTurn(Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)]); }
-function open(a) { P.app = a; P.dirty = true; if (a === 'photos') PHO.load(); if (a === 'worm') wormNew(); if (a === 'flap') flapNew(); if (a === 'browser') B.typing = !B.page && !B.res; if (a === 'mods') modsOpen(); }
-function goHome() { P.app = 'home'; B.typing = false; M.typing = false; P.dirty = true; }
+function open(a) { P.app = a; P.dirty = true; if (a === 'photos') PHO.load(); if (a === 'worm') wormNew(); if (a === 'flap') flapNew(); if (a === 'browser') B.typing = !B.page && !B.res; if (a === 'mods') modsOpen(); if (a === 'jobs') { K.typing = false; K.view = null; } }
+function goHome() { P.app = 'home'; B.typing = false; M.typing = false; K.typing = false; P.dirty = true; }
+
+// ---------------------------------------------------------------- [v71] CONTRACTS (what they are and how they pay: jobs.js)
+const K = { tab: 'jobs', view: null, q: '', typing: false, shift: false, what: '', msg: '' };
+export const jobsDirty = () => { if (P.h && P.app === 'jobs') P.dirty = true; };
+function jobsTyped() { K.typing = false; if (K.what === 'name') { const n = K.q.replace(/[^\w .'-]/g, '').trim().slice(0, 12); if (n) { JB.SAVE.name = n; toast('That\'s you, then'); } } else { const e = JB.enter(K.q); toast(e || 'Added to the board', 2.6); } P.dirty = true; }
+const HV = (px, w = 400) => w + ' ' + px + 'px Helvetica, Arial, sans-serif', JRED = '#c8202c', JCARD = '#191b20', JDIM = '#8d919b';
+const starRow = (n, x, y, px, of = 5) => { for (let i = 0; i < of; i++) T('★', x + i * px * 1.05, y, HV(px), i < n ? '#ffb52e' : '#3a3d45'); };
+function jobsTop(title) { g.fillStyle = '#0c0d10'; g.fillRect(0, 0, LW, LH); statusBar(false); T(title, 20, 78, HV(26, 800), '#fff'); T(JB.cash(), LW - 20, 77, HV(17, 700), '#5fd38a', 'right'); }
+function drawJobs() {
+  const r = JB.result(), j = JB.job(); if (JB.on()) return drawOnJob(j); if (r) return drawJobDone(r); if (K.view) return drawJobView(K.view);
+  jobsTop('Contracts'); [['jobs', 'JOBS'], ['daily', 'THE DAILY'], ['gear', 'GEAR']].forEach(([k, t], i) => pill(t, 20 + i * 108, 94, 102, K.tab === k, () => { K.tab = k; P.dirty = true; }, JRED));
+  if (K.tab === 'jobs') {
+    const rk = JB.rank(), nx = JB.RANKS[rk + 1]; T(JB.RANKS[rk][1], 20, 148, HV(14, 800), '#ffb52e'); T(nx ? JB.SAVE.stars + ' / ' + nx[0] + ' ★ to ' + nx[1] : JB.SAVE.stars + ' ★', LW - 20, 148, HV(12), JDIM, 'right');
+    g.fillStyle = '#26282f'; rr(20, 156, LW - 40, 5, 2.5); g.fill(); if (nx) { g.fillStyle = '#ffb52e'; rr(20, 156, Math.max(5, (LW - 40) * (JB.SAVE.stars - JB.RANKS[rk][0]) / (nx[0] - JB.RANKS[rk][0])), 5, 2.5); g.fill(); }
+    JB.board().forEach((q, i) => { const y = 174 + i * 150; g.fillStyle = JCARD; rr(16, y, LW - 32, 140, 14); g.fill(); pic('maps/' + q.map + '.jpg', 26, y + 10, 96, 120, 10);
+      T(q.name + (q.crew > 1 ? ' +' + (q.crew - 1) : ''), 134, y + 30, HV(17, 700), '#fff', 'left', 200); T(JB.placeName(q.map), 134, y + 50, HV(12), JDIM, 'left', 200); T(JB.HOW[q.how].ask, 134, y + 74, HV(13, 600), '#ff8d85', 'left', 200); T((q.guards ? q.guards + ' guard' + (q.guards > 1 ? 's' : '') : 'No guards') + (q.armed ? ' · armed' : ''), 134, y + 94, HV(12), JDIM, 'left', 200); T('$' + q.pay, 134, y + 122, HV(19, 800), '#5fd38a'); T('5★ $' + Math.round(q.pay * 1.75 / 5) * 5, LW - 30, y + 122, HV(12), JDIM, 'right');
+      btn(16, y, LW - 32, 140, () => { K.view = q; P.dirty = true; }); });
+    T('Show me different jobs', LW / 2, 648, HV(14, 600), '#7fb0ff', 'center'); btn(70, 628, LW - 140, 32, () => { JB.reroll(); P.dirty = true; });
+  } else if (K.tab === 'gear') {
+    let y = 142; for (const [k, name, price, about] of JB.GEAR) { const n = JB.SAVE.gear[k], own = k === 'vest' && n; g.fillStyle = JCARD; rr(16, y, LW - 32, 96, 14); g.fill(); T(name, 30, y + 28, HV(16, 700), '#fff'); wrap(about, 30, y + 49, 190, 16, HV(12.5), JDIM, 3); T(own ? 'YOURS' : k === 'vest' ? '' : 'YOU HAVE ' + n, LW - 30, y + 26, HV(11, 700), n ? '#ffb52e' : '#5c606a', 'right'); if (!own) { const ok = JB.cash() === 'UNLIMITED' || WA.total() >= price; bigBtn('$' + price, LW - 118, y + 42, 88, ok ? '#2a8f55' : '#30333b', () => { toast(JB.buy(k) ? name + ' bought' : 'Not enough cash', 1.8); }); } y += 106; }
+    wrap('Gear works on jobs, never on the daily.', 24, y + 16, LW - 48, 16, HV(12), JDIM);
+  } else drawDaily();
+  if (K.typing) { typeBox(); drawKB(); } else homeBar(false);
+}
+function typeBox() { g.fillStyle = 'rgba(12,13,16,.96)'; g.fillRect(0, LH - 330, LW, 94); T(K.what === 'name' ? 'Your name on the board' : 'A friend\'s code', 20, LH - 304, HV(13), JDIM); g.fillStyle = '#26282f'; rr(16, LH - 294, LW - 32, 44, 10); g.fill(); T((K.q || '') + ((performance.now() / 500 | 0) % 2 ? '|' : ''), 30, LH - 266, HV(20, 600), '#fff', 'left', LW - 60); btn(0, 96, LW, LH - 430, () => { K.typing = false; P.dirty = true; }); P.dirty = true; }
+function ask(what) { K.what = what; K.q = what === 'name' ? JB.SAVE.name : ''; K.typing = true; P.dirty = true; }
+function drawDaily() {
+  const q = JB.daily(), m = JB.mine(), L = JB.table(), left = 86400 - (Date.now() / 1000 | 0) % 86400; g.fillStyle = JCARD; rr(16, 136, LW - 32, 150, 14); g.fill(); pic('maps/' + q.map + '.jpg', 26, 146, 96, 130, 10);
+  T(q.name + (q.crew > 1 ? ' +' + (q.crew - 1) : ''), 134, 166, HV(17, 700), '#fff', 'left', 200); T(JB.placeName(q.map), 134, 185, HV(12), JDIM, 'left', 200); T(JB.HOW[q.how].ask, 134, 207, HV(13, 600), '#ff8d85', 'left', 200); T('Same job for everybody', 134, 225, HV(12), JDIM); T('New one in', 134, 247, HV(11), JDIM); T(Math.floor(left / 3600) + 'h ' + Math.floor(left % 3600 / 60) + 'm', 134, 262, HV(12, 700), '#fff'); bigBtn(m ? 'GO AGAIN' : 'PLAY', 232, 234, 102, JRED, () => { JB.start(q); }); T(JB.SAVE.streak > 1 ? JB.SAVE.streak + ' days running' : '', 62, 314, HV(12, 700), '#ffb52e', 'left', 110);
+  T('TODAY', 16, 314, HV(12, 800), '#fff'); T('Name: ' + (JB.SAVE.name || 'set one') + ' ✎', LW - 20, 314, HV(12), '#7fb0ff', 'right'); btn(LW - 170, 296, 160, 28, () => ask('name'));
+  if (!L.length) wrap('Nobody\'s on the board yet. People you meet in a multiplayer room turn up here by themselves, and so does anybody who sends you their code.', 24, 346, LW - 48, 18, HV(13), JDIM);
+  L.slice(0, 9).forEach((o, i) => { const y = 326 + i * 30; g.fillStyle = o.me ? '#3a1418' : i % 2 ? '#121317' : '#16181c'; rr(16, y, LW - 32, 28, 7); g.fill(); T(String(i + 1), 34, y + 19, HV(13, 800), i ? JDIM : '#ffb52e', 'center'); T(o.n, 54, y + 19, HV(13, o.me ? 800 : 600), '#fff', 'left', 110); starRow(o.st, 168, y + 19, 11); T(JB.clock(o.t), 262, y + 19, HV(12), JDIM, 'right'); T(String(o.s), LW - 28, y + 19, HV(14, 800), '#5fd38a', 'right'); });
+  const c = JB.code(); if (c) { T('YOUR CODE', 24, 618, HV(11, 700), JDIM); T(c, 24, 640, '700 19px Menlo, Consolas, monospace', '#fff'); if (!P.h?.ctrl) { T('copy', LW - 24, 640, HV(13, 600), '#7fb0ff', 'right'); btn(16, 604, LW - 32, 44, () => { navigator.clipboard?.writeText('GORE LAB daily: ' + c).then(() => toast('Copied'), () => toast('Couldn\'t copy')); }); } }
+  bigBtn('ADD A FRIEND\'S CODE', 60, 654, LW - 120, '#26282f', () => ask('code'));
+}
+const jobRows = (j, got) => ['Do it', ...JB.asks(j)].map((t, i) => [t, got ? got[i] : null]);
+function drawJobView(q) {
+  jobsTop('The job'); T('‹ Back', 20, 104, HV(15), '#7fb0ff'); btn(0, 84, 110, 34, () => { K.view = null; P.dirty = true; }); pic('maps/' + q.map + '.jpg', 16, 118, LW - 32, 150, 14);
+  T(q.name + (q.crew > 1 ? ' and ' + (q.crew - 1) + ' more' : ''), 20, 300, HV(22, 800), '#fff', 'left', LW - 40); T(JB.placeName(q.map), 20, 322, HV(13), JDIM); let y = 350; y += wrap('“' + q.why + '”', 20, y, LW - 40, 19, 'italic 15px Georgia, serif', '#d8d4cc', 3) * 19 + 8;
+  T(JB.looks(q) + (q.crew > 1 ? ' (all of them)' : ''), 20, y + 4, HV(14, 600), '#ff8d85', 'left', LW - 40); y += 28; T((q.guards ? q.guards + ' guard' + (q.guards > 1 ? 's' : '') + ' with a gun' : 'No guards') + (q.armed ? ' · they carry too' : ''), 20, y, HV(13), JDIM); y += 28;
+  for (const [t] of jobRows(q)) { T('☆', 20, y, HV(15), '#ffb52e'); T(t, 42, y, HV(14), '#fff', 'left', LW - 62); y += 23; } T('$' + Math.round(q.pay * 0.6 / 5) * 5 + ' to $' + Math.round(q.pay * 1.75 / 5) * 5, 20, y + 14, HV(20, 800), '#5fd38a'); bigBtn('TAKE THE JOB', 20, LH - 100, LW - 40, JRED, () => { K.view = null; JB.start(q); }); homeBar(false);
+}
+function drawOnJob(j) {
+  const q = j.j, dead = j.T.filter(d => !d.alive).length; jobsTop(q.daily ? 'The daily' : 'On a job'); if (j.pic) { g.save(); g.translate(LW / 2, 212); g.rotate(-0.03); g.fillStyle = '#e9e6de'; g.fillRect(-98, -114, 196, 250); g.drawImage(j.pic, -88, -104, 176, 211); g.restore(); T(q.name, LW / 2 + 1, 338, 'italic 700 17px Georgia, serif', '#1a1a1c', 'center', 180); }
+  T(JB.looks(q), LW / 2, 378, HV(16, 700), '#ff8d85', 'center', LW - 30); T(JB.placeName(q.map) + (j.need > 1 ? '  ·  ' + dead + ' of ' + j.need + ' done' : ''), LW / 2, 400, HV(13), JDIM, 'center', LW - 30);
+  const st = [null, null, j.others ? false : null, j.t > q.par ? false : null, j.hurt >= 1 ? false : null]; let y = 432; for (const [t, ok] of jobRows(q, st)) { T(ok === false ? '✕' : '☆', 28, y, HV(15), ok === false ? '#e5484d' : '#ffb52e'); T(t, 52, y, HV(14), ok === false ? '#6b6f78' : '#fff', 'left', LW - 72); y += 25; }
+  T(JB.clock(j.t), LW / 2, 602, HV(34, 200), j.t > q.par ? '#e5484d' : '#fff', 'center'); const tp = JB.SAVE.gear.tip; if (!q.daily) bigBtn(j.tip ? 'MARKED' : 'TIP-OFF (' + tp + ')', 20, LH - 116, 154, j.tip || !tp ? '#26282f' : '#2a5fb0', () => { if (!JB.tip()) toast(j.tip ? 'They\'re marked already' : 'Buy one under GEAR', 1.8); P.dirty = true; }); bigBtn('DROP IT', q.daily ? 103 : 186, LH - 116, 154, '#3a1418', () => { JB.drop(); P.dirty = true; }); homeBar(false);
+}
+function drawJobDone(r) {
+  jobsTop(r.ok ? r.j.daily ? 'The daily' : 'Paid' : 'It went wrong'); if (r.pic) { g.save(); g.translate(LW / 2, 190); g.rotate(0.03); g.fillStyle = '#e9e6de'; g.fillRect(-78, -92, 156, 184); g.drawImage(r.pic, -70, -84, 140, 168); if (r.ok) { g.strokeStyle = 'rgba(200,24,30,.9)'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(-54, -66); g.lineTo(54, 66); g.moveTo(54, -66); g.lineTo(-54, 66); g.stroke(); } g.restore(); }
+  if (r.ok) starRow(r.n, LW / 2 - 112, 340, 42); else T(r.why || 'Failed', LW / 2, 332, HV(20, 700), '#e5484d', 'center'); T(r.ok ? r.j.daily ? r.god ? 'No points with god mode on' : r.pts + ' points' : '$' + r.pay : r.j.name + ' is still walking', LW / 2, 384, HV(r.ok ? 28 : 16, 800), r.ok ? '#5fd38a' : JDIM, 'center', LW - 30); if (r.ok) T(JB.clock(r.t) + (r.rec ? '  ·  your best today' : ''), LW / 2, 408, HV(13), JDIM, 'center');
+  let y = 446; if (r.ok) for (const [t, ok] of jobRows(r.j, r.got)) { T(ok ? '★' : '✕', 40, y, HV(16), ok ? '#ffb52e' : '#e5484d'); T(t, 66, y, HV(14), ok ? '#fff' : '#6b6f78', 'left', LW - 86); y += 27; } if (r.up) T('You\'re ' + r.up + ' now', LW / 2, 600, HV(16, 800), '#ffb52e', 'center');
+  bigBtn(r.ok ? 'WHAT ELSE IS THERE' : 'BACK', 20, LH - 100, LW - 40, JRED, () => { K.tab = r.j.daily ? 'daily' : 'jobs'; JB.seen(); P.dirty = true; }); if (!r.ok || r.j.daily) bigBtn('AGAIN', 20, LH - 156, LW - 40, '#26282f', () => { const q = r.j; JB.seen(); JB.start(q); }); homeBar(false);
+}
 
 // ---------------------------------------------------------------- drawing
 const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
@@ -180,6 +237,7 @@ function icon(a, x, y, s) {
   else if (a === 'browser') { g.beginPath(); g.arc(0, 0, u * 1.25, 0, 7); g.stroke(); g.beginPath(); g.ellipse(0, 0, u * 0.55, u * 1.25, 0, 0, 7); g.stroke(); g.beginPath(); g.moveTo(-u * 1.25, 0); g.lineTo(u * 1.25, 0); g.moveTo(-u * 1.1, -u * 0.6); g.lineTo(u * 1.1, -u * 0.6); g.moveTo(-u * 1.1, u * 0.6); g.lineTo(u * 1.1, u * 0.6); g.stroke(); }
   else if (a === 'worm') { g.lineWidth = s * 0.13; g.beginPath(); g.moveTo(-u * 1.3, u * 0.9); g.lineTo(-u * 1.3, -u * 0.3); g.lineTo(0, -u * 0.3); g.lineTo(0, u * 0.6); g.lineTo(u * 1.1, u * 0.6); g.stroke(); g.fillStyle = '#ffdd55'; g.beginPath(); g.arc(u * 1.1, -u * 1.0, u * 0.3, 0, 7); g.fill(); }
   else if (a === 'flap') { g.fillStyle = '#f4efe6'; g.beginPath(); g.arc(0, 0, u * 1.15, 0, 7); g.fill(); g.strokeStyle = '#c0283a'; g.lineWidth = s * 0.02; for (let i = 0; i < 7; i++) { const b = i * 0.9; g.beginPath(); g.moveTo(Math.cos(b) * u * 1.1, Math.sin(b) * u * 1.1); g.quadraticCurveTo(Math.cos(b + 0.3) * u * 0.8, Math.sin(b + 0.3) * u * 0.8, Math.cos(b + 0.1) * u * 0.6, Math.sin(b + 0.1) * u * 0.6); g.stroke(); } g.fillStyle = '#3a7fb5'; g.beginPath(); g.arc(u * 0.3, 0, u * 0.5, 0, 7); g.fill(); g.fillStyle = '#000'; g.beginPath(); g.arc(u * 0.35, 0, u * 0.24, 0, 7); g.fill(); }
+  else if (a === 'jobs') { g.beginPath(); g.arc(0, 0, u * 0.95, 0, 7); g.stroke(); g.beginPath(); for (const [x, y] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { g.moveTo(x * u * 0.55, y * u * 0.55); g.lineTo(x * u * 1.45, y * u * 1.45); } g.stroke(); g.beginPath(); g.arc(0, 0, u * 0.16, 0, 7); g.fill(); }
   else if (a === 'mods') { g.beginPath(); for (let i = 0; i < 8; i++) { const b = i / 8 * PI * 2; g.lineTo(Math.cos(b) * u * 1.25, Math.sin(b) * u * 1.25); g.lineTo(Math.cos(b + PI / 8) * u * 0.95, Math.sin(b + PI / 8) * u * 0.95); } g.closePath(); g.stroke(); g.beginPath(); g.arc(0, 0, u * 0.45, 0, 7); g.stroke(); }
   g.restore();
 }
@@ -210,7 +268,7 @@ function draw() {
   const a = P.paidT > 0 ? 'paid' : P.pay && P.app !== 'camera' && (P.app === 'pay' || P.app === 'home') ? 'payNow' : P.app;
   g.fillStyle = '#000'; g.fillRect(0, 0, LW, LH);
   if (a === 'home') drawHome(); else if (a === 'shop') drawShop(); else if (a === 'photos') drawPhotos(); else if (a === 'browser') drawBrowser(); else if (a === 'worm') drawWorm(); else if (a === 'flap') drawFlap();
-  else if (a === 'pay') drawPay(); else if (a === 'payNow') drawPayNow(); else if (a === 'paid') drawPaid(); else if (a === 'mods') drawMods(); else if (a === 'camera') { g.fillStyle = '#000'; g.fillRect(0, 0, LW, LH); }
+  else if (a === 'pay') drawPay(); else if (a === 'payNow') drawPayNow(); else if (a === 'paid') drawPaid(); else if (a === 'mods') drawMods(); else if (a === 'jobs') drawJobs(); else if (a === 'camera') { g.fillStyle = '#000'; g.fillRect(0, 0, LW, LH); }
   if (P.toastT > 0 && P.toast) { g.fillStyle = 'rgba(20,20,24,.92)'; rr(30, LH - 120, LW - 60, 44, 12); g.fill(); T(P.toast, LW / 2, LH - 92, '600 15px Helvetica, Arial, sans-serif', '#fff', 'center', LW - 80); }
   if (P.hover && P.h?.ctrl) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.arc(P.hover.x, P.hover.y, 9, 0, 7); g.fill(); }
   tex.needsUpdate = true;
@@ -302,7 +360,7 @@ function saveOut(e) { const c = document.createElement('canvas'); c.width = e.im
 // ---------------------------------------------------------------- the browser (Wikipedia's search, so it works in the headset)
 const B = { q: '', typing: false, res: null, page: null, busy: false, err: '', scroll: 0, max: 0, shift: false };
 const KB = ['qwertyuiop', 'asdfghjkl', '⇧zxcvbnm⌫', ' ⏎'];
-const KT = () => P.app === 'mods' ? M : B, typingNow = () => (P.app === 'browser' || P.app === 'mods') && KT().typing, go = () => P.app === 'mods' ? modsSearch() : search();
+const KT = () => P.app === 'mods' ? M : P.app === 'jobs' ? K : B, typingNow = () => (P.app === 'browser' || P.app === 'mods' || P.app === 'jobs') && KT().typing, go = () => P.app === 'mods' ? modsSearch() : P.app === 'jobs' ? jobsTyped() : search();
 function typeKey(e) { const t = KT(); if (e.key === 'Enter') return go(); if (e.key === 'Backspace') { t.q = t.q.slice(0, -1); P.dirty = true; return; } if (e.key === 'Escape') { t.typing = false; P.dirty = true; return; } if (e.key.length === 1 && t.q.length < 60) { t.q += e.key; P.dirty = true; } }
 function kbPress(k) { const t = KT(); if (k === '⌫') t.q = t.q.slice(0, -1); else if (k === '⏎') return go(); else if (k === '⇧') t.shift = !t.shift; else if (t.q.length < 60) { t.q += t.shift ? k.toUpperCase() : k; t.shift = false; } P.dirty = true; }
 async function search() {

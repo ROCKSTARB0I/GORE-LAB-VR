@@ -119,16 +119,17 @@ export const spatterMat = new THREE.MeshPhongMaterial({ color: new THREE.Color(0
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 spatterMat.onBeforeCompile = sh => {
   sh.uniforms.uNow = clock;
-  sh.vertexShader = 'attribute vec4 aCell;\nuniform float uNow;\nvarying float vAge, vRun;\nvarying vec2 vIn;\n' + sh.vertexShader.replace('#include <uv_vertex>', /* glsl */`#include <uv_vertex>
-    vAge = max(0.0, uNow - aCell.z); vIn = uv; vRun = aCell.w;
+  sh.vertexShader = 'attribute vec4 aCell;\nuniform float uNow;\nvarying float vAge, vRun, vYet;\nvarying vec2 vIn;\n' + sh.vertexShader.replace('#include <uv_vertex>', /* glsl */`#include <uv_vertex>
+    vAge = max(0.0, uNow - aCell.z); vYet = aCell.z - uNow; vIn = uv; vRun = aCell.w;
     vMapUv = uv * 0.25 + aCell.xy; vNormalMapUv = vMapUv;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
     if (aCell.w > 0.5 && aCell.w < 1.5) transformed.xy *= 0.35 + 0.65 * (1.0 - exp(-vAge * 0.35));
     else transformed.xy *= 0.55 + 0.45 * min(1.0, vAge * 14.0);`);
-  sh.fragmentShader = 'varying float vAge, vRun;\nvarying vec2 vIn;\n' + sh.fragmentShader
+  sh.fragmentShader = 'varying float vAge, vRun, vYet;\nvarying vec2 vIn;\n' + sh.fragmentShader
     .replace('#include <map_fragment>', /* glsl */`
     vec4 sampledDiffuseColor = texture2D(map, vMapUv);
     // a run comes down the wall a bit at a time, slower and slower
+    if (vYet > 0.001) discard;   // [v71] (a replay: it hasn't landed yet)
     if (vRun > 1.5) sampledDiffuseColor.a *= smoothstep(0.0, 0.035, vIn.y - (0.80 - 0.80 * (1.0 - exp(-vAge * 0.30))));
     diffuseColor *= sampledDiffuseColor;
     float dry = smoothstep(8.0, 75.0, vAge);
@@ -196,9 +197,9 @@ const tileGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 function tileMat(rt) {
   const at = { value: new THREE.Vector2() };
   const m = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x3c3434, shininess: 160, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -60 });
-  m.userData.at = at;
+  m.userData.at = at; const field = m.userData.field = { value: rt.texture };
   m.onBeforeCompile = sh => {
-    sh.uniforms.uField = { value: rt.texture }; sh.uniforms.uTile = at;
+    sh.uniforms.uField = field; sh.uniforms.uTile = at;
     sh.vertexShader = 'varying vec2 vW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = 'uniform sampler2D uField;\nuniform vec2 uTile;\nvarying vec2 vW;\n' + NOISE2 + sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', /* glsl */`#include <clipping_planes_fragment>
@@ -247,13 +248,14 @@ export class BloodFloor {
       const mesh = new THREE.Mesh(tileGeo, tileMat(rt)); mesh.position.y = 0.0045; mesh.visible = false; mesh.renderOrder = -1; this.scene.add(mesh);
       t = { rt, mesh }; this.tiles.push(t);
     } else { t = this.tiles.reduce((a, b) => b.used < a.used ? b : a); this.byKey.delete(t.key); this.q.delete(t.key); }   // the one left alone longest
-    t.key = key; t.x = kx * TILE; t.z = kz * TILE; t.fresh = true; t.lo = [1e9, 1e9]; t.hi = [-1e9, -1e9]; t.used = clock.value; t.wetT = 0; t.mesh.visible = false;
+    t.key = key; t.x = kx * TILE; t.z = kz * TILE; t.fresh = true; t.born = clock.value; t.lo = [1e9, 1e9]; t.hi = [-1e9, -1e9]; t.used = clock.value; t.wetT = 0; t.mesh.visible = false;
     t.mesh.material.userData.at.value.set(t.x, t.z); this.byKey.set(key, t);
     return t;
   }
   // Put a mark on the floor. (x, z) its middle, hx by hz half its size, turned by rot.
   stamp(x, z, hx, hz, rot, amount, kind = BLOB, seed = Math.random()) {
     if (!this.renderer) return;
+    if (this.log) this.log.push(clock.value, x, z, hx, hz, rot, amount, kind, seed);   // [v71] what a replay puts back
     const r = Math.max(hx, hz) * (hx === hz ? 1 : 1.42), k0 = Math.round((x - r) / TILE), k1 = Math.round((x + r) / TILE), j0 = Math.round((z - r) / TILE), j1 = Math.round((z + r) / TILE);
     for (let i = k0; i <= k1; i++) for (let j = j0; j <= j1; j++) {
       const key = (i + 2048) * 4096 + j + 2048; let q = this.q.get(key); if (!q) this.q.set(key, q = { i, j, n: 0, a: [] });
@@ -298,6 +300,15 @@ export class BloodFloor {
     R.setRenderTarget(rt0); R.xr.enabled = xr; R.autoClear = ac; R.shadowMap.autoUpdate = sh;
   }
   clear() { this.q.clear(); this.cells.clear(); this.byKey.clear(); for (const t of this.tiles) { t.mesh.visible = false; t.key = null; t.used = -1e9; t.byWet = 0; } this.free(); }
+  // [v71] a replay: the floor as it was at `since`, on spare pictures for whatever's been bled on since then. Gives back
+  // what to call with the time (to put down what had landed by then) and what puts it all back as it is now
+  rewind(since, log) {
+    const mine = this.tiles.filter(t => t.key !== null && t.born >= since), q0 = this.q, log0 = this.log, keep = mine.map(t => ({ t, rt: t.rt, lo: t.lo, hi: t.hi, fresh: t.fresh, byWet: t.byWet, v: t.mesh.visible, p: t.mesh.position.clone(), s: t.mesh.scale.clone() })), keys = new Set(mine.map(t => t.key)); let i = 0, was = -1e9;
+    this.log = null; this.q = new Map(); for (const t of mine) { t.rt = new THREE.WebGLRenderTarget(PX, PX, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); t.mesh.material.userData.field.value = t.rt.texture; }
+    const wipe = () => { this.q.clear(); i = 0; for (const t of mine) { t.fresh = true; t.lo = [1e9, 1e9]; t.hi = [-1e9, -1e9]; t.mesh.visible = false; t.byWet = 0; } }; wipe();
+    return { to: now => { if (now < was - 0.001) wipe(); was = now; for (; i < log.length && log[i] <= now; i += 9) this.stamp(log[i + 1], log[i + 2], log[i + 3], log[i + 4], log[i + 5], log[i + 6], log[i + 7], log[i + 8]); for (const k of this.q.keys()) if (!keys.has(k)) this.q.delete(k); },
+      back: () => { for (const k of keep) { const t = k.t; t.rt.dispose(); t.rt = k.rt; t.mesh.material.userData.field.value = k.rt.texture; t.lo = k.lo; t.hi = k.hi; t.fresh = k.fresh; t.byWet = k.byWet; t.mesh.visible = k.v; t.mesh.position.copy(k.p); t.mesh.scale.copy(k.s); } this.q = q0; this.log = log0; } };
+  }
   // keep the pictures but forget what's on them
   free() { for (const t of this.tiles) t.fresh = true; }
 }

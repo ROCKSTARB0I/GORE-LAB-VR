@@ -1751,7 +1751,7 @@ export class Dummy {
     hd.prev.x += ex * 0.85; hd.prev.y += ey * 0.85; hd.prev.z += ez * 0.85;
   }
 
-  canStand() { const b = this.bone; return !(this.vit.cantStand || b.lThigh.severed || b.rThigh.severed || b.lShin.severed || b.rShin.severed || b.lThigh.lost || b.rThigh.lost || b.lShin.lost || b.rShin.lost); }
+  canStand() { const b = this.bone; return !(this.tooHurt || this.vit.cantStand || b.lThigh.severed || b.rThigh.severed || b.lShin.severed || b.rShin.severed || b.lThigh.lost || b.rThigh.lost || b.lShin.lost || b.rShin.lost); }
 
   // one physics tick of "muscles"
   tick(h, player, hostile) {
@@ -1852,9 +1852,12 @@ export class Dummy {
       return;
     }
     if (this.state === 'dying') hostile = false;
+    if (this.drive) { this.goal = this.drive; this.goalSpeed = this.driveK ?? 1; }   // [v71] a boss, going where his move takes him (bosses.js)
     const gx = this.goal ? this.goal.x : player.x, gz = this.goal ? this.goal.z : player.z;
     const dx = gx - P.pelvis.pos.x, dz = gz - P.pelvis.pos.z, dist = Math.hypot(dx, dz) || 1;
     if (this.state === 'crawl') {
+      if (this.begTo) { this._beg(h, this.begTo); return; }   // [v71] (alive.js)
+      if (this.crawlTo && !v.armsDead) { this._crawl(h, this.crawlTo, lv); return; }
       if (hostile && dist > 0.6 && !v.armsDead) {
         t1.set(dx / dist * 7 * h, 0, dz / dist * 7 * h);
         for (const k of ['chest', 'lHand', 'rHand']) if (!P[k].detached && !P[k].pinned && !P[k].limp) P[k].push(t1, h);
@@ -3793,6 +3796,38 @@ export class Dummy {
   }
 
   // nearest hit of segment o->end. Returns {s, bone} (bone null = torso) or null
+  // [v71] Dragging themselves along the floor: an arm out in front, a grip, and the rest of them hauled up to it.
+  _crawl(h, to, lv) {
+    const P = this.p, pel = P.pelvis.pos, dx = to.x - pel.x, dz = to.z - pel.z, L = Math.hypot(dx, dz); if (L < 0.3) return;
+    const x = dx / L, z = dz / L, was = this.crawlK ?? 0; this.crawlK = was + h * (0.95 - 0.4 * lv);
+    const ok = k => !P[k].detached && !P[k].pinned && !P[k].limp, turn = Math.floor(this.crawlK) & 1, s = this.crawlK % 1;
+    const hk = ok(turn ? 'rHand' : 'lHand') ? (turn ? 'rHand' : 'lHand') : ok('lHand') ? 'lHand' : ok('rHand') ? 'rHand' : null; if (!hk) return;
+    const hd = P[hk], sd = hk === 'rHand' ? 1 : -1, c = P.chest.pos, fl = this.base ?? 0;
+    if (s < 0.42) {   // reach
+      const k = 0.16, u = s / 0.42, tx = c.x + x * 0.62 * this.s + z * -sd * 0.16, tz = c.z + z * 0.62 * this.s + x * sd * 0.16, ty = fl + 0.05 + Math.sin(u * Math.PI) * 0.13;
+      const ex = (tx - hd.pos.x) * k, ey = (ty - hd.pos.y) * k, ez = (tz - hd.pos.z) * k;
+      hd.pos.x += ex; hd.pos.y += ey; hd.pos.z += ez; hd.prev.x += ex * 0.8; hd.prev.y += ey * 0.85; hd.prev.z += ez * 0.8;
+    } else {          // and pull
+      const pull = Math.sin((s - 0.42) / 0.58 * Math.PI), want = (1.05 - 0.45 * lv) * pull;
+      hd.prev.x += (hd.pos.x - hd.prev.x) * 0.8; hd.prev.z += (hd.pos.z - hd.prev.z) * 0.8;
+      for (const [q, w] of [['chest', 1], ['neck', 1], ['pelvis', 0.95], ['head', 0.9], ['lKnee', 0.6], ['rKnee', 0.6]]) {
+        const p = P[q]; if (!p || p.detached || p.pinned) continue;
+        const sp = ((p.pos.x - p.prev.x) * x + (p.pos.z - p.prev.z) * z) / h, dv = Math.max(0, Math.min(0.42, want * w - sp)); if (dv > 0) p.push(t1.set(x * dv, 0, z * dv), h);
+      }
+    }
+    if (!P.head.detached && P.head.pos.y < fl + 0.3 * this.s) P.head.push(t1.set(0, 14 * h, 0), h);   // looking where they're going
+  }
+  // on the floor with you standing over them: both hands up between you, shrinking back
+  _beg(h, to) {
+    const P = this.p, c = P.chest.pos, dx = to.x - c.x, dz = to.z - c.z, L = Math.hypot(dx, dz) || 1, x = dx / L, z = dz / L, sh = Math.sin(this.time * 23) * 0.012;
+    for (const [hk, sd] of [['lHand', -1], ['rHand', 1]]) {
+      const p = P[hk]; if (p.detached || p.pinned || p.limp || this.clutch?.hand === hk) continue;
+      const k = 0.11, ex = (c.x + x * 0.34 - z * sd * 0.13 + sh - p.pos.x) * k, ey = (c.y + 0.36 + sh * sd - p.pos.y) * k, ez = (c.z + z * 0.34 + x * sd * 0.13 - p.pos.z) * k;
+      p.pos.x += ex; p.pos.y += ey; p.pos.z += ez; p.prev.x += ex * 0.8; p.prev.y += ey * 0.82; p.prev.z += ez * 0.8;
+    }
+    if (!P.head.detached) P.head.push(t1.set(x * 2 * h, 12 * h, z * 2 * h), h);
+    if (L < 1.7) for (const q of ['pelvis', 'chest']) { const p = P[q], sp = -((p.pos.x - p.prev.x) * x + (p.pos.z - p.prev.z) * z) / h; if (sp < 0.22) p.push(t1.set(-x * 0.12, 0, -z * 0.12), h); }
+  }
   raycast(o, end) {
     let best = null, bs = 2;
     for (const b of this.bones) {

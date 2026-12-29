@@ -96,7 +96,7 @@ function play(name, pos, vol = 1, rate = 1, jitter = 0.05) {
   return src;
 }
 const GUN_SOUND = { pistol: 'pistol', revolver: 'revolver', smg: 'smg', rifle: 'rifle', shotgun: 'shotgun', sniper: 'sniper', minigun: 'minigun', launcher: 'launcher', rocket: 'rocket', crossbow: 'crossbow', pocket: 'pocket', service: 'service', handcannon: 'handcannon', mpistol: 'mpistol', snub: 'snub', magnum: 'magnum', sawnoff: 'sawnoff', lever: 'lever' };
-let sawLoops = null, flameLoop = null;
+let sawLoops = null, flameLoop = null; const machines = new Map();
 // ---- the chainsaw: a set of engine recordings in sfx/chainsaw/ (pull, start, idle,
 // rev up, full revs, under load, rev down, stop) crossfaded by what the saw is doing
 const CS = { buf: {}, meta: null, ready: false, loops: null, level: 0, idleAt: 0, revAt: 0, loading: false };
@@ -183,6 +183,42 @@ export const sfx = {
   click() { noise(0.018, 0.22, 2600, 'bandpass'); noise(0.035, 0.1, 700); },   // a plastic button
   // the taser: the gas charge throwing the probes, then the current: a hard snapping crackle about
   // twenty times a second. zap() returns a function that cuts it off early.
+  // [v71] machines that keep running: one loop each, made when it's first heard, let go when it stops. key: whose,
+  // level 0..1, rate: how fast it's turning
+  machine(key, kind, pos, level, rate = 1) {
+    if (!ac) return; let m = machines.get(key); const t = ac.currentTime;
+    if (m && (level < 0.004 || (kind && m.kind !== kind))) { machines.delete(key); m.g.gain.setTargetAtTime(0, t, 0.12); const q = m; setTimeout(() => { for (const s of q.src) { try { s.stop(); } catch { /* done */ } } q.g.disconnect(); q.pan.disconnect(); }, 900); m = null; }
+    if (level < 0.004 || !kind) return;
+    if (!m) { m = { kind, src: [], osc: [], g: ac.createGain(), pan: ac.createStereoPanner(), lv: 0 }; m.g.gain.value = 0; m.pan.connect(m.g).connect(fxOut); machines.set(key, m);
+      const N = (type, f, v, Q = 0.8) => { const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = Q; g.gain.value = v; s.connect(b).connect(g).connect(m.pan); s.start(0, Math.random() * 0.4); m.src.push(s); return g; };
+      const O = (type, f, v, lp) => { const o = ac.createOscillator(), b = ac.createBiquadFilter(), g = ac.createGain(); o.type = type; o.frequency.value = f; b.type = 'lowpass'; b.frequency.value = lp; g.gain.value = v; o.connect(b).connect(g).connect(m.pan); o.start(); m.src.push(o); m.osc.push([o, f]); return g; };
+      const wob = (g, hz, d) => { const o = ac.createOscillator(), q = ac.createGain(); o.frequency.value = hz; q.gain.value = d; o.connect(q).connect(g.gain); o.start(); m.src.push(o); };
+      if (kind === 'train') { N('lowpass', 150, 3.2); N('lowpass', 420, 0.8); N('bandpass', 2700, 0.16, 2); wob(N('bandpass', 900, 0.4, 1.2), 5.2, 0.35); O('sawtooth', 41, 0.22, 160); }
+      else if (kind === 'motor') { O('sawtooth', 58, 0.24, 320); O('sine', 116, 0.1, 400); N('lowpass', 380, 0.35); }
+      else if (kind === 'grind') { O('sawtooth', 52, 0.34, 420); N('lowpass', 480, 0.7); wob(N('bandpass', 1100, 0.5, 1.4), 11, 0.4); wob(N('bandpass', 520, 0.8, 1), 7.3, 0.5); }
+      else if (kind === 'belt') { N('bandpass', 260, 0.5, 1); wob(N('bandpass', 760, 0.2, 2), 3.1, 0.14); }
+      else if (kind === 'bandsaw') { O('sawtooth', 118, 0.13, 900); O('sine', 236, 0.08, 900); N('bandpass', 3400, 0.22, 1.6); N('lowpass', 300, 0.3); }
+      else if (kind === 'bonesaw') { O('sawtooth', 196, 0.16, 1900); O('square', 98, 0.06, 700); N('bandpass', 4300, 0.16, 1.5); }
+      else if (kind === 'bonecut') { O('sawtooth', 160, 0.17, 1500); N('bandpass', 2300, 0.6, 1.2); wob(N('bandpass', 1200, 0.4, 1.4), 23, 0.3); } }
+    const dx = pos.x - listener.x, dz = pos.z - listener.z, dist = Math.hypot(dx, dz, pos.y - listener.y); m.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, Math.sin(Math.atan2(dx, -dz) + listener.yaw))) * Math.min(1, dist), t, 0.06);
+    m.g.gain.setTargetAtTime(level / (1 + dist * 0.28), t, 0.07); for (const [o, f] of m.osc) o.frequency.setTargetAtTime(f * Math.max(0.2, rate), t, 0.1);
+  },
+  horn(pos) { if (!ac) return; const t = ac.currentTime, out = spatial(pos), g = ac.createGain(), lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.1, t + 0.06); g.gain.setValueAtTime(1.1, t + 1.15); g.gain.linearRampToValueAtTime(0, t + 1.45); lp.connect(g).connect(out); for (const f of [277, 329, 415, 554]) { const o = ac.createOscillator(), q = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.006); q.gain.value = 0.2; o.connect(q).connect(lp); o.start(t); o.stop(t + 1.5); } },
+  clunk(pos) { play('metalHit', pos, 0.5, 0.6); tone('triangle', 92, 44, 0.12, 0.35 / (1 + Math.hypot(pos.x - listener.x, pos.z - listener.z) * 0.3)); },
+  railZap(pos) { const k = 1 / (1 + Math.hypot(pos.x - listener.x, pos.z - listener.z) * 0.3); noise(0.35, 0.6 * k, 5200, 'bandpass', 2400); for (let i = 0; i < 6; i++) setTimeout(() => noise(0.02, 0.7 * k, 6500, 'highpass'), i * 42); tone('sawtooth', 120, 96, 0.3, 0.22 * k); },
+  ecg(pos, flat) { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = flat ? 890 : 980; const n = flat ? 3.2 : 0.085; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(flat ? 0.1 : 0.14, t + 0.006); g.gain.setValueAtTime(flat ? 0.1 : 0.14, t + n - 0.02); g.gain.linearRampToValueAtTime(0, t + n); o.connect(g).connect(spatial(pos)); o.start(t); o.stop(t + n + 0.02); },
+  defib() { tone('sine', 78, 32, 0.22, 0.95); noise(0.05, 0.6, 2200, 'lowpass', 300); noise(0.09, 0.25, 6800, 'highpass'); },
+  // [v71] the bosses: something heavy coming down, a big man's boots, the air a cleaver moves, the bell by the ring
+  slam(pos) { if (!ac) return; const k = 1 / (1 + Math.hypot(pos.x - listener.x, pos.z - listener.z) * 0.16); tone('sine', 74, 24, 0.55, 1.1 * k); noise(0.4, 1.2 * k, 520, 'lowpass', 70); noise(0.09, 0.7 * k, 1900, 'lowpass', 300); later(70, () => noise(0.7, 0.25 * k, 900, 'bandpass', 260)); },
+  stepBig(pos, vol = 1) { if (!ac) return; const k = vol / (1 + Math.hypot(pos.x - listener.x, pos.z - listener.z) * 0.24); tone('sine', 66, 30, 0.2, 0.75 * k); noise(0.13, 0.6 * k, 420, 'lowpass', 90); noise(0.05, 0.16 * k, 2400, 'bandpass', 1200); },
+  whoosh(pos) { play('swingHeavy', pos, 1, 0.72); },
+  bell(pos, n = 3) { if (!ac) return; const out = spatial(pos); for (let i = 0; i < n; i++) { const t = ac.currentTime + i * 0.34; for (const [f, v, d] of [[1046, 0.34, 1.7], [2093, 0.16, 1.1], [2794, 0.12, 0.7], [4310, 0.07, 0.35], [523, 0.1, 1.9]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0008, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.05); } } },
+  // [v71] the toys
+  nail() { noise(0.035, 0.75, 3200, 'bandpass', 1100); noise(0.09, 0.4, 700, 'lowpass', 160); tone('triangle', 170, 60, 0.05, 0.3); later(45, () => noise(0.06, 0.12, 5200, 'highpass')); },
+  hookShot() { noise(0.05, 0.6, 1900, 'lowpass', 420); noise(0.4, 0.22, 2600, 'bandpass', 900); tone('triangle', 130, 48, 0.12, 0.4); },
+  gravOn() { tone('sine', 52, 96, 0.5, 0.35); noise(0.5, 0.1, 260, 'lowpass', 900); }, gravGo() { noise(0.22, 0.5, 420, 'lowpass', 90); tone('sine', 120, 34, 0.3, 0.55); },
+  trapSnap(pos) { play('bash', pos, 0.9, 1.25); play('snap', pos, 1); noise(0.03, 0.7, 4600, 'bandpass', 2300); tone('triangle', 820, 610, 0.18, 0.12); },
+  creak(pos) { noise(0.5, 0.18, 380, 'bandpass', 210); later(180, () => noise(0.35, 0.14, 300, 'bandpass', 460)); },
   taserPop() { noise(0.05, 0.5, 1600, 'lowpass', 500); noise(0.012, 0.5, 4200, 'bandpass'); later(25, () => noise(0.25, 0.06, 5000, 'highpass')); },
   zap(dur = 5, vol = 0.55) {
     if (!ac) return () => {};
@@ -829,6 +865,15 @@ sfx.playBuf = (buf, pos, vol = 1, rate = 1) => {
 };
 // the sound-effects bus (after the reverb send and the limiter), for a map's own looping sounds
 sfx.bus = () => { ctx(); return fxOut; };
+// [v71] the thump under a heavy hit: a low drop you feel more than hear, and a dull knock on the front of it
+sfx.thump = k => {
+  if (!ac || ac.state !== 'running') return;
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(92 + 20 * k, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.16);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.55 * k, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.3 + 0.12 * k);
+  n.buffer = noiseBuf; n.loop = true; f.type = 'lowpass'; f.frequency.value = 260; ng.gain.setValueAtTime(0.4 * k, t); ng.gain.exponentialRampToValueAtTime(0.0008, t + 0.07);
+  o.connect(g).connect(fxOut); n.connect(f).connect(ng).connect(fxOut); o.start(t); o.stop(t + 0.45); n.start(t, Math.random() * 0.5); n.stop(t + 0.09);
+};
 sfx.setListener = (x, y, z, yaw) => { listener.x = x; listener.y = y; listener.z = z; listener.yaw = yaw; };
 sfx.loadVoices = () => { if (ac) loadVoices(); };
 // type: who's speaking (giants and bosses deeper, runners higher); scale: body size
@@ -860,7 +905,19 @@ sfx.voice = (ev, pos, type, scale = 1) => {
   // one gain at the end, so the line can be cut off when there's something more important to say
   return { id, end: t + secs, stop() { out.gain.setTargetAtTime(0, ac.currentTime, 0.03); this.end = 0; } };
 };
-sfx.now = () => ac ? ac.currentTime : 0;
+// [v71] a whole recording by its name in lines.js (idle_001), whichever voices there are of it. null if there aren't any
+const takes = (id, fem) => { const all = Object.keys(voiceBufs).filter(k => k.startsWith(id) && k.length <= id.length + 2), f = all.filter(k => k.includes('f', id.length)); return fem && f.length ? f : all.filter(k => !f.includes(k)); };
+sfx.hasLine = id => takes(id, false).length > 0;
+sfx.lineFile = (id, pos, scale = 1, fem = false) => {
+  if (!ac || voicesPlaying > 3) return null;
+  const T = takes(id, fem); if (!T.length) return null;
+  const k = T[Math.floor(Math.random() * T.length)], b = voiceBufs[k], own = fem && k.includes('f', id.length), rate = (own ? 1 : 1 / scale) * (0.98 + Math.random() * 0.04), t = ac.currentTime;
+  let peak = 0; const D = b.getChannelData(0); for (let i = 0; i < D.length; i += 7) peak = Math.max(peak, Math.abs(D[i]));
+  const src = ac.createBufferSource(), out = ac.createGain(); src.buffer = b; src.playbackRate.value = rate; out.gain.value = Math.min(8, 0.6 / (peak || 1));
+  src.connect(out).connect(spatial(pos)); src.start(t); voicesPlaying++; setTimeout(() => voicesPlaying--, 900);
+  return { id: k, end: t + b.duration / rate, stop() { out.gain.setTargetAtTime(0, ac.currentTime, 0.03); this.end = 0; } };
+};
+sfx.now = () => ac ? ac.currentTime : performance.now() / 1000;
 
 // ---------------------------------------------------------------- gunshots and explosions
 // Made in gunfx.js (crack, blast, action, the space's echo, brass). Shots run through their
@@ -873,7 +930,8 @@ const spins = new WeakMap();
 // [club2] a few drinks take the edge off everything: a gentle low-pass after the rest (k 0..1)
 var softLP = null;
 function softNode() { softLP = ac.createBiquadFilter(); softLP.type = 'lowpass'; softLP.frequency.value = 20000; softLP.Q.value = 0.3; return softLP; }
-sfx.soften = k => { if (softLP && ac) softLP.frequency.setTargetAtTime(20000 * Math.pow(900 / 20000, Math.max(0, Math.min(1, k))), ac.currentTime, 0.4); };
+const softBy = {};   // [v71] being drunk and Focus both muffle things: the stronger one wins
+sfx.soften = (k, who = 'drink') => { if (softBy[who] === k) return; softBy[who] = k; k = Math.max(0, ...Object.values(softBy)); if (softLP && ac) softLP.frequency.setTargetAtTime(20000 * Math.pow(900 / 20000, Math.max(0, Math.min(1, k))), ac.currentTime, 0.4); };
 function earNode() { earLP = ac.createBiquadFilter(); earLP.type = 'lowpass'; earLP.frequency.value = 20000; earLP.Q.value = 0.5; setTimeout(gunSpace, 300); return earLP; }
 // which space the map is (by its name, else by the reverb it asked for: the manor changes
 // as you go in and out)

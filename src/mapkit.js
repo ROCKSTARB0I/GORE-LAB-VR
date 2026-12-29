@@ -136,7 +136,7 @@ function decalTexture() {
   return DTEX;
 }
 let HTEX = null;
-function haloTexture() {
+export function haloTexture() {
   if (HTEX) return HTEX;
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), q = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(0.15, 'rgba(255,255,255,.45)'); q.addColorStop(0.5, 'rgba(255,255,255,.08)'); q.addColorStop(1, 'rgba(255,255,255,0)');

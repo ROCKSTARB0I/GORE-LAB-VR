@@ -25,6 +25,10 @@ const topUp = () => { if (W.inf && W.n[BIG] < TOP) W.n[BIG] = TOP; };
 const cash = () => W.inf ? 'UNLIMITED $100s' : '$' + total();
 function load() { try { const o = JSON.parse(localStorage.getItem('goreLabWallet') || 'null'); if (o) { for (const v of VALS) W.n[v] = clamp(Math.round(+o[v]) || 0, 0, 99); W.inf = !!o.inf; W.keep20 = +o.keep20 || 0; if (W.inf && !('100' in o)) { W.n[20] = Math.min(W.n[20], W.keep20); W.keep20 = 0; } } } catch { /* the usual sixty */ } }   // (a wallet saved when the cheat gave twenties)
 export function save() { try { localStorage.setItem('goreLabWallet', JSON.stringify({ ...W.n, inf: W.inf, keep20: W.keep20 })); } catch { /* ignore */ } }
+// [v71] money from outside the bars (jobs.js): as few notes as it'll go in, the change made for you
+const refill = t => { for (const v of DOWN) { const n = Math.min(99, Math.floor(t / v)); W.n[v] = n; t -= n * v; } W.lostT = 0; save(); };
+export function earn(n) { if (W.inf) { save(); return; } n = Math.round(n); for (const v of DOWN) while (n >= v && W.n[v] < 99) { W.n[v]++; n -= v; } save(); }
+export function spend(n) { if (W.inf) return true; const t = total(); if (t < n) return false; refill(t - Math.round(n)); return true; }
 const on = () => !!D?.conf()?.wallet;
 const priceOf = k => D.conf()?.prices?.[k] ?? DRINK[k].price;
 const nameOf = k => D.conf()?.names?.[k] ?? DRINK[k].name;

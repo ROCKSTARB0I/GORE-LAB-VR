@@ -310,7 +310,8 @@ export class Doors {
   setMap(specs, o = {}) {
     this.clear();
     this.boxes = o.boxes ?? []; this.lightAt = o.lightAt ?? null; this.group = o.group;
-    for (const s of specs ?? []) { try { const d = this._make(s); if (d) this.list.push(d); } catch (e) { console.warn('door', e); } }
+    for (const s0 of specs ?? []) { const s = o.both ? { ...s0, both: true } : s0;   // [v71] (a map can have all its doors swing both ways: you can walk through from either side)
+      try { const d = this._make(s); if (d) this.list.push(d); } catch (e) { console.warn('door', e); } }
     if (!this.list.length || !this.group) return;
     // one instanced mesh per shape (style + size), leaf and fittings
     const mats = doorMats(), byKey = new Map();

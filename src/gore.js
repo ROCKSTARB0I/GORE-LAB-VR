@@ -456,7 +456,8 @@ export class Gore {
 
   // Bodies come apart into a lot of small pieces that look the same from one body to the next: organs, raw ends, torn
   // skin. Hand one over here and it stays where it is, moving with whatever it's on, but all of them are drawn together.
-  share(o) { o.pooled = true; if (o.material !== GHOST) { this.shared.push({ o, g: o.geometry, m: o.material }); o.material = GHOST; } return o; }
+  get ghost() { return GHOST; }
+  share(o) { o.pooled = true; if (o.material !== GHOST) { o.userData.realM = o.material; this.shared.push({ o, g: o.geometry, m: o.material }); o.material = GHOST; } return o; }
   _shared() {
     if (!this.shared.length && !this.pooled) return;
     for (const P of this.pools.values()) P.n = 0;
