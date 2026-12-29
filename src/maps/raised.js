@@ -18,7 +18,7 @@ export class Ground {
   hooks() {
     const at = (x, z) => this.at(x, z);
     return {
-      groundAt: at,
+      groundAt: at, ledges: true,   // [v71] (people won't walk off an edge: see walkable and buildNav)
       placeGuest: (d, x, z) => { const y = at(x, z); if (!(y > 0.01)) return; for (const p of d.all) { p.pos.y += y; p.prev.y += y; } d.base = y; },
     };
   }
